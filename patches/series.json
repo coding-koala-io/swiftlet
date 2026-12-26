@@ -30,10 +30,10 @@
  {
   "name": "lean",
   "dir": "patches/02-lean",
-  "sha256": "fa4758e0fe27342c9b04586eff0d0861647a7e3b1a3e382a9b5b9c2c5c730d45",
+  "sha256": "6d8f82defd89d87b4a2b1fe0d15f5c5968bf618a80c7c887fbf46602d3c57b43",
   "came_from": "lean",
   "group": "lean",
-  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry, small start-up jobs; 2 programs left out.",
+  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry (also the first-start window's pre-ticked usage-data box, and a pref file so that Mozilla's crash program sees reports off), small start-up jobs; 2 programs left out.",
   "achieves": "Earlier ready, fewer modules at start (685 to 564), one process fewer.",
   "tests": [
    "a.lean.smoke",
@@ -41,7 +41,15 @@
    "b.budgets: start.modules45",
    "b.budgets: start.processes45"
   ],
-  "leaveOut": "leave-out.txt"
+  "leaveOut": "leave-out.txt",
+  "files": [
+   {
+    "to": "loose",
+    "path": "defaults/pref/swiftlet.js",
+    "file": "files/loose/defaults/pref/swiftlet.js",
+    "sha256": "a2e9bbdf51320ae25e8a6f0ed5d2f319cb37261a26bb7d7734fbb0e2a11a3b20"
+   }
+  ]
  },
  {
   "name": "aipage",
@@ -239,7 +247,7 @@
  {
   "name": "brand",
   "dir": "patches/16-brand",
-  "sha256": "51088d7297e39c9f2b1c9faecda8ed6824a1ce6a56913f83366a5815b00b5b55",
+  "sha256": "46c9ab42f56f090940ecf6064d90c2d344d159234c605cf1100139c308684cfa",
   "came_from": "brand work (25 Dec 2026)",
   "group": "brand",
   "purpose": "Own name Swiftlet and bird icon (brand/brand.json, made by the brand tool): window titles, about dialog, menus, pictures, one taskbar button for every window; no automatic first-start pin or set-default request and no private-browsing shortcut, so nothing is written into the user's Start menu.",

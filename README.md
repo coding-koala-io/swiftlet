@@ -200,8 +200,13 @@ made no internet request we could see; official Firefox made 5):
 
 - **Google Safe Browsing**, to warn about dangerous sites and downloads, through the key built
   into Mozilla's Firefox (`safebrowsing.googleapis.com`, `sb-ssl.google.com`). It stays on.
-- **Crash reports to Mozilla**, only if Firefox's crash window appears and you choose to send
-  one. Swiftlet does not change the crash program, and does not ask about unsent reports.
+- **Crash reports to Mozilla**, only if Firefox's crash window appears and you send one (in
+  Mozilla's crash window the box to send the report is ticked; untick it before you close the
+  window if you do not want to send), or if you tick "Automatically send crash reports" in the
+  welcome window. Swiftlet does not change the crash program, and does not ask about unsent
+  reports.
+- **Mozilla's Terms of Use and Privacy Notice** (`mozilla.org`), only if you open them from
+  the welcome window on first start. Pressing Continue there leaves usage reports off.
 - **The add-ons site** (`addons.mozilla.org` and its update check) when you look for, install
   or update add-ons, and Firefox's add-on block list.
 - **Mozilla account and sync** (`accounts.firefox.com`), only if you sign in.
@@ -211,9 +216,9 @@ made no internet request we could see; official Firefox made 5):
   the add-on block list), from 2 minutes after start, at an idle moment.
 - **The ad lists**, from their publishers, at install and at each update.
 
-Turned off: telemetry upload, studies and experiments, partner and sponsored suggestions,
-region lookup, captive-portal and connectivity checks, and Firefox's own app update (Swiftlet
-updates by hand, see Update).
+Turned off: telemetry upload (also for Mozilla's crash program: no crash ping), studies and
+experiments, partner and sponsored suggestions, region lookup, captive-portal and connectivity
+checks, and Firefox's own app update (Swiftlet updates by hand, see Update).
 
 ## Limits
 

@@ -568,3 +568,85 @@ index 780cf23..c03e1ce 100644
  ]
  
  JAR_MANIFESTS += ["jar.mn"]
+diff --git a/browser/components/asrouter/modules/OnboardingMessageProvider.sys.mjs b/browser/components/asrouter/modules/OnboardingMessageProvider.sys.mjs
+index 8ad08ad..e5b2a87 100644
+--- a/browser/components/asrouter/modules/OnboardingMessageProvider.sys.mjs
++++ b/browser/components/asrouter/modules/OnboardingMessageProvider.sys.mjs
+@@ -3357,47 +3357,6 @@ const PREONBOARDING_MESSAGES = () => [
+                 },
+               },
+               data: [
+-                {
+-                  id: "interaction-data",
+-                  type: "checkbox",
+-                  defaultValue: true,
+-                  label: {
+-                    string_id: "preonboarding-checklist-interaction-data-label",
+-                  },
+-                  description: {
+-                    string_id:
+-                      "preonboarding-checklist-interaction-data-description",
+-                  },
+-                  action: {
+-                    type: "SET_PREF",
+-                    data: {
+-                      pref: {
+-                        name: "datareporting.healthreport.uploadEnabled",
+-                        value: true,
+-                      },
+-                    },
+-                  },
+-                  uncheckedAction: {
+-                    type: "MULTI_ACTION",
+-                    data: {
+-                      orderedExecution: true,
+-                      actions: [
+-                        {
+-                          type: "SET_PREF",
+-                          data: {
+-                            pref: {
+-                              name: "datareporting.healthreport.uploadEnabled",
+-                              value: false,
+-                            },
+-                          },
+-                        },
+-                        {
+-                          type: "SUBMIT_ONBOARDING_OPT_OUT_PING",
+-                        },
+-                      ],
+-                    },
+-                  },
+-                },
+                 {
+                   id: "crash-data",
+                   type: "checkbox",
+diff --git a/browser/locales/en-US/browser/preonboarding.ftl b/browser/locales/en-US/browser/preonboarding.ftl
+index 9da26db..a4558a3 100644
+--- a/browser/locales/en-US/browser/preonboarding.ftl
++++ b/browser/locales/en-US/browser/preonboarding.ftl
+@@ -5,7 +5,7 @@
+ ## Preonboarding modal screen strings
+ 
+ preonboarding-title = Welcome to { -brand-product-name }
+-preonboarding-subtitle = By continuing, you agree to the { -brand-product-name } Terms of Use and our Privacy Notice. To help improve the browser, { -brand-product-name } sends diagnostic and interaction data to { -vendor-short-name }.
++preonboarding-subtitle = By continuing, you agree to the { -brand-product-name } Terms of Use and our Privacy Notice.
+ preonboarding-primary-cta = Confirm and continue
+ preonboarding-primary-cta-v2 = Continue
+ 
+@@ -18,7 +18,7 @@ preonboarding-terms-of-use-header-button-title = Read our Terms of Use
+ # Label for header style button that toggles showing the Privacy Notice
+ preonboarding-privacy-notice-header-button-title = Read our Privacy Notice
+ # Label for header style button that toggles showing the data preference checklist
+-preonboarding-manage-data-header-button-title = Manage diagnostic and interaction data
++preonboarding-manage-data-header-button-title = Manage crash reports
+ 
+ # Labels for header style button that toggles showing the Terms of Use (Variant B)
+ preonboarding-terms-of-use-header-button-title-b = { -brand-product-name } Terms of Use
+@@ -30,7 +30,5 @@ preonboarding-privacy-notice-header-button-title-b-v2 = Privacy Notice
+ preonboarding-header-button-description = Read More
+ 
+ # New user onboarding checklist
+-preonboarding-checklist-interaction-data-label = Send technical and interaction data to { -vendor-short-name }
+-preonboarding-checklist-interaction-data-description = Data about your device, hardware configuration, and how you use { -brand-product-name } helps improve features, performance, and stability for users everywhere.
+ preonboarding-checklist-crash-reports-label = Automatically send crash reports
+ preonboarding-checklist-crash-reports-description = Crash reports allow us to diagnose and fix issues with the browser. Reports may include personal or sensitive data.

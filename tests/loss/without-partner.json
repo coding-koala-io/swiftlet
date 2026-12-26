@@ -30,10 +30,10 @@
  {
   "name": "lean",
   "dir": "patches/02-lean",
-  "sha256": "fa4758e0fe27342c9b04586eff0d0861647a7e3b1a3e382a9b5b9c2c5c730d45",
+  "sha256": "6d8f82defd89d87b4a2b1fe0d15f5c5968bf618a80c7c887fbf46602d3c57b43",
   "came_from": "lean",
   "group": "lean",
-  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry, small start-up jobs; 2 programs left out.",
+  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry (also the first-start window's pre-ticked usage-data box, and a pref file so that Mozilla's crash program sees reports off), small start-up jobs; 2 programs left out.",
   "achieves": "Earlier ready, fewer modules at start (685 to 564), one process fewer.",
   "tests": [
    "a.lean.smoke",
@@ -41,7 +41,15 @@
    "b.start.modules",
    "b.start.processes"
   ],
-  "leaveOut": "leave-out.txt"
+  "leaveOut": "leave-out.txt",
+  "files": [
+   {
+    "to": "loose",
+    "path": "defaults/pref/swiftlet.js",
+    "file": "files/loose/defaults/pref/swiftlet.js",
+    "sha256": "a2e9bbdf51320ae25e8a6f0ed5d2f319cb37261a26bb7d7734fbb0e2a11a3b20"
+   }
+  ]
  },
  {
   "name": "aipage",

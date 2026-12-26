@@ -72,9 +72,9 @@ def launch(extra_prefs=None, headless=True, from_template=True, binary=BIN, url=
 
 
 def own_leftovers(ff):
-    """Processes still running from this launch only: started from this agent's own copies
+    """Processes still running from this launch only: started from the build under test
     (its work folder) AND (its profile path is on the command line, or it was
-    started by this launch's main process: '-parentPid N'). Other browsers of this agent
+    started by this launch's main process: '-parentPid N'). Other browsers from that folder
     running at the same time are left alone."""
     out = []
     main = ff.process.pid if ff.process else -1

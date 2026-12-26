@@ -130,13 +130,13 @@ diff --git a/browser/locales/en-US/browser/preonboarding.ftl b/browser/locales/e
  ## Preonboarding modal screen strings
  
  preonboarding-title = Welcome to { -brand-product-name }
--preonboarding-subtitle = By continuing, you agree to the { -brand-product-name } Terms of Use and our Privacy Notice. To help improve the browser, { -brand-product-name } sends diagnostic and interaction data to { -vendor-short-name }.
-+preonboarding-subtitle = By continuing, you agree to the Firefox Terms of Use and our Privacy Notice. To help improve the browser, { -brand-product-name } sends diagnostic and interaction data to { -vendor-short-name }.
+-preonboarding-subtitle = By continuing, you agree to the { -brand-product-name } Terms of Use and our Privacy Notice.
++preonboarding-subtitle = By continuing, you agree to the Firefox Terms of Use and our Privacy Notice.
  preonboarding-primary-cta = Confirm and continue
  preonboarding-primary-cta-v2 = Continue
  
 @@ -21,10 +21,10 @@ preonboarding-privacy-notice-header-button-title = Read our Privacy Notice
- preonboarding-manage-data-header-button-title = Manage diagnostic and interaction data
+ preonboarding-manage-data-header-button-title = Manage crash reports
  
  # Labels for header style button that toggles showing the Terms of Use (Variant B)
 -preonboarding-terms-of-use-header-button-title-b = { -brand-product-name } Terms of Use

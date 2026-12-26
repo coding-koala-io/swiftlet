@@ -72,6 +72,24 @@
    "provesLoss": "light-new-tab check fails on official (new tab in a separate process); not yet shown by a run"
   },
   {
+   "id": "a.lean.welcome",
+   "kind": "a",
+   "achievement": "A real first start (welcome window not skipped): the window has no pre-ticked usage-data box and does not say the browser sends data; after Continue usage reports and automatic crash reports stay off, nothing is queued or sent to Mozilla's data servers in 60 s, a new tab works, a second start does not show the window again; Mozilla's crash program finds usage reports off in the Firefox folder (15 checks)",
+   "change": "lean",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/lean/test_welcome.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "0.1.0 build without this fix (26 Dec 2026): 8 of 15 fail, exit 8 (pre-ticked interaction-data box, 'sends diagnostic and interaction data' text, uploadEnabled true after Continue and on the second start, 6 Glean pings queued, the crash program finds no value)",
+   "timeout": 400
+  },
+  {
    "id": "a.firsttext.preconnect",
    "kind": "a",
    "achievement": "Address bar connects while a new address is typed (1 connection before Enter)",

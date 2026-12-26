@@ -71,13 +71,24 @@ def launch(extra_prefs=None, headless=True, from_template=True, binary=BIN, url=
     return ff
 
 
-def own_leftovers():
-    """Processes still running from this agent's own Firefox copies (its work folder).
-    Only this agent starts programs from that folder."""
+def own_leftovers(ff):
+    """Processes still running from this launch only: started from the build under test
+    (its work folder) AND (its profile path is on the command line, or it was
+    started by this launch's main process: '-parentPid N'). Other browsers from that folder
+    running at the same time are left alone."""
     out = []
-    for p in psutil.process_iter(["exe"]):
+    main = ff.process.pid if ff.process else -1
+    prof = str(ff.profile).lower()
+    for p in psutil.process_iter(["exe", "cmdline"]):
         e = (p.info["exe"] or "").lower()
-        if e.startswith(str(BIN.parent).lower() + __import__("os").sep) and e.endswith(BIN.name):
+        if not (e.startswith(str(BIN.parent).lower() + __import__("os").sep) and e.endswith(BIN.name)):
+            continue
+        cl = [c.lower() for c in (p.info["cmdline"] or [])]
+        mine = any(prof in c for c in cl) or p.pid == main
+        if "-parentpid" in cl:
+            i = cl.index("-parentpid")
+            mine = mine or (i + 1 < len(cl) and cl[i + 1] == str(main))
+        if mine:
             out.append(p)
     return out
 
@@ -91,7 +102,7 @@ def finish(ff):
         print("cleanup note:", str(e)[:200], flush=True)
     finally:
         time.sleep(1)
-        left = own_leftovers()
+        left = own_leftovers(ff)
         for p in left:
             with contextlib.suppress(psutil.Error):
                 p.terminate()

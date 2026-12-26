@@ -106,6 +106,7 @@
    "browser/components/BrowserGlue.sys.mjs": "13d8ec98991a3c346562ae025d2cbb2e0552a6f226595fd78c95dbf91cc0a17c",
    "browser/components/DefaultBrowserCheck.sys.mjs": "4ffb22ec3fa26b1082a7a7f18004935f185b1e78a372a54e6ba8958cbfaa0f6a",
    "browser/components/DesktopActorRegistry.sys.mjs": "3dd20be9022e51a7765f589eea5b98691ec7fa4f5c909fafe91f34a96eb323fa",
+   "browser/components/asrouter/modules/OnboardingMessageProvider.sys.mjs": "ad769d994201ebff2882c7b7d2f2a5c00b3192762896e6b20190600cfb4af842",
    "browser/components/customizableui/CustomizableUI.sys.mjs": "7e6be256b3a7417c38edafd7184baf010671b3f19bf00a769838ef79c15bcefc",
    "browser/components/customizableui/CustomizableWidgets.sys.mjs": "3a3b7bf873911335884555351280072efb32db547be0ed70d84ed8d3aac27579",
    "browser/components/enterprisepolicies/Policies.sys.mjs": "cdf7ed3aabe8d76e184c7fae593633c537d404d9feff47ba587ecd098808fd93",

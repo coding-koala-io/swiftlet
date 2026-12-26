@@ -27,6 +27,7 @@ by the browser itself, as in normal use. Every browser start goes through slot.p
 | a.speed.settings | tracker/ad scripts blocked in normal windows | speed | yes (4 prefs, script loaded) | not built |
 | a.tuneset.pref | compiled scripts kept on first visit (pref) | tuneset | yes | not built |
 | a.lean.smoke | everyday use works; light new tab; no background update task and no messaging targeting snapshot (26 Dec 2026: red on the build before, module loaded and targeting.snapshot.json written) | lean, polish | yes, only the light-new-tab check (everyday use passes on official by design) | not built |
+| a.lean.welcome | a real first start (welcome window not skipped): no pre-ticked usage-data box, no "sends data" sentence; after Continue usage reports and automatic crash reports stay off, no ping queued, no request to Mozilla's data servers in 60 s, new tab works, no window on the second start; Mozilla's crash program finds reports off in the Firefox folder (15 checks) | lean | not run | yes: 8 of 15 fail on the 0.1.0 build (26 Dec 2026), exit 8 |
 | a.firsttext.preconnect | 1 connection while typing an address | firsttext | yes | not built |
 | a.linkspeed.prefetch | one prefetch at mouse press, used by the click | linkspeed | yes | not built |
 | a.partner.checks | 16 checks: no partner, revenue, push, region, captive-portal requests; security lists update | partner | yes, 6 of 16 | yes |
@@ -102,6 +103,9 @@ ai-page2 `bench*.mjs`/`tasks2.mjs`, aiblank `tools/bench.mjs`, leftover `leftove
 - The AI view's token saving on real sites: only the local answer sizes (b).
 - `a.lean.smoke` and `a.starts` use a new empty profile; the used-profile variant needs
   `config.json` profile_template (outside the project).
+- Every test profile skips the first-start welcome window (Terms of Use) except
+  `a.lean.welcome`, which presses its Continue button as a person does. A crash itself is not
+  tested: the crash program's view of the pref is checked from its pref files.
 
 ## Proving that the tests notice losses
 
