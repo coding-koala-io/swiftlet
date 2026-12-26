@@ -23636,10 +23636,10 @@ index 0000000000000000000000000000000000000000..54eaeff1263c5bfe1d3d33fd5f137029
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_Clients.js b/browser/components/aicontrol/test/xpcshell/test_Clients.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..21d913c8d2706707f408f1dddaaad253eb446a25
+index 0000000000000000000000000000000000000000..d7a53e86ce28d03603ae6b50a37d20b3545af604
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_Clients.js
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,212 @@
 +/* Any copyright is dedicated to the Public Domain.
 + * http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -23811,7 +23811,9 @@ index 0000000000000000000000000000000000000000..21d913c8d2706707f408f1dddaaad253
 +        return sid;
 +      });
 +      Assert.ok(sids.includes("SY") && sids.includes("BA"), "SYSTEM and Administrators");
-+      Assert.ok(sids.some(sid => sid.startsWith("S-1-5-")), "and the user");
++      // "LA" is how Windows writes its built-in Administrator account; that
++      // the entry is the current user is part of access.private above.
++      Assert.ok(sids.some(sid => sid.startsWith("S-1-5-") || sid == "LA"), "and the user");
 +      Assert.ok(access.ownerOK, `${name}: owned by us`);
 +    } else {
 +      Assert.equal(access.detail, path == root || path == store.folder ? "700" : "600");
