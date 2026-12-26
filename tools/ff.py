@@ -99,6 +99,7 @@ def load_config():
         if c.get(k) in (None, ""):
             c[k] = fn()
     c["work"] = str((ROOT / c["work"]).resolve())
+    c["helper_exe"] = (ROOT / c["helper_exe"]).as_posix()   # tests start it from other folders
     return c
 
 

@@ -2,17 +2,20 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
-# A release, from a tag v<VERSION>; started by hand (workflow_dispatch) or by a
-# push to the branch release-test it is a dry run that builds and tests everything and publishes nothing. RELEASING.md says how to use it.
+# A release: test first, tag last. tools/release.py starts it (RELEASING.md) by pushing a commit
+# of main to the branch release. The branch release-test, or "Run workflow" by hand without the
+# publish box, is a rehearsal: it builds and tests everything and tags and publishes nothing.
 #
-#   version  the tag equals VERSION and CHANGELOG.md has its heading, else stop
+#   version  VERSION is a plain version, CHANGELOG.md has its heading; for a release also: the
+#            commit is on main and the tag v<VERSION> is not used for another commit, else stop
 #   build    on windows-latest and ubuntu-latest: the helper from source (fixed Rust, --locked),
 #            the release file, check-release
 #   test     on both: Mozilla's official Firefox from archive.mozilla.org, checked against the
 #            hashes in upstream.json; install from the built release file as README.md says,
 #            into test folders; the headless tests (a) a CI machine can run; uninstall
-#   publish  only for a tag and only if all of the above passed: the GitHub release with the two
-#            files, SHA256SUMS and the CHANGELOG section (0.x = pre-release)
+#   publish  only for a release and only if all of the above passed: the tag v<VERSION>, then the
+#            GitHub release with the two files, SHA256SUMS and the CHANGELOG section
+#            (0.x = pre-release)
 #
 # The helper built here may have other bytes than helper/helper.json's pin (another machine,
 # another linker): the run uses the helper it built, writes its own pin file
@@ -20,13 +23,17 @@
 # (package/source/manifest.json) and the release text lists it. See CONTRIBUTING.md.
 #
 # Not here: the private-words check (check-release.py --words). The words are kept outside the
-# project, so they are never published; run it on your own PC before you tag (RELEASING.md).
+# project, so they are never published; tools/release.py --words FILE runs it on your own PC.
 name: release
 on:
   push:
-    tags: ["v*"]
-    branches: ["release-test"]
+    branches: ["release", "release-test"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Tag and publish it when every test passed (only from main)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -37,6 +44,7 @@ jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
+      publish: ${{ steps.publish.outputs.publish }}
       version: ${{ steps.info.outputs.version }}
       firefox: ${{ steps.info.outputs.firefox }}
       prerelease: ${{ steps.info.outputs.prerelease }}
@@ -44,14 +52,26 @@ jobs:
       windows_url: ${{ steps.info.outputs.windows_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Tag equals VERSION, CHANGELOG has its heading
+      - name: VERSION is plain, CHANGELOG has its heading
         id: info
+        run: python -I -B tools/release-info.py --notes notes.md --github-output "$GITHUB_OUTPUT"
+      - name: Release or rehearsal; a release is a commit of main with an unused tag
+        id: publish
+        env:
+          PUBLISH: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/release') || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main') }}
+          TAG: v${{ steps.info.outputs.version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then tag=(--tag "$GITHUB_REF_NAME"); else tag=(); fi
-          python -I -B tools/release-info.py "${tag[@]}" --notes notes.md --github-output "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" | tee -a "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_SHA is not on main"; exit 1; }
+            at="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)"
+            if [ -n "$at" ] && [ "$at" != "$GITHUB_SHA" ]; then echo "::error::$TAG is used already, for $at"; exit 1; fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: notes
@@ -242,12 +262,18 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: needs.version.outputs.publish == 'true'
     needs: [version, build, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: v${{ needs.version.outputs.version }}
+      TITLE: Swiftlet ${{ needs.version.outputs.version }} (for Firefox ${{ needs.version.outputs.firefox }})
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: got
@@ -264,12 +290,19 @@ jobs:
             python3 -I -c "import json; print('- Windows swiftlet-agent.exe sha256', json.load(open('got/release-win/run-pin.json'))['sha256'])"
             python3 -I -c "import json; print('- Linux swiftlet-agent sha256', json.load(open('got/release-linux/run-pin.json'))['linux']['sha256'])"
           } >> notes.md
+      - name: Tag (every test passed)
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then   # there after a re-run
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "$TITLE" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
       - name: GitHub release (built-in token only)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           pre=""; [ "${{ needs.version.outputs.prerelease }}" = true ] && pre="--prerelease"
-          gh release create "$GITHUB_REF_NAME" out/swiftlet-* out/SHA256SUMS --verify-tag $pre \
-            --title "Swiftlet ${{ needs.version.outputs.version }} (for Firefox ${{ needs.version.outputs.firefox }})" \
-            --notes-file notes.md
+          gh release create "$TAG" out/swiftlet-* out/SHA256SUMS --verify-tag $pre \
+            --title "$TITLE" --notes-file notes.md

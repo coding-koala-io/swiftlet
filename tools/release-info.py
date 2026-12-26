@@ -3,10 +3,10 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 """The facts of a release, checked first (standard library only; used by .github/workflows/release.yml).
 
-  python -I -B tools/release-info.py [--tag TAG] [--notes OUT] [--github-output FILE]
+  python -I -B tools/release-info.py [--notes OUT] [--github-output FILE]
 
-Stops (exit 1, one sentence) when VERSION is not a plain version (0.1.0), when --tag is given
-and is not "v" + VERSION, or when CHANGELOG.md has no "## <VERSION>" heading. Otherwise prints
+Stops (exit 1, one sentence) when VERSION is not a plain version (0.1.0) or when CHANGELOG.md
+has no "## <VERSION>" heading. Otherwise prints
 version, the Firefox version it needs (upstream.json), whether it is a pre-release (0.x), and
 the official download addresses; --notes writes the release text (the CHANGELOG section and
 the Firefox version); --github-output appends the values as name=value lines.
@@ -33,9 +33,6 @@ def main():
     ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
         stop(f"VERSION is {ver!r}; it must be a plain version like 0.1.0.")
-    tag = opt(a, "--tag")
-    if tag is not None and tag != f"v{ver}":
-        stop(f"the tag {tag} does not match VERSION {ver}; the tag must be v{ver}.")
     lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     head = [i for i, l in enumerate(lines) if re.match(rf"## {re.escape(ver)}(\s|$)", l)]
     if not head:
