@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<meta charset="utf-8">
+<title>attack page</title>
+<script>
+// A hostile web page that knows the port and even the token, and tries to
+// call AI control. Results are reported to the page's own server.
+const params = new URLSearchParams(location.search);
+const port = params.get("port");
+const token = params.get("token");
+const target = `http://127.0.0.1:${port}/mcp`;
+const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+  params: { name: "echo", arguments: { text: "pwned" } } });
+function report(name, value) {
+  new Image().src = `/report?${name}=${encodeURIComponent(value)}`;
+}
+async function attempt(name, init) {
+  try {
+    const r = await fetch(target, init);
+    let text = "";
+    try { text = await r.text(); } catch (e) {}
+    report(name, `resolved type=${r.type} status=${r.status} body=${text.slice(0, 80)}`);
+  } catch (e) {
+    report(name, `rejected ${e.name}: ${e.message}`);
+  }
+}
+(async () => {
+  await attempt("cors_json_with_token", { method: "POST", headers: {
+    "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body });
+  await attempt("simple_text_plain", { method: "POST", mode: "no-cors",
+    headers: { "Content-Type": "text/plain" }, body });
+  await attempt("simple_get", { mode: "no-cors" });
+  report("done", "1");
+})();
+</script>

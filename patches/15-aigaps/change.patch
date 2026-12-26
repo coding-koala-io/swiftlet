@@ -1,0 +1,332 @@
+diff --git a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+--- a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
++++ b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+@@ -1562,17 +1562,130 @@
+ /** Characters of text whose element fades in by a running (not endless) animation and is still see-through. */
+ function fadingChars(doc, win) {
+   let chars = 0;
++  const seen = new Set();
+   for (const a of (doc.getAnimations?.() ?? []).slice(0, 200)) {
+     const t = a.effect?.target;
+     const once = a.effect?.getComputedTiming?.().iterations != Infinity;
+-    const n = once && t?.isConnected && a.playState == "running" ? t.textContent.length : 0;
+-    const style = n >= 200 ? win.getComputedStyle(t) : null;
+-    // A fixed layer (banner, dialog) fading in over the page is not its text.
+-    if (style && style.position != "fixed" && parseFloat(style.opacity) < MIN_OPACITY) {
++    if (!once || !t?.isConnected || a.playState != "running" || seen.has(t)) {
++      continue;
++    }
++    seen.add(t);
++    // Many small parts (score cards, tiles) fading in count together; a
++    // fixed layer (banner, dialog) fading in over the page is not its text.
++    const n = t.textContent.length;
++    if (n >= 20 && parseFloat(win.getComputedStyle(t).opacity) < MIN_OPACITY && !inFixedLayer(t, win)) {
+       chars += n;
+     }
+   }
+   return chars;
++}
++
++function inFixedLayer(el, win) {
++  for (let e = el; e && e.nodeType == 1; e = e.parentElement) {
++    if (win.getComputedStyle(e).position == "fixed") {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * What a page that is not drawn holds back in its first two screens, where
++ * a person looks first: text in the page's flow that is see-through (waiting
++ * for a fade-in a script or the first frame starts), and large empty boxes
++ * (no text, picture, control or shadow content; a loading placeholder) that
++ * a script fills once the page is drawn (carousels, lazily drawn lists).
++ * Fixed and absolute layers (menus, dialogs, banners) are left out. Empty
++ * area as a share (%) of one screen. At most 4,000 elements and 20 ms after
++ * the layout, which the view needs anyway.
++ */
++function heldBack(doc, win) {
++  if (!doc.body) {
++    return { faded: 0, empty: 0, lookMs: 0, cut: false };
++  }
++  doc.body.getBoundingClientRect();
++  const t0 = ChromeUtils.now();
++  const vw = win.innerWidth;
++  const vh = win.innerHeight;
++  const below = vh * 2;
++  let faded = 0;
++  let empty = 0;
++  let n = 0;
++  let cut = false;
++  const filter = el => {
++    if (++n > 4000 || ChromeUtils.now() - t0 > 20) {
++      cut = true;
++      return NodeFilter.FILTER_REJECT;
++    }
++    if (SKIP_TAGS.has(el.localName)) {
++      return NodeFilter.FILTER_REJECT;
++    }
++    const style = win.getComputedStyle(el);
++    if (!style || style.display == "none" || style.position == "fixed" || style.position == "absolute") {
++      return NodeFilter.FILTER_REJECT;
++    }
++    if (style.display == "contents") {
++      return NodeFilter.FILTER_SKIP;
++    }
++    const r = el.getBoundingClientRect();
++    if (r.top >= below || r.left >= vw) {
++      return NodeFilter.FILTER_REJECT;
++    }
++    if (parseFloat(style.opacity) < MIN_OPACITY) {
++      faded += textChars(el);
++      return NodeFilter.FILTER_REJECT;
++    }
++    if (r.width >= 300 && r.height >= 150 && r.bottom > 0 && style.visibility == "visible" && emptyBox(el, win)) {
++      empty += Math.min(r.width, vw) * (Math.min(r.bottom, below) - Math.max(r.top, 0));
++      return NodeFilter.FILTER_REJECT;
++    }
++    return NodeFilter.FILTER_SKIP;
++  };
++  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT, filter);
++  while (walker.nextNode()) {}
++  return {
++    faded,
++    empty: vw && vh ? Math.round((100 * empty) / (vw * vh)) : 0,
++    lookMs: Math.round(ChromeUtils.now() - t0),
++    cut,
++  };
++}
++
++const SHOWS_SOMETHING = "img, picture, video, canvas, iframe, svg, input, select, textarea, button, embed, object";
++
++/**
++ * A box that shows nothing yet: no text, picture, control, background
++ * picture or shadow content. A gradient alone is a loading placeholder
++ * (skeleton), not a picture.
++ */
++function emptyBox(el, win) {
++  if (el.matches(SHOWS_SOMETHING) || el.querySelector(SHOWS_SOMETHING)) {
++    return false;
++  }
++  const texts = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
++  while (texts.nextNode()) {
++    if (/\S/.test(texts.currentNode.data)) {
++      return false;
++    }
++  }
++  const all = [el, ...el.querySelectorAll("*")];
++  if (all.length > 200) {
++    return false;
++  }
++  // A placeholder is painted as one (a gradient, often a moving shimmer);
++  // a box with nothing painted in it is a space kept for an ad or a frame.
++  let painted = false;
++  for (const e of all) {
++    if (e.openOrClosedShadowRoot || e.localName.includes("-")) {
++      return false;
++    }
++    const bg = win.getComputedStyle(e).backgroundImage;
++    if (bg.includes("url(")) {
++      return false;
++    }
++    painted ||= bg.includes("gradient(");
++  }
++  return painted;
+ }
+ 
+ export class AIControlPageChild extends JSWindowActorChild {
+@@ -1823,7 +1936,7 @@
+    * characters of its main part (scripts and styles left out), the
+    * document state, and how long ago its elements last changed.
+    */
+-  #textSize({ stop = false } = {}) {
++  #textSize({ stop = false, look = false } = {}) {
+     const doc = this.document;
+     const win = this.contentWindow;
+     if (stop || !doc || !win) {
+@@ -1853,6 +1966,8 @@
+       // Text held invisible by a fade-in that is running: a background tab
+       // that is not drawn never moves the animation on.
+       fading: fadingChars(doc, win),
++      // Asked for once the wait would end: what an undrawn page holds back.
++      ...(look ? heldBack(doc, win) : {}),
+     };
+   }
+ 
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -82,6 +82,16 @@
+ const TEXT_MAX_MS = 5000;
+ const REAL_TEXT = 300;
+ const MUCH_TEXT = 2000;
++// Text held back until the page is drawn: this much see-through text, or
++// empty boxes (placeholders) of this share (%) of a screen in the first two.
++const HELD_TEXT = 200;
++const HELD_EMPTY = 15;
++// Once drawn for it, the page settles when its text held this long and
++// the site's own requests were over for this long (a drawn page asks for
++// its next parts one after another), or its text held for the last.
++const DRAWN_QUIET_MS = 300;
++const DRAWN_NET_QUIET_MS = 500;
++const DRAWN_HELD_MS = 1500;
+ const MARK = /\uE000(\d+)\uE001/g;
+ const MD_LIMITS = { maxChars: 400000, maxLines: 20000, maxMs: 1500, maxNodes: 200000 };
+ 
+@@ -336,6 +346,11 @@
+   let polls = 0;
+   let changing = false;
+   let reason = "time";
++  // When this wait drew the tab because the page held text back, and
++  // whether empty placeholders were left to fill in.
++  let drawnAt = 0;
++  let held = null;
++  let placeholders = false;
+   for (;;) {
+     if (signal?.aborted) {
+       throw signal.reason;
+@@ -346,7 +361,7 @@
+     s = null;
+     if (spec && spec != "about:blank" && wg.innerWindowId != after) {
+       try {
+-        s = await queryFrame(bc, "textSize", {}, { timeoutMs: 1000 });
++        s = await queryFrame(bc, "textSize", { look: !!drawnAt }, { timeoutMs: 1000 });
+       } catch (e) {}
+     }
+     polls++;
+@@ -360,33 +375,64 @@
+       const quiet = now - lastChange;
+       const net = gNet.get(bc.id);
+       const netIdle = !net || (!net.open.size && now - net.lastEnd >= 150);
+-      if (s.fading * 2 >= s.chars && s.fading) {
+-        // Most of the text held invisible by a fade-in: draw the tab so the
+-        // animation runs, and wait for it to show. (Not for a banner fading
+-        // in over a page that is already there.)
++      let done = "";
++      if (s.fading >= HELD_TEXT) {
++        // Text held invisible by a fade-in: draw the tab so the animation
++        // runs, and wait for it to show. (Not for a banner or dialog fading
++        // in over the page: fixed layers are not counted.)
+         drawInBackground(browser);
++        drawnAt ||= now;
+       } else if (s.state == "loading") {
+         // Still parsing, often held by a script: take much text that
+         // stopped growing.
+         if (s.chars > 2000 && quiet >= 300) {
+-          reason = "parsing";
+-          break;
++          done = "parsing";
+         }
+       } else if (s.chars >= MUCH_TEXT) {
+         // Much text and the document parsed: the page has its text.
+-        reason = "text";
+-        break;
++        done = "text";
+       } else if (s.chars >= REAL_TEXT && (s.shown ?? s.chars) >= REAL_TEXT) {
+         // Some text: done when the site's own requests are over and the
+         // text held for 100 ms, or when it held for 1 s.
+         if ((netIdle && quiet >= 100) || quiet >= 1000) {
+-          reason = netIdle ? "stable" : "stable-busy";
+-          break;
++          done = netIdle ? "stable" : "stable-busy";
+         }
+       } else if (s.state == "complete" && netIdle && (!s.scripts || s.quietMs >= 1500)) {
+         // Little text: a small page, or a script app still starting (its
+         // code may run for a while without touching the page).
+-        reason = "small";
++        done = "small";
++      }
++      if (done && !drawnAt && s.state != "loading" && !browser.docShellIsActive) {
++        // Before taking a page that was never drawn: does its first screen
++        // hold text back until it is (see-through text, empty boxes)?
++        try {
++          held = await queryFrame(bc, "textSize", { look: true }, { timeoutMs: 1000 });
++        } catch (e) {}
++        if (held?.faded >= HELD_TEXT) {
++          drawInBackground(browser);
++          drawnAt = ChromeUtils.now();
++          done = "";
++        } else if (held?.empty >= HELD_EMPTY) {
++          // Placeholders: the page fills them in once drawn, often seconds
++          // later or never (ad spaces). Draw it so a later view has them,
++          // and say so, without waiting here.
++          drawInBackground(browser);
++          placeholders = true;
++        }
++      } else if (done && drawnAt) {
++        // Drawn for held-back text: done once none is left, the site's
++        // requests were over for a while and the text held, or it held long.
++        const netQuiet = !net || (!net.open.size && now - net.lastEnd >= DRAWN_NET_QUIET_MS);
++        const settled =
++          now - drawnAt >= DRAWN_QUIET_MS &&
++          quiet >= DRAWN_QUIET_MS &&
++          ((netQuiet && (s.faded ?? 0) < HELD_TEXT && s.fading < HELD_TEXT) || quiet >= DRAWN_HELD_MS);
++        if (!settled) {
++          done = "";
++        }
++      }
++      if (done) {
++        reason = drawnAt ? `${done}-drawn` : done;
+         break;
+       }
+       if (now - clock >= maxMs) {
+@@ -408,6 +454,7 @@
+   const net = gNet.get(browser.browsingContext?.id);
+   return {
+     ms: Math.round(ChromeUtils.now() - started), chars: s?.chars ?? 0, state: s?.state ?? "", changing, reason, polls,
++    drawn: drawnAt ? Math.round(drawnAt - started) : -1, placeholders, held: held ? `${held.faded}/${held.empty}%/${held.lookMs}ms` : "",
+     net: net ? `${net.open.size} open, ${net.seen} seen` : `none of ${gNet.size}`, scripts: s?.scripts, quietMs: s?.quietMs,
+   };
+ }
+@@ -541,6 +588,9 @@
+   if (view.wait?.changing) {
+     head.push(`note: the page was still changing after ${Math.round(view.wait.ms / 1000)} s; this is what it showed then.`);
+   }
++  if (view.wait?.placeholders) {
++    head.push("note: parts of the page were still empty placeholders; they fill in now, so a page_view in a few seconds shows more.");
++  }
+   if (view.stats.skippedLinks) {
+     head.push(`note: ${view.stats.skippedLinks} navigation links left out; scope="all" shows them.`);
+   }
+@@ -558,7 +608,7 @@
+     });
+   }
+   lastViewStats = {
+-    waitMs: view.waitedMs, wait: view.wait?.reason, net: view.wait?.net, scripts: view.wait?.scripts, quietMs: view.wait?.quietMs, chars: view.wait?.chars, walkMs: view.walkMs, childMs: view.stats.ms,
++    waitMs: view.waitedMs, wait: view.wait?.reason, drawn: view.wait?.drawn, held: view.wait?.held, net: view.wait?.net, scripts: view.wait?.scripts, quietMs: view.wait?.quietMs, chars: view.wait?.chars, walkMs: view.walkMs, childMs: view.stats.ms,
+     totalMs: Math.round(ChromeUtils.now() - t0), lines: view.lines.length, cutEarly, choice,
+   };
+   return { head: [...head, ...notes], body: cut.text, view };
+@@ -1070,16 +1120,21 @@
+       // The tab is not the AI's: its references would be of no use.
+       lines: view.lines.map(l => l.replace(/\[e\d+\]/g, "")),
+       changing: wait.changing,
++      placeholders: wait.placeholders,
+       waitMs: wait.ms,
+       short: !!view.stats.choice?.short,
+       timing: {
+         open: Math.round(tOpen), nav: Math.round(tNav), stable: Math.round(tStable),
+-        view: Math.round(ChromeUtils.now() - started), polls: wait.polls, why: wait.reason, net: wait.net, chars: wait.chars, blocked: fastStats.blocked,
++        view: Math.round(ChromeUtils.now() - started), polls: wait.polls, why: wait.reason, drawn: wait.drawn, held: wait.held, net: wait.net, chars: wait.chars, blocked: fastStats.blocked,
+       },
+     };
+   } finally {
+     gFastTops.delete(topId);
+     stopFastBlocker();
++    // A reading tab is never shown: if the wait drew it, stop drawing it.
++    try {
++      browser.docShellIsActive = false;
++    } catch (e) {}
+   }
+ }
+ 
+@@ -1162,7 +1217,7 @@
+     }
+     const all = body.join("\n");
+     const cut = budget(body, maxTokens, Number(args.page) || 1);
+-    const head = `page ${i + 1}: via=${r.source}${r.short ? " short" : ""}${r.status ? ` http=${r.status}` : ""} ${r.ms} ms, part ${cut.page}/${cut.pages}, about ${tokens(cut.text)} of ${tokens(all)} tokens${cut.page < cut.pages ? `; more: page=${cut.page + 1}` : ""}${r.changing ? `; still changing after ${Math.round(r.waitMs / 1000)} s` : ""}${r.error ? `; ${r.error}` : ""}`;
++    const head = `page ${i + 1}: via=${r.source}${r.short ? " short" : ""}${r.status ? ` http=${r.status}` : ""} ${r.ms} ms, part ${cut.page}/${cut.pages}, about ${tokens(cut.text)} of ${tokens(all)} tokens${cut.page < cut.pages ? `; more: page=${cut.page + 1}` : ""}${r.changing ? `; still changing after ${Math.round(r.waitMs / 1000)} s` : ""}${r.placeholders ? "; parts were still empty placeholders (a page_view of an open tab shows them later)" : ""}${r.error ? `; ${r.error}` : ""}`;
+     parts.push(`${head}\n${wrapUntrusted(cut.text || "(no text)", { source: displayOrigin(urls[i]), escaped: true })}`);
+   });
+   lastReadStats = results.map(r => ({ source: r.source, ms: r.ms, chars: r.lines.join("\n").length, timing: r.timing }));

@@ -1,0 +1,882 @@
+{
+ "about": "Every automatic test of the project. kind a = pass/fail, b = budgets (tests/b/limits.json), c = information only. steps run in order; {firefox} = the browser under test, {python}/{node}/{root} as named. copy: rig/page = a test copy with the test loader (never the product). server: local page server. window: needs a visible window. manual: only with --only.",
+ "tests": [
+  {
+   "id": "a.build.files",
+   "kind": "a",
+   "achievement": "Files of the build: programs left out, add-ons removed, update off, pinned helper, ad list and every added pref packed",
+   "change": "lean, adblock, sitefix, all prefs",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/build/check_build.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "official 162.0.2: 5 of 12 fail (24 Dec 2026)",
+   "browser": false
+  },
+  {
+   "id": "a.speed.settings",
+   "kind": "a",
+   "achievement": "Tracker and ad scripts blocked in normal windows (4 prefs; a tracker script on a local page is not loaded)",
+   "change": "speed",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/speed/test_settings.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "official: 5 failures, exit 1 (speed2 REPORT)"
+  },
+  {
+   "id": "a.tuneset.pref",
+   "kind": "a",
+   "achievement": "Compiled scripts saved on the first visit (pref on the default branch)",
+   "change": "tuneset",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/tuneset/test_settings.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "without: strategy 0, exit 1 (tuneset REPORT)"
+  },
+  {
+   "id": "a.lean.smoke",
+   "kind": "a",
+   "achievement": "Everyday use still works (new tab, home, settings, add-ons, bookmark, download, menus, restart) and the new tab is the light page",
+   "change": "lean, polish",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/lean/smoke.py",
+      "under-test"
+     ],
+     "cwd": "tests/a/lean"
+    }
+   ],
+   "provesLoss": "light-new-tab check fails on official (new tab in a separate process); not yet shown by a run"
+  },
+  {
+   "id": "a.firsttext.preconnect",
+   "kind": "a",
+   "achievement": "Address bar connects while a new address is typed (1 connection before Enter)",
+   "change": "firsttext",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/firsttext/test_preconnect.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "unchanged copy: 0 connections, exit 1 (firsttext REPORT)"
+  },
+  {
+   "id": "a.linkspeed.prefetch",
+   "kind": "a",
+   "achievement": "Same-site page fetched at mouse press, used by the click; hover and sign-out links fetch nothing",
+   "change": "linkspeed",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/linkspeed/test_linkspeed.py",
+      "{firefox}/firefox.exe",
+      "prefetch"
+     ]
+    }
+   ],
+   "provesLoss": "unchanged copy and hover version fail, exit 1 (linkspeed REPORT)"
+  },
+  {
+   "id": "a.partner.checks",
+   "kind": "a",
+   "achievement": "Partner, revenue and reporting services removed; security lists still update; normal use works (16 checks)",
+   "change": "partner",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/partner/ptest.py",
+      "under-test"
+     ],
+     "cwd": "tests/a/partner",
+     "pass": "nofail"
+    }
+   ],
+   "provesLoss": "lean without partner: 10 PASS / 6 FAIL (partner REPORT)"
+  },
+  {
+   "id": "a.polish.checks",
+   "kind": "a",
+   "achievement": "New tab prepared in advance, light page, no errors for removed built-in add-ons",
+   "change": "polish",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/polish/test_polish.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "before: 0 of 4, exit 1 (polish REPORT)"
+  },
+  {
+   "id": "a.adblock.checks",
+   "kind": "a",
+   "achievement": "Built-in filter engine on with the shipped list; an ad script on a local page is blocked; weather.com exception",
+   "change": "adblock",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/adblock/test_adblock.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "kept-setting copy without the list: 5 failures, exit 1 (adblock REPORT)"
+  },
+  {
+   "id": "a.sitefix.checks",
+   "kind": "a",
+   "achievement": "Ad list leaves Firefox's own ad-script replacements alone (104 exceptions), cnn.com switch-off gone, pages finish loading, ads still blocked",
+   "change": "sitefix",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/sitefix/test_sitefix.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "before: 3 failures, exit 1 (sitefix REPORT)"
+  },
+  {
+   "id": "a.ai.xpcshell",
+   "kind": "a",
+   "achievement": "AI control module tests: access rules, approval, stop, tools (about 2,372 checks)",
+   "change": "base, aipage, aidate",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/ai/rig/tests.ps1",
+      "-Folder",
+      "xpcshell",
+      "-Name",
+      "p-xpcshell",
+      "-Timeout",
+      "1200",
+      "-Headless"
+     ],
+     "pass": "total",
+     "minPassed": 2000
+    }
+   ],
+   "provesLoss": "tests of the AI control itself; without the base the module is missing (every file fails)",
+   "copy": "rig",
+   "server": "ai",
+   "timeout": 1500
+  },
+  {
+   "id": "a.ai.setup",
+   "kind": "a",
+   "achievement": "AI control setup page and client approval in the browser (about 168 checks)",
+   "change": "base",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/ai/rig/tests.ps1",
+      "-Folder",
+      "browser_setup",
+      "-Name",
+      "p-setup",
+      "-Timeout",
+      "1200",
+      "-Headless"
+     ],
+     "pass": "total",
+     "minPassed": 100
+    }
+   ],
+   "provesLoss": "as above",
+   "copy": "rig",
+   "server": "ai",
+   "timeout": 1500
+  },
+  {
+   "id": "a.ai.e2e",
+   "kind": "a",
+   "achievement": "Real helper end to end: connect, approval, stop at once, setup step",
+   "change": "base",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/rig/e2e_driver.mjs"
+     ],
+     "env": {
+      "NEXT_HEADLESS": "1"
+     },
+     "cwd": "tests/a/ai/rig"
+    },
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/rig/e2e_stop.mjs"
+     ],
+     "env": {
+      "NEXT_HEADLESS": "1"
+     },
+     "cwd": "tests/a/ai/rig"
+    },
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/rig/e2e_setup.mjs"
+     ],
+     "env": {
+      "NEXT_HEADLESS": "1"
+     },
+     "cwd": "tests/a/ai/rig"
+    }
+   ],
+   "provesLoss": "as above",
+   "copy": "rig",
+   "server": "ai"
+  },
+  {
+   "id": "a.ai.pageview",
+   "kind": "a",
+   "achievement": "AI page tools page_view and read_pages give the right main content (30 checks)",
+   "change": "aipage",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_pageview.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without the change: 28 of 30 fail (ai-page2 REPORT)",
+   "copy": "page"
+  },
+  {
+   "id": "a.aidate.controls",
+   "kind": "a",
+   "achievement": "AI can fill date, time, colour and range fields (16 checks)",
+   "change": "aidate",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_controls.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without: 14 of 16 fail (aidate REPORT)",
+   "copy": "page"
+  },
+  {
+   "id": "a.aiblank.blank",
+   "kind": "a",
+   "achievement": "Background AI tabs that draw on demand are read completely (3 checks)",
+   "change": "aiblank",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_blank.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without: 0 of 3 (aiblank REPORT)",
+   "copy": "page"
+  },
+  {
+   "id": "a.aishop.fade",
+   "kind": "a",
+   "achievement": "AI waits for fade-in text (3 checks)",
+   "change": "aishop",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_fade.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without: 0 of 3 (aishop REPORT)",
+   "copy": "page"
+  },
+  {
+   "id": "a.memory.tabsleep",
+   "kind": "a",
+   "achievement": "Tab sleeping: unused tabs sleep and come back, typing and media protected, memory given back, one spare process (11 files)",
+   "change": "memory",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_basic.js",
+      "-Name",
+      "ts-basic",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_typing.js",
+      "-Name",
+      "ts-typing",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_page.js",
+      "-Name",
+      "ts-page",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_jobs.js",
+      "-Name",
+      "ts-jobs",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_pages.js",
+      "-Name",
+      "ts-pages",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_time.js",
+      "-Name",
+      "ts-time",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_lean.js",
+      "-Name",
+      "ts-lean",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_leftover.js",
+      "-Name",
+      "ts-leftover",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_cost.js",
+      "-Name",
+      "ts-cost",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_many.js",
+      "-Name",
+      "ts-many",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_typing_cost.js",
+      "-Name",
+      "ts-typing_cost",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    }
+   ],
+   "provesLoss": "these files check behaviour only, so on a build without tab sleep the tabs never sleep and they fail (leftover REPORT: leftover file 0/1 before)",
+   "copy": "rig",
+   "timeout": 900
+  },
+  {
+   "id": "a.memory.restart",
+   "kind": "a",
+   "achievement": "Sleeping tabs come back after a restart",
+   "change": "memory, polish",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_restart1.js",
+      "-Name",
+      "ts-restart"
+     ],
+     "pass": "total"
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_restart2.js",
+      "-Name",
+      "ts-restart",
+      "-KeepProfile",
+      "-RestoreSession"
+     ],
+     "pass": "total"
+    }
+   ],
+   "provesLoss": "restart1 3/0, restart2 12/0 on the combined browser (polish REPORT)",
+   "copy": "rig"
+  },
+  {
+   "id": "a.memory.rules",
+   "kind": "a",
+   "achievement": "Tab-sleep rules incl. picture-in-picture (needs a visible window: headless Firefox crashes there, official too)",
+   "change": "memory",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_rules.js",
+      "-Name",
+      "ts-rules",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000",
+      "-Visible"
+     ],
+     "pass": "total"
+    }
+   ],
+   "provesLoss": "as tabsleep",
+   "copy": "rig",
+   "window": true,
+   "timeout": 900
+  },
+  {
+   "id": "a.memory.rules.headless",
+   "kind": "a",
+   "achievement": "Tab-sleep rules (typing, sound, call, downloads, ...) headless; the picture-in-picture rule reports itself skipped headless (official crashes there too) and is proven by a.memory.rules in a visible window",
+   "change": "memory",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/memory/tests.ps1",
+      "-Tests",
+      "browser_tabsleep_rules.js",
+      "-Name",
+      "ts-rules-headless",
+      "-Timeout",
+      "560",
+      "-TaskMs",
+      "300000"
+     ],
+     "pass": "total"
+    }
+   ],
+   "provesLoss": "as tabsleep",
+   "copy": "rig",
+   "timeout": 900
+  },
+  {
+   "id": "a.ai.visible",
+   "kind": "a",
+   "achievement": "AI control in a visible window: toolbar sign, panels, stop button (folders browser and browser_ui)",
+   "change": "base",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/ai/rig/tests.ps1",
+      "-Folder",
+      "browser",
+      "-Name",
+      "p-browser",
+      "-Timeout",
+      "1200"
+     ],
+     "pass": "total",
+     "minPassed": 100
+    },
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/ai/rig/tests.ps1",
+      "-Folder",
+      "browser_ui",
+      "-Name",
+      "p-browser_ui",
+      "-Timeout",
+      "1200"
+     ],
+     "pass": "total",
+     "minPassed": 10,
+     "env": {
+      "AICONTROL_RIG_FOLDER": "browser_ui"
+     }
+    }
+   ],
+   "provesLoss": "as xpcshell; earlier failures came from a covered window (next REPORT)",
+   "copy": "rig",
+   "server": "ai",
+   "window": true,
+   "timeout": 2400
+  },
+  {
+   "id": "a.starts",
+   "kind": "a",
+   "achievement": "10 starts with a new empty profile all finish (start-up never fails)",
+   "change": "all",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/starts/starts.py",
+      "{firefox}",
+      "10"
+     ]
+    }
+   ],
+   "provesLoss": "a crash or hang at start fails the start (new script, 24 Dec 2026; replaces lm.py start, which needed a used profile and the Firefox source tree)",
+   "timeout": 1500
+  },
+  {
+   "id": "b.budgets",
+   "kind": "b",
+   "achievement": "Counts at start and idle, partner hosts, local ad page, 1/10/30 tabs awake and asleep, processor time of 30 local pages",
+   "change": "partner, lean, speed, adblock, memory",
+   "script": "tests/b/budgets.py",
+   "timeout": 2400,
+   "metrics": [
+    "start.requests45",
+    "start.hosts45",
+    "idle.requests45to165",
+    "hosts.partner",
+    "start.processes45",
+    "start.memory45_mib",
+    "start.modules45",
+    "start.cpu165_s",
+    "adpage.requests",
+    "adpage.bytes",
+    "adpage.adRequests",
+    "tabs1.processes",
+    "tabs1.memory_mib",
+    "tabs10.processes",
+    "tabs10.memory_mib",
+    "tabs10.asleep",
+    "tabs30.processes",
+    "tabs30.memory_mib",
+    "tabs30.asleep",
+    "pages30.cpu_s"
+   ]
+  },
+  {
+   "id": "b.aiview",
+   "kind": "b",
+   "achievement": "Size of the AI view's answers on 5 saved local pages, with every fact present",
+   "change": "aipage, aiblank, aishop",
+   "script": "tests/b/aiview_size.mjs",
+   "copy": "page",
+   "timeout": 600,
+   "metrics": [
+    "aiview.page_view_chars",
+    "aiview.read_pages_chars",
+    "aiview.facts_missing"
+   ]
+  },
+  {
+   "id": "c.compare",
+   "kind": "c",
+   "achievement": "Paired comparison with official on real sites (load, first text, processor, memory, requests); needs the internet; 4-5 hours",
+   "change": "all",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/c/compare/compare.py",
+      "--a",
+      "{official}",
+      "--b",
+      "{firefox}"
+     ],
+     "pass": "info"
+    }
+   ],
+   "manual": true,
+   "timeout": 20000
+  },
+  {
+   "id": "c.ai-real",
+   "kind": "c",
+   "achievement": "A real AI client (claude -p) fills a booking form and reads it back; needs the internet and costs about 0.08 USD per run",
+   "change": "base, aipage, aidate",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/c/ai-real/run.mjs"
+     ],
+     "cwd": "tests/c/ai-real",
+     "pass": "info"
+    }
+   ],
+   "copy": "page",
+   "manual": true
+  },
+  {
+   "id": "a.aigaps.held",
+   "kind": "a",
+   "achievement": "AI page reading of text an undrawn AI tab holds back: content at opacity 0 until the first frame, many small fade-ins, gradient placeholders reported; an ordinary page is not drawn (8 checks)",
+   "change": "aigaps",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_held.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without the change (the 14-change build of 24 Dec 2026): 6 of 8 fail, exit 6 (25 Dec 2026); the 2 that pass say an ordinary page is not drawn, meant to hold on both",
+   "copy": "page"
+  },
+  {
+   "id": "a.brand.files",
+   "kind": "a",
+   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID)",
+   "change": "brand",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/brand/check_brand.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "build without the brand change (the 14-change build): 77 of 136 fail (25 Dec 2026); the 59 that pass keep Mozilla's files and texts (signature, app ID, credits)",
+   "browser": false
+  },
+  {
+   "id": "a.brand.shortcuts",
+   "kind": "a",
+   "achievement": "A first start writes no shortcut into the user's Start menu: no automatic pin request (it writes Firefox.lnk), no '<name> Private Browsing.lnk', no automatic set-default request (decisions checked with the build's default prefs, side effects replaced by recording fakes; 5 checks)",
+   "change": "brand",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/brand/test_shortcuts.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "build without the brand change (15 changes, 25 Dec 2026): 5 of 5 fail, exit 5 (the private-shortcut decision called createShortcut on the fake)"
+  }
+ ]
+}

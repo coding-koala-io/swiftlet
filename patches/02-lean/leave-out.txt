@@ -1,0 +1,19 @@
+Shipped files to leave out of the lean build (paths relative to the Firefox folder).
+Our choice (lean). Note: these four files are never loaded once the parts that use them are off,
+so leaving them out saves 15 MiB of disk only, not memory or time. Optional.
+pingsender.exe              sends telemetry pings at shutdown; telemetry upload is off
+default-browser-agent.exe   Windows scheduled task that reports the default browser to Mozilla
+onnxruntime.dll             local AI model engine (12 MiB); Mozilla AI features are blocked
+mozinference.dll            helper for the local AI model engine (3.4 MiB)
+browser/omni.ja: chrome/browser/builtin-addons/ipp-activator/      IP protection (VPN) promo add-on
+browser/omni.ja: chrome/browser/builtin-addons/search-detection/   search-engine-change telemetry add-on
+browser/omni.ja: chrome/browser/builtin-addons/newtab/             Mozilla new tab page (replaced by the light page)
+
+Floor build only (measured, not recommended to ship):
+crashreporter.exe, notification-helper.exe, nmhproxy.exe, gmp-clearkey/, wmfclearkey.dll,
+installation_telemetry.json, update_telemetry.json
+
+Linux (the same parts by their Linux names; read only by a Linux build, see tools/pack/make.py):
+pingsender                  sends telemetry pings at shutdown; telemetry upload is off
+libonnxruntime.so           local AI model engine; Mozilla AI features are blocked
+libmozinference.so          helper for the local AI model engine

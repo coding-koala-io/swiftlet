@@ -1,0 +1,25 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+# Written to .cargo/config.toml by `tools/ff.py helper`.
+# Build only against the crates vendored in the Firefox tree, never the network.
+[source.crates-io]
+replace-with = "firefox-vendored"
+
+[source.firefox-vendored]
+directory = "@FIREFOX_SOURCE@/third_party/rust"
+
+[net]
+offline = true
+
+[build]
+jobs = 2
+# No local folder names in the program: crate and helper paths are written as
+# "firefox/..." and "helper/..." (strip = true in Cargo.toml removes the symbols).
+rustflags = ["--remap-path-prefix=@FIREFOX_SOURCE_NATIVE@=firefox", "--remap-path-prefix=@HELPER_NATIVE@=helper"]
+
+# Windows: the linker writes the build time and a random debug id into the program; /Brepro
+# writes values made from the content instead, so the same source gives the same bytes.
+# (A target's own rustflags replace [build] rustflags, so the two path flags are repeated.)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["--remap-path-prefix=@FIREFOX_SOURCE_NATIVE@=firefox", "--remap-path-prefix=@HELPER_NATIVE@=helper", "-Clink-arg=/Brepro"]

@@ -1,0 +1,15 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+import http from "node:http"; import fs from "node:fs";
+export const got=[]; const PORT=Number(process.env.FFP_PORT_AUX);
+const page=(t,b)=>`<!doctype html><html lang=en><meta charset=utf-8><title>${t}</title><body><header><nav>${["Home","Rooms","Offers","Restaurant","Contact","Jobs","Press"].map(x=>`<a href="/${x.toLowerCase()}">${x}</a>`).join(" ")}</nav></header><main>${b}</main><footer>${"<a href=/x>Legal</a> ".repeat(12)}</footer></body></html>`;
+const rooms=[["Garden",2,140,"breakfast included"],["Harbour",2,185,"harbour view, bath"],["Attic",1,95,"stairs only, no lift"],["Family",4,230,"two bathrooms, dogs allowed"]];
+export const ref="BK-"+Math.floor(1e5+Math.random()*9e5);
+export function start(){ const s=http.createServer((q,r)=>{ const u=new URL(q.url,"http://127.0.0.1:"+PORT); let body=""; q.on("data",d=>body+=d); q.on("end",()=>{ got.push({m:q.method,p:u.pathname,ua:(q.headers["user-agent"]||"").slice(-14),body});
+ const send=(h,c=200,t="text/html; charset=utf-8")=>{r.writeHead(c,{"Content-Type":t});r.end(h)};
+ if(u.pathname=="/rooms") return send(page("Rooms",`<h1>Rooms</h1><p>Prices per night. Check-in from 15:00.</p><div id=list>Loading…</div><script>setTimeout(()=>fetch("/rooms.json").then(r=>r.json()).then(j=>{list.innerHTML="<table><tr><th>Room</th><th>Sleeps</th><th>Price</th><th>Notes</th></tr>"+j.map(x=>"<tr><td>"+x.join("</td><td>")+"</td></tr>").join("")+"</table>"}),400)</script><p><a href="/book">Book a room</a></p>`));
+ if(u.pathname=="/rooms.json") return send(JSON.stringify(rooms),200,"application/json");
+ if(u.pathname=="/book"&&q.method=="GET") return send(page("Book a room",`<h1>Book a room</h1><form action=/book method=post><p><label>Full name <input name=name required></label><p><label>Email <input type=email name=email required></label><p><label>Room <select name=room><option value="">Choose…</option>${rooms.map(x=>`<option>${x[0]}</option>`).join("")}</select></label><p><label>Arrival <input type=date name=arrival min=2027-01-01 required></label><p><label>Nights <input type=number name=nights min=1 max=14 value=1></label><fieldset><legend>Bed</legend><label><input type=radio name=bed value=double> Double bed</label> <label><input type=radio name=bed value=twin> Two single beds</label></fieldset><p><label><input type=checkbox name=dog value=yes> I bring a dog</label><p><label>Message <textarea name=message></textarea></label><p><button>Send booking</button></form>`));
+ if(u.pathname=="/book") return send(page("Booking received",`<h1>Booking received</h1><p>Thank you. Your booking number is <strong>${ref}</strong>.</p>`));
+ send(page("Harbour Hotel (test page)",`<h1>Harbour Hotel</h1><p>A made-up hotel for testing.</p><p><a href="/rooms">See our rooms</a> or <a href="/book">book now</a>.</p>`)); }); }); s.listen(PORT,"127.0.0.1"); return s; }

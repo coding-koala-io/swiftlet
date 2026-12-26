@@ -1,0 +1,20 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -2753,6 +2753,16 @@
+ // Enable cryptomining blocking by default for all channels, only on desktop.
+ pref("privacy.trackingprotection.cryptomining.enabled", true);
+ 
++// speed2: block known tracking and ad scripts in normal windows too, with
++// Firefox's own lists (before, only private windows blocked them). Pages then
++// download, run and keep less third-party code. These are the defaults of the
++// Standard category, so users stay in Standard. The stricter "content" list
++// (content-track-digest256) is not added: it broke sites in the tests.
++pref("privacy.trackingprotection.enabled", true);
++pref("privacy.trackingprotection.socialtracking.enabled", true);
++pref("privacy.trackingprotection.emailtracking.enabled", true);
++pref("privacy.annotate_channels.strict_list.enabled", true);
++
+ // Skip earlyBlankFirstPaint by default if resistFingerprinting is enabled.
+ pref("privacy.resistFingerprinting.skipEarlyBlankFirstPaint", true);
+ 

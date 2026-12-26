@@ -1,0 +1,7 @@
+{
+ "name": "Swiftlet",
+ "shortName": "{name}",
+ "icons": "icons/swiftlet",
+ "vendor": "the {name} project",
+ "color": "#12666E"
+}

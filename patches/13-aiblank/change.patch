@@ -1,0 +1,95 @@
+diff --git a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+--- a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
++++ b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+@@ -1822,8 +1822,13 @@
+       this.#observer.observe(doc, { subtree: true, childList: true, characterData: true });
+     }
+     const loadEnd = win.performance?.getEntriesByType?.("navigation")?.[0]?.loadEventEnd ?? 0;
++    const root = doc.querySelector("main, [role=main]") ?? doc.body;
++    const chars = textChars(root);
+     return {
+-      chars: textChars(doc.querySelector("main, [role=main]") ?? doc.body),
++      chars,
++      // Of a little text, how much is shown: script sites often hold hidden
++      // placeholder labels until their data comes. Small, so cheap to lay out.
++      shown: chars < 2000 ? (root?.innerText?.length ?? 0) : chars,
+       size: doc.body?.textContent?.length ?? 0,
+       state: doc.readyState,
+       scripts: doc.scripts.length,
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -233,8 +233,24 @@
+   ]);
+ }
+ 
+-/** Watch the requests of AI tabs (started with the first view or read). */
+-function watchRequests() {
++/**
++ * AI tabs and reading tabs lie in the background, where Gecko does not draw
++ * them: the page is hidden, animation frames and IntersectionObserver do
++ * not run and timers are slowed, so a page that asks for its data once it
++ * is drawn keeps its placeholders. Let the tab be drawn as if in front (it
++ * stays behind the user's tab). Only for a page that shows hardly any text
++ * yet, so finished pages cost nothing more.
++ */
++function drawInBackground(browser) {
++  try {
++    if (!browser.docShellIsActive) {
++      browser.docShellIsActive = true;
++    }
++  } catch (e) {}
++}
++
++/** Watch the requests of AI tabs (from the tab's start, or the first view or read). */
++export function watchRequests() {
+   if (gNetObserver) {
+     return;
+   }
+@@ -355,7 +371,7 @@
+         // Much text and the document parsed: the page has its text.
+         reason = "text";
+         break;
+-      } else if (s.chars >= REAL_TEXT) {
++      } else if (s.chars >= REAL_TEXT && (s.shown ?? s.chars) >= REAL_TEXT) {
+         // Some text: done when the site's own requests are over and the
+         // text held for 100 ms, or when it held for 1 s.
+         if ((netIdle && quiet >= 100) || quiet >= 1000) {
+@@ -371,6 +387,10 @@
+       if (now - clock >= maxMs) {
+         changing = quiet < 1000 || !netIdle;
+         break;
++      }
++      if (s.state != "loading" && (s.shown ?? s.chars) < REAL_TEXT) {
++        // Parsed, but hardly any text shown: perhaps waiting to be drawn.
++        drawInBackground(browser);
+       }
+     } else if (now - started >= FAST_MAX_MS) {
+       break;
+@@ -997,6 +1017,7 @@
+   if (!entry) {
+     throw new ToolError("The tab could not be opened in the AI container.");
+   }
++  watchRequests();
+   return session.resolveTab(session.idFor(entry.browser));
+ }
+ 
+diff --git a/browser/components/aicontrol/tools/tabs.sys.mjs b/browser/components/aicontrol/tools/tabs.sys.mjs
+--- a/browser/components/aicontrol/tools/tabs.sys.mjs
++++ b/browser/components/aicontrol/tools/tabs.sys.mjs
+@@ -11,6 +11,7 @@
+ import { AgentSession } from "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs";
+ import { LOADING_TOOL_TIMEOUT_MS } from "moz-src:///browser/components/aicontrol/tools/Loading.sys.mjs";
+ import { loadInTab } from "moz-src:///browser/components/aicontrol/tools/navigate.sys.mjs";
++import { watchRequests } from "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs";
+ import {
+   pageFields,
+   tabReply,
+@@ -86,6 +87,7 @@
+     throw new ToolError("The tab could not be opened in the AI container.");
+   }
+   const entry = session.resolveTab(session.idFor(browser));
++  watchRequests();
+   if (call.cancelled) {
+     await closeEntry(session, entry);
+     return null;

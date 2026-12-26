@@ -1,0 +1,275 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#
+# A release, from a tag v<VERSION>; started by hand (workflow_dispatch) or by a
+# push to the branch release-test it is a dry run that builds and tests everything and publishes nothing. RELEASING.md says how to use it.
+#
+#   version  the tag equals VERSION and CHANGELOG.md has its heading, else stop
+#   build    on windows-latest and ubuntu-latest: the helper from source (fixed Rust, --locked),
+#            the release file, check-release
+#   test     on both: Mozilla's official Firefox from archive.mozilla.org, checked against the
+#            hashes in upstream.json; install from the built release file as README.md says,
+#            into test folders; the headless tests (a) a CI machine can run; uninstall
+#   publish  only for a tag and only if all of the above passed: the GitHub release with the two
+#            files, SHA256SUMS and the CHANGELOG section (0.x = pre-release)
+#
+# The helper built here may have other bytes than helper/helper.json's pin (another machine,
+# another linker): the run uses the helper it built, writes its own pin file
+# (tools/ff.py helper-pin) and names it in SWIFTLET_HELPER_PIN; the package records that hash
+# (package/source/manifest.json) and the release text lists it. See CONTRIBUTING.md.
+#
+# Not here: the private-words check (check-release.py --words). The words are kept outside the
+# project, so they are never published; run it on your own PC before you tag (RELEASING.md).
+name: release
+on:
+  push:
+    tags: ["v*"]
+    branches: ["release-test"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      firefox: ${{ steps.info.outputs.firefox }}
+      prerelease: ${{ steps.info.outputs.prerelease }}
+      linux_url: ${{ steps.info.outputs.linux_url }}
+      windows_url: ${{ steps.info.outputs.windows_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tag equals VERSION, CHANGELOG has its heading
+        id: info
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then tag=(--tag "$GITHUB_REF_NAME"); else tag=(); fi
+          python -I -B tools/release-info.py "${tag[@]}" --notes notes.md --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            rust: "1.95.0"
+            helper: swiftlet-agent.exe
+            file: swiftlet-${{ needs.version.outputs.version }}-windows-x64.zip
+          - os: ubuntu-latest
+            platform: linux
+            rust: "1.100.1"
+            helper: swiftlet-agent
+            file: swiftlet-${{ needs.version.outputs.version }}-linux-x86_64.tar.xz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Release check of the source, before anything is built (no private words here)
+        run: python -I -B tools/check-release.py .
+      - name: Series (hashes, every change applies in order)
+        run: python -I -B tests/check_series.py
+      - name: Rust ${{ matrix.rust }}
+        run: rustup toolchain install ${{ matrix.rust }} --profile minimal --no-self-update
+      - name: Helper from source (crates from crates.io, as Cargo.lock pins them)
+        working-directory: helper
+        run: |
+          ch="${CARGO_HOME:-$HOME/.cargo}"
+          flags="--remap-path-prefix=$GITHUB_WORKSPACE/helper=helper --remap-path-prefix=$ch/registry/src=crates"
+          if [ "${{ matrix.platform }}" = win ]; then
+            flags="--remap-path-prefix=$GITHUB_WORKSPACE\\helper=helper --remap-path-prefix=$ch\\registry\\src=crates -Clink-arg=/Brepro"
+          fi
+          export RUSTFLAGS="$flags"
+          cargo +${{ matrix.rust }} build --release --locked
+          cargo +${{ matrix.rust }} test --release --locked
+      - name: Pin of the helper built in this run
+        run: |
+          python -I -B tools/ff.py helper-pin run-pin.json
+          python -I -c "import json,sys; p=json.load(open('helper/helper.json')); r=json.load(open('run-pin.json')); r=r.get('linux',r); l=p.get('linux',{}) if '${{ matrix.platform }}'=='linux' else p; print('helper', r['sha256'], 'local pin', l['sha256'], 'same' if r['sha256']==l['sha256'] else 'differs')"
+      - name: Release file
+        env:
+          SWIFTLET_HELPER_PIN: ${{ github.workspace }}/run-pin.json
+        run: python -I -B tools/ff.py package
+      - name: Release check of the release file (programs, Mozilla files and pictures, ad lists)
+        env:
+          SWIFTLET_HELPER_PIN: ${{ github.workspace }}/run-pin.json
+        run: python -I -B tools/check-release.py "dist/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: |
+            dist/${{ matrix.file }}
+            run-pin.json
+            helper/target/release/${{ matrix.helper }}
+          if-no-files-found: error
+
+  test:
+    needs: [version, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            file: swiftlet-${{ needs.version.outputs.version }}-windows-x64.zip
+          - os: ubuntu-latest
+            platform: linux
+            file: swiftlet-${{ needs.version.outputs.version }}-linux-x86_64.tar.xz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SWIFTLET_HELPER_PIN: ${{ github.workspace }}/built/run-pin.json
+      # The headless tests (a) a CI machine can run. Left out: a.memory.* (they read Mozilla's
+      # test video from a Firefox source tree, which this machine does not have) and the tests
+      # that need a window (a.memory.rules, a.ai.visible); a.polish.checks needs Windows fonts.
+      TESTS_COMMON: a.build.files,a.speed.settings,a.tuneset.pref,a.lean.smoke,a.firsttext.preconnect,a.linkspeed.prefetch,a.partner.checks,a.adblock.checks,a.sitefix.checks,a.ai.xpcshell,a.ai.setup,a.ai.e2e,a.ai.pageview,a.aidate.controls,a.aiblank.blank,a.aishop.fade,a.aigaps.held,a.starts,a.brand.files,a.brand.shortcuts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python packages the tests use
+        run: python -m pip install --disable-pip-version-check psutil pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: built
+      - name: Official Firefox ${{ needs.version.outputs.firefox }} (Linux), checked against upstream.json
+        if: matrix.platform == 'linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/official"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/firefox.tar.xz" "${{ needs.version.outputs.linux_url }}"
+          python -I -B tools/check-official.py --archive "$RUNNER_TEMP/firefox.tar.xz"
+          tar -xJf "$RUNNER_TEMP/firefox.tar.xz" -C "$RUNNER_TEMP/official"
+          python -I -B tools/check-official.py --platform linux "$RUNNER_TEMP/official/firefox"
+          echo "OFFICIAL=$RUNNER_TEMP/official/firefox" >> "$GITHUB_ENV"
+      - name: Official Firefox ${{ needs.version.outputs.firefox }} (Windows), its files checked against upstream.json
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP "firefox-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "official"
+          curl.exe -fsSL --retry 3 -o $setup "${{ needs.version.outputs.windows_url }}"
+          if ($LASTEXITCODE) { exit 1 }
+          # Mozilla's full installer unpacks its files without installing: /ExtractDir=
+          Start-Process -Wait -FilePath $setup -ArgumentList "/ExtractDir=$dir"
+          if (Test-Path (Join-Path $dir "core\firefox.exe")) { $dir = Join-Path $dir "core" }
+          python -I -B tools/check-official.py --platform win $dir
+          if ($LASTEXITCODE) { exit 1 }
+          "OFFICIAL=$dir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Unpack the release file into a folder with a space in its name
+        run: |
+          mkdir -p "$RUNNER_TEMP/un pack"
+          cd "$RUNNER_TEMP/un pack"
+          if [ "${{ matrix.platform }}" = win ]; then
+            unzip -q "$GITHUB_WORKSPACE/built/dist/${{ matrix.file }}"
+          else
+            tar -xJf "$GITHUB_WORKSPACE/built/dist/${{ matrix.file }}"
+          fi
+          echo "KIT=$RUNNER_TEMP/un pack/$(basename "${{ matrix.file }}" .zip | sed 's/\.tar\.xz$//')" >> "$GITHUB_ENV"
+      - name: Install as README.md says (Windows), into test folders
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "target"
+          New-Item -ItemType Directory -Force (Join-Path $t "desk"), (Join-Path $t "start") | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:KIT\install.ps1" -Target "$t\Swiftlet" -Firefox "$env:OFFICIAL" -Python "$env:pythonLocation" -DesktopDir "$t\desk" -StartMenuDir "$t\start"
+          if ($LASTEXITCODE) { exit 1 }
+          "INSTALLED=$t\Swiftlet\firefox" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Install as README.md says (Linux), into a stand-in home
+        if: matrix.platform == 'linux'
+        run: |
+          "$KIT/install.sh" --official "$OFFICIAL" --home "$RUNNER_TEMP/home"
+          echo "INSTALLED=$RUNNER_TEMP/home/.local/opt/swiftlet/firefox" >> "$GITHUB_ENV"
+      - name: Headless start of the installed copy
+        run: |
+          if [ "${{ matrix.platform }}" = win ]; then
+            cmd //c "$(cygpath -w "$INSTALLED/../Swiftlet.cmd")" -headless --screenshot "$(cygpath -w "$RUNNER_TEMP/start.png")" about:blank
+          else
+            "$RUNNER_TEMP/home/.local/bin/swiftlet" --headless --screenshot "$RUNNER_TEMP/start.png" about:blank
+          fi
+          for i in $(seq 1 60); do [ -s "$RUNNER_TEMP/start.png" ] && break; sleep 1; done
+          test -s "$RUNNER_TEMP/start.png"
+      - name: Config and test tree for the tests
+        run: |
+          python -I -c "import json,os; json.dump({'platform': '${{ matrix.platform }}', 'official': os.environ['OFFICIAL'], 'helper_exe': os.path.join('built','helper','target','release','swiftlet-agent' + ('.exe' if '${{ matrix.platform }}'=='win' else '')), 'work': 'work', 'ports': [8840, 8849], 'min_free_gb': 4, 'linux': {'official': os.environ['OFFICIAL'], 'ports': [8840, 8849]}}, open('config.json','w'), indent=1)"
+          python -I -B tools/ff.py build --assemble-only
+      - name: Tests (a) on the installed copy (Windows)
+        if: matrix.platform == 'win'
+        run: python -I -B tools/ff.py test a --firefox "$INSTALLED" --only "$TESTS_COMMON,a.polish.checks"
+      - name: Tests (a) on the installed copy (Linux)
+        if: matrix.platform == 'linux'
+        run: python -I -B tests/linux/run_a.py --firefox "$INSTALLED" --tree work/tree --work "$RUNNER_TEMP/tests" --official "$OFFICIAL" --only "$TESTS_COMMON"
+      - name: Uninstall
+        run: |
+          if [ "${{ matrix.platform }}" = win ]; then
+            t="$(cygpath -w "$RUNNER_TEMP/target")"
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$t\\Swiftlet\\uninstall.ps1" -Target "$t\\Swiftlet" -DesktopDir "$t\\desk" -StartMenuDir "$t\\start" -RemoveProfile
+            test ! -e "$RUNNER_TEMP/target/Swiftlet"
+          else
+            "$RUNNER_TEMP/home/.local/opt/swiftlet/uninstall.sh" --remove-profile
+            test ! -e "$RUNNER_TEMP/home/.local/opt/swiftlet"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.platform }}
+          path: |
+            work/tests/results
+            ${{ runner.temp }}/tests/results
+          if-no-files-found: ignore
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, build, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+      - name: SHA256SUMS and the release text
+        run: |
+          mkdir out
+          cp got/release-win/dist/*.zip got/release-linux/dist/*.tar.xz out/
+          (cd out && sha256sum swiftlet-* > SHA256SUMS && cat SHA256SUMS)
+          cp got/notes/notes.md notes.md
+          {
+            echo
+            echo "The AI helper in these files was built in this release run (its hash can differ"
+            echo "from the pin of a local build; CONTRIBUTING.md):"
+            python3 -I -c "import json; print('- Windows swiftlet-agent.exe sha256', json.load(open('got/release-win/run-pin.json'))['sha256'])"
+            python3 -I -c "import json; print('- Linux swiftlet-agent sha256', json.load(open('got/release-linux/run-pin.json'))['linux']['sha256'])"
+          } >> notes.md
+      - name: GitHub release (built-in token only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pre=""; [ "${{ needs.version.outputs.prerelease }}" = true ] && pre="--prerelease"
+          gh release create "$GITHUB_REF_NAME" out/swiftlet-* out/SHA256SUMS --verify-tag $pre \
+            --title "Swiftlet ${{ needs.version.outputs.version }} (for Firefox ${{ needs.version.outputs.firefox }})" \
+            --notes-file notes.md

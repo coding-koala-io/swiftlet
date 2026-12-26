@@ -1,0 +1,570 @@
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index 76c26de..590defc 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -1141,53 +1141,13 @@ BrowserGlue.prototype = {
+         },
+       },
+ 
+-      // Add the setup button if this is the first startup
+-      {
+-        name: "AWToolbarButton.SetupButton",
+-        task: async () => {
+-          if (
+-            // Not in automation: the button changes CUI state,
+-            // breaking tests. Check this first, so that the module
+-            // doesn't load if it doesn't have to.
+-            !Cu.isInAutomation &&
+-            lazy.AWToolbarButton.hasToolbarButtonEnabled
+-          ) {
+-            await lazy.AWToolbarButton.maybeAddSetupButton();
+-          }
+-        },
+-      },
++      // Lean: no first-run setup button and no messages system (ASRouter:
++      // tips, what's new, recommendations, feature callouts).
+ 
+-      {
+-        name: "ASRouterNewTabHook.createInstance",
+-        task: () => {
+-          lazy.ASRouterNewTabHook.createInstance(lazy.ASRouterDefaultConfig());
+-        },
+-      },
+-
+-      {
+-        name: "BackgroundUpdate",
+-        condition: AppConstants.MOZ_UPDATE_AGENT && AppConstants.MOZ_UPDATER,
+-        task: async () => {
+-          let updateServiceStub = Cc[
+-            "@mozilla.org/updates/update-service-stub;1"
+-          ].getService(Ci.nsIApplicationUpdateServiceStub);
+-          // Never in automation!
+-          if (!updateServiceStub.updateDisabledForTesting) {
+-            let { BackgroundUpdate } = ChromeUtils.importESModule(
+-              "resource://gre/modules/BackgroundUpdate.sys.mjs"
+-            );
+-            try {
+-              await BackgroundUpdate.scheduleFirefoxMessagingSystemTargetingSnapshotting();
+-            } catch (e) {
+-              console.error(
+-                "There was an error scheduling Firefox Messaging System targeting snapshotting: ",
+-                e
+-              );
+-            }
+-            await BackgroundUpdate.maybeScheduleBackgroundUpdateTask();
+-          }
+-        },
+-      },
++      // Lean: no background update task and no snapshot of the messaging
++      // targeting data for it (taken at every start and every hour; it asks
++      // Windows for the default browser and the mailto handler): updates are
++      // off by policy, so nothing reads it.
+ 
+       // Login detection service is used in fission to identify high value sites.
+       {
+@@ -1222,15 +1182,7 @@ BrowserGlue.prototype = {
+         },
+       },
+ 
+-      {
+-        name: "DAPTelemetrySender.startup",
+-        condition: AppConstants.MOZ_TELEMETRY_REPORTING,
+-        task: async () => {
+-          await lazy.DAPTelemetrySender.startup();
+-          await lazy.DAPVisitCounter.startup();
+-          await lazy.DAPIncrementality.startup();
+-        },
+-      },
++      // Lean: no DAP telemetry (private attribution measurements).
+ 
+       {
+         // Starts the JSOracle process for ORB JavaScript validation, if it hasn't started already.
+diff --git a/toolkit/components/telemetry/app/TelemetryEnvironment.sys.mjs b/toolkit/components/telemetry/app/TelemetryEnvironment.sys.mjs
+index 9403f62..fe83703 100644
+--- a/toolkit/components/telemetry/app/TelemetryEnvironment.sys.mjs
++++ b/toolkit/components/telemetry/app/TelemetryEnvironment.sys.mjs
+@@ -1232,6 +1232,18 @@ EnvironmentCache.prototype = {
+       return;
+     }
+ 
++    // Lean: the answer is only used for telemetry. Asking Windows blocks the
++    // main thread (about 50-150 ms after the first paint), so do not ask
++    // while telemetry upload is off.
++    if (
++      !Services.prefs.getBoolPref(
++        "datareporting.healthreport.uploadEnabled",
++        false
++      )
++    ) {
++      return;
++    }
++
+     // Make sure to have a settings section.
+     this._currentEnvironment.settings = this._currentEnvironment.settings || {};
+ 
+diff --git a/browser/components/newtab/AboutNewTabRedirector.sys.mjs b/browser/components/newtab/AboutNewTabRedirector.sys.mjs
+index 33ebe51..ee85e79 100644
+--- a/browser/components/newtab/AboutNewTabRedirector.sys.mjs
++++ b/browser/components/newtab/AboutNewTabRedirector.sys.mjs
+@@ -39,6 +39,17 @@ XPCOMUtils.defineLazyPreferenceGetter(
+   true
+ );
+ 
++// Lean: about:home and about:newtab show a light local page (search box and
++// most visited sites from local history) in the browser process, instead of
++// the Activity Stream page with its own feeds and content process.
++XPCOMUtils.defineLazyPreferenceGetter(
++  lazy,
++  "LEAN_NEWTAB",
++  "browser.newtabpage.lean",
++  false
++);
++const LEAN_NEWTAB_URL = "chrome://browser/content/leannewtab.html";
++
+ /**
+  * BEWARE: Do not add variables for holding state in the global scope.
+  * Any state variables should be properties of the appropriate class
+@@ -450,6 +461,9 @@ class BaseAboutNewTabRedirector {
+   }
+ 
+   getURIFlags() {
++    if (lazy.LEAN_NEWTAB) {
++      return Ci.nsIAboutModule.ALLOW_SCRIPT;
++    }
+     return (
+       Ci.nsIAboutModule.ALLOW_SCRIPT |
+       Ci.nsIAboutModule.ENABLE_INDEXED_DB |
+@@ -538,6 +552,14 @@ export class AboutNewTabRedirectorParent extends BaseAboutNewTabRedirector {
+   }
+ 
+   newChannel(uri, loadInfo) {
++    if (lazy.LEAN_NEWTAB) {
++      let leanChannel = Services.io.newChannelFromURIWithLoadInfo(
++        Services.io.newURI(LEAN_NEWTAB_URL),
++        loadInfo
++      );
++      leanChannel.originalURI = uri;
++      return leanChannel;
++    }
+     let chromeURI = this.getChromeURI(uri);
+ 
+     if (
+diff --git a/toolkit/components/nimbus/ExperimentAPI.sys.mjs b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+index 0e0324b..a8205f6 100644
+--- a/toolkit/components/nimbus/ExperimentAPI.sys.mjs
++++ b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+@@ -512,7 +512,12 @@ export const ExperimentAPI = new (class {
+   }
+ 
+   get labsEnabled() {
+-    return Services.policies.isAllowed("FirefoxLabs");
++    // Lean: nimbus.labs.enabled false removes Firefox Labs, so that the
++    // experiments loader does not fetch and validate recipes at start-up.
++    return (
++      Services.prefs.getBoolPref("nimbus.labs.enabled", true) &&
++      Services.policies.isAllowed("FirefoxLabs")
++    );
+   }
+ 
+   get rolloutsEnabled() {
+diff --git a/browser/components/DefaultBrowserCheck.sys.mjs b/browser/components/DefaultBrowserCheck.sys.mjs
+index 5a56dae..2297a52 100644
+--- a/browser/components/DefaultBrowserCheck.sys.mjs
++++ b/browser/components/DefaultBrowserCheck.sys.mjs
+@@ -155,9 +155,9 @@ export var DefaultBrowserCheck = {
+       !runningUnderFlatpak &&
+       shellService.shouldCheckDefaultBrowser;
+ 
+-    // Even if we shouldn't check the default browser, we still continue when
+-    // isStartupCheck = true to set prefs and telemetry.
+-    if (!shouldCheck && !isStartupCheck) {
++    // Lean: when the prompt is off, do not ask Windows at all (the answer
++    // was only kept for telemetry; the query blocks the main thread ~50 ms).
++    if (!shouldCheck) {
+       return false;
+     }
+ 
+diff --git a/browser/base/content/leannewtab.html b/browser/base/content/leannewtab.html
+new file mode 100644
+index 0000000..13726d7
+--- /dev/null
++++ b/browser/base/content/leannewtab.html
+@@ -0,0 +1,28 @@
++<!DOCTYPE html>
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<!-- Lean new tab: a search box and the most visited sites from local
++     history. No feeds, no network requests of its own, no extra process. -->
++<html>
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome:; img-src chrome: page-icon: moz-icon:; object-src 'none'"
++    />
++    <meta name="color-scheme" content="light dark" />
++    <title>New Tab</title>
++    <link rel="icon" href="chrome://branding/content/icon32.png" />
++    <link rel="stylesheet" href="chrome://browser/content/leannewtab.css" />
++    <script src="chrome://browser/content/leannewtab.js"></script>
++  </head>
++  <body>
++    <main>
++      <form id="search" role="search">
++        <input id="q" type="search" autocomplete="off" aria-label="Search the web" />
++      </form>
++      <ul id="sites" aria-label="Most visited sites"></ul>
++    </main>
++  </body>
++</html>
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+new file mode 100644
+index 0000000..9294ea9
+--- /dev/null
++++ b/browser/base/content/leannewtab.css
+@@ -0,0 +1,60 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++:root {
++  font: message-box;
++  background: Canvas;
++  color: CanvasText;
++}
++body {
++  margin: 0;
++}
++main {
++  max-width: 760px;
++  margin: 14vh auto 0;
++  padding: 0 24px;
++}
++#q {
++  box-sizing: border-box;
++  width: 100%;
++  padding: 12px 16px;
++  font-size: 1.15em;
++  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
++  border-radius: 8px;
++  background: Field;
++  color: FieldText;
++}
++#sites {
++  list-style: none;
++  padding: 0;
++  margin: 32px 0 0;
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
++  gap: 16px;
++}
++#sites a {
++  display: block;
++  text-align: center;
++  text-decoration: none;
++  color: inherit;
++  padding: 12px 6px;
++  border-radius: 8px;
++}
++#sites a:hover,
++#sites a:focus-visible {
++  background: color-mix(in srgb, CanvasText 8%, transparent);
++}
++#sites img {
++  width: 32px;
++  height: 32px;
++  display: block;
++  margin: 0 auto 8px;
++}
++#sites span {
++  display: block;
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++  font-size: 0.9em;
++}
+diff --git a/browser/base/content/leannewtab.js b/browser/base/content/leannewtab.js
+new file mode 100644
+index 0000000..6283c39
+--- /dev/null
++++ b/browser/base/content/leannewtab.js
+@@ -0,0 +1,97 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++// Lean new tab page (see AboutNewTabRedirector.sys.mjs, browser.newtabpage.lean).
++// Search box: the default search engine. Sites: the 8 most visited sites
++// from local history. Text is set with textContent only.
++
++"use strict";
++
++const { PlacesUtils } = ChromeUtils.importESModule(
++  "resource://gre/modules/PlacesUtils.sys.mjs"
++);
++
++const MAX_SITES = 8;
++
++function browserWindow() {
++  return window.browsingContext.topChromeWindow;
++}
++
++async function search(text) {
++  const engine = await Services.search.getDefault();
++  const submission = engine.getSubmission(text);
++  browserWindow().openTrustedLinkIn(submission.uri.spec, "current", {
++    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++  });
++}
++
++async function topSites() {
++  const db = await PlacesUtils.promiseDBConnection();
++  // One row per host, highest frecency first.
++  const rows = await db.executeCached(
++    // frecency -1 means "not computed yet"; 0 means "never show".
++    `SELECT p.url, p.title, MAX(p.frecency) AS f, SUM(p.visit_count) AS v
++       FROM moz_places p
++      WHERE p.hidden = 0 AND p.frecency <> 0 AND p.last_visit_date NOTNULL
++        AND (p.url BETWEEN 'http://' AND 'http://~' OR p.url BETWEEN 'https://' AND 'https://~')
++      GROUP BY p.rev_host
++      ORDER BY f DESC, v DESC
++      LIMIT :limit`,
++    { limit: MAX_SITES }
++  );
++  return rows.map(r => ({
++    url: r.getResultByName("url"),
++    title: r.getResultByName("title"),
++  }));
++}
++
++function label(site) {
++  try {
++    return site.title || new URL(site.url).hostname.replace(/^www\./, "");
++  } catch (e) {
++    return site.url;
++  }
++}
++
++async function showSites() {
++  const list = document.getElementById("sites");
++  for (const site of await topSites()) {
++    const li = document.createElement("li");
++    const a = document.createElement("a");
++    a.href = site.url;
++    a.title = site.url;
++    const img = document.createElement("img");
++    img.alt = "";
++    img.src = "page-icon:" + site.url;
++    const span = document.createElement("span");
++    span.textContent = label(site);
++    a.append(img, span);
++    a.addEventListener("click", event => {
++      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) {
++        return;
++      }
++      event.preventDefault();
++      browserWindow().openTrustedLinkIn(site.url, "current", {
++        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++      });
++    });
++    li.append(a);
++    list.append(li);
++  }
++}
++
++window.addEventListener(
++  "DOMContentLoaded",
++  () => {
++    document.getElementById("search").addEventListener("submit", event => {
++      event.preventDefault();
++      const text = document.getElementById("q").value.trim();
++      if (text) {
++        search(text).catch(console.error);
++      }
++    });
++    showSites().catch(console.error);
++  },
++  { once: true }
++);
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 17a435d..639e93a 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4008,3 +4008,64 @@ pref("distribution.mozillaonline.ignore", true);
+ #ifdef XP_MACOSX
+   pref("browser.macAppMenu.setAsDefaultShown", false);
+ #endif
++
++// ---------------------------------------------------------------------------
++// Lean build: parts that run without the person asking for them are switched
++// off for speed and memory. Each line says what the person no longer has.
++// ---------------------------------------------------------------------------
++// Telemetry and pings: no usage data is collected or sent.
++pref("datareporting.healthreport.uploadEnabled", false);
++pref("datareporting.policy.dataSubmissionEnabled", false);
++pref("datareporting.usage.uploadEnabled", false);
++pref("toolkit.telemetry.archive.enabled", false);
++pref("toolkit.telemetry.shutdownPingSender.enabled", false);
++pref("toolkit.telemetry.firstShutdownPing.enabled", false);
++pref("toolkit.telemetry.newProfilePing.enabled", false);
++pref("toolkit.telemetry.bhrPing.enabled", false);
++pref("browser.search.serpEventTelemetryCategorization.enabled", false);
++pref("captchadetection.actor.enabled", false);
++pref("default-browser-agent.enabled", false);
++// History "interactions" (time spent per page, for snapshots): not recorded.
++pref("browser.places.interactions.enabled", false);
++// Experiments and remote rollouts (Nimbus, Normandy): none are applied.
++pref("app.normandy.enabled", false);
++pref("app.shield.optoutstudies.enabled", false);
++pref("nimbus.rollouts.enabled", false);
++// Firefox Labs (opt-in experimental features in settings): not offered.
++pref("nimbus.labs.enabled", false);
++// No targeting snapshot for experiment telemetry (it also asks Windows
++// whether Firefox is the default browser, about 55 ms on the main thread).
++pref("nimbus.telemetry.targetingContextEnabled", false);
++// Messages and tips: no welcome page, no what's-new, no recommendations.
++pref("browser.aboutwelcome.enabled", false);
++pref("browser.vpn_promo.enabled", false);
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
++pref("extensions.htmlaboutaddons.recommendations.enabled", false);
++pref("browser.preferences.moreFromMozilla", false);
++pref("browser.discovery.enabled", false);
++// Address bar: no trending searches from the search engine's servers.
++pref("browser.urlbar.trending.featureGate", false);
++// New tab and home: a light local page (search box, most visited sites);
++// no stories, sponsored tiles, weather or shortcuts from the network.
++pref("browser.newtabpage.lean", true);
++pref("browser.newtab.preload", false);
++pref("browser.startup.homepage.abouthome_cache.enabled", false);
++pref("browser.pagethumbnails.capturing_disabled", true);
++// The address bar no longer lists top sites when it is empty.
++pref("browser.urlbar.suggest.topsites", false);
++// Mozilla's AI features (chatbot, link previews, smart tab groups, smart
++// window, local AI engine): off. Translations stay, but only when asked for.
++// Our AI control is not affected.
++pref("browser.ai.control.default", "blocked");
++pref("browser.ai.control.translations", "available");
++pref("browser.ml.chat.enabled", false);
++pref("browser.ml.linkPreview.enabled", false);
++pref("browser.tabs.groups.smart.enabled", false);
++pref("browser.translations.automaticallyPopup", false);
++// Backup service, profiles menu, taskbar tabs: not available.
++pref("browser.backup.enabled", false);
++pref("browser.profiles.enabled", false);
++pref("browser.taskbarTabs.enabled", false);
++// Crash reports: no reminder about unsent crash reports.
++pref("browser.crashReports.unsubmittedCheck.enabled", false);
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+index 4c2820d..9581a77 100644
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -70,11 +70,9 @@ category browser-window-load moz-src:///browser/components/customkeys/CustomKeys
+ 
+ category browser-window-delayed-startup moz-src:///browser/components/contentanalysis/content/ContentAnalysis.sys.mjs ContentAnalysis.initialize
+ category browser-window-delayed-startup resource:///modules/HomePage.sys.mjs HomePage.delayedStartup
+-category browser-window-delayed-startup moz-src:///browser/components/genai/LinkPreview.sys.mjs LinkPreview.init
+ category browser-window-delayed-startup moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs ReportBrokenSite.init
+ category browser-window-delayed-startup moz-src:///browser/components/search/SearchUIUtils.sys.mjs SearchUIUtils.init
+ category browser-window-delayed-startup moz-src:///browser/components/sharing/SharePageAction.sys.mjs SharePageAction.init
+-category browser-window-delayed-startup moz-src:///browser/components/taskbartabs/TaskbarTabsPageAction.sys.mjs TaskbarTabsPageAction.init
+ #ifdef XP_MACOSX
+ category browser-window-delayed-startup resource://gre/modules/RosettaUtils.sys.mjs RosettaUtils.maybeWarnAboutRosetta
+ #endif
+@@ -174,7 +172,6 @@ category browser-window-final-unload resource:///modules/BrowserDOMWindow.sys.mj
+ 
+ # App startup consumers
+ 
+-category browser-first-window-ready resource:///modules/AboutNewTab.sys.mjs AboutNewTab.init
+ category browser-first-window-ready resource:///modules/ContentCrashHandlers.sys.mjs TabCrashHandler.init
+ category browser-first-window-ready resource:///modules/ProcessHangMonitor.sys.mjs ProcessHangMonitor.init
+ category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
+@@ -184,8 +181,6 @@ category browser-first-window-ready moz-src:///toolkit/components/doh/DoHControl
+ category browser-first-window-ready moz-src:///toolkit/profile/ProfilesDatastoreService.sys.mjs ProfilesDatastoreService.init
+ category browser-first-window-ready resource:///modules/profiles/SelectableProfileService.sys.mjs SelectableProfileService.init
+ category browser-first-window-ready moz-src:///browser/components/protections/ContentBlockingPrefs.sys.mjs ContentBlockingPrefs.init
+-category browser-first-window-ready moz-src:///toolkit/components/captchadetection/CaptchaDetectionPingUtils.sys.mjs CaptchaDetectionPingUtils.init
+-category browser-first-window-ready moz-src:///browser/components/ipprotection/IPProtectionHelpers.sys.mjs IPProtectionActivator.init
+ category browser-first-window-ready moz-src:///browser/components/customizableui/SearchWidgetTracker.sys.mjs SearchWidgetTracker.init
+ category browser-first-window-ready moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs WidgetManager.init
+ #ifdef MOZ_SANDBOX
+@@ -203,15 +198,11 @@ category browser-idle-startup resource://gre/modules/Blocklist.sys.mjs Blocklist
+ category browser-idle-startup moz-src:///security/manager/ssl/RemoteSecuritySettings.sys.mjs RemoteSecuritySettings.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabUnloader.sys.mjs TabUnloader.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabGroupsToolbarButton.sys.mjs TabGroupsToolbarButton.init
+-category browser-idle-startup moz-src:///browser/components/genai/GenAI.sys.mjs GenAI.init
+ category browser-idle-startup moz-src:///browser/components/urlbar/QuickSuggest.sys.mjs QuickSuggest.init
+ category browser-idle-startup moz-src:///browser/components/urlbar/QuickActionsLoaderMessaging.sys.mjs QuickActionsLoaderMessaging.init
+ category browser-idle-startup moz-src:///browser/components/urlbar/UrlbarSearchTermsPersistence.sys.mjs UrlbarSearchTermsPersistence.init
+-category browser-idle-startup moz-src:///browser/components/search/SERPCategorization.sys.mjs SERPCategorization.init
+-category browser-idle-startup moz-src:///toolkit/components/contentrelevancy/ContentRelevancyManager.sys.mjs ContentRelevancyManager.init
+ category browser-idle-startup resource://gre/modules/AppServicesTracing.sys.mjs RustLogForwarder.init
+ category browser-idle-startup moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs ContextualIdentityService.load
+-category browser-idle-startup resource:///modules/asrouter/ASRouterTargeting.sys.mjs WebPushTargeting.init
+ category browser-idle-startup resource://autofill/FormAutofillParent.sys.mjs FormAutofillStatus.loadStorageOnIdle
+ #ifdef MOZ_UPDATER
+ category browser-idle-startup resource://gre/modules/UpdateListener.sys.mjs UpdateListener.maybeShowUnsupportedNotification
+@@ -222,7 +213,6 @@ category browser-idle-startup resource:///modules/WindowsJumpLists.sys.mjs WinTa
+ category browser-idle-startup resource://gre/modules/PushNotificationHelper.sys.mjs PushNotificationHelper.init
+ #endif
+ #ifdef MOZ_DEFAULT_BROWSER_AGENT
+-category browser-idle-startup resource://gre/modules/DefaultAgentScheduler.sys.mjs DefaultAgentScheduler.maybeScheduleDefaultAgentTask
+ #endif
+ #if defined(XP_WIN) || defined(XP_MACOSX)
+ category browser-idle-startup moz-src:///browser/components/defaultlaunchonlogin/DefaultLaunchOnLogin.sys.mjs DefaultLaunchOnLogin.maybeEnableOnFirstRun
+@@ -231,8 +221,6 @@ category browser-idle-startup moz-src:///browser/components/shell/StartupOSInteg
+ 
+ # Note that these telemetry entries schedule their own idle tasks,
+ # so they are guaranteed to run after everything else.
+-category browser-idle-startup moz-src:///browser/components/StartupTelemetry.sys.mjs StartupTelemetry.browserIdleStartup
+-category browser-best-effort-idle-startup moz-src:///browser/components/StartupTelemetry.sys.mjs StartupTelemetry.bestEffortIdleStartup
+ 
+ # App shutdown consumers
+ category browser-quit-application-granted resource:///modules/BrowserUsageTelemetry.sys.mjs BrowserUsageTelemetry.uninit
+@@ -242,15 +230,12 @@ category browser-quit-application-granted resource://gre/modules/PageThumbs.sys.
+ category browser-quit-application-granted resource://gre/modules/NewTabUtils.sys.mjs NewTabUtils.uninit
+ category browser-quit-application-granted resource://normandy/Normandy.sys.mjs Normandy.uninit
+ category browser-quit-application-granted resource://gre/modules/RFPHelper.sys.mjs RFPHelper.uninit
+-category browser-quit-application-granted resource:///modules/asrouter/ASRouterNewTabHook.sys.mjs ASRouterNewTabHook.destroy
+-category browser-quit-application-granted moz-src:///browser/components/search/SERPCategorization.sys.mjs SERPCategorization.uninit
+ category browser-quit-application-granted moz-src:///browser/components/search/SearchSERPTelemetry.sys.mjs SearchSERPTelemetry.uninit
+ #ifdef MOZ_UPDATER
+ category browser-quit-application-granted resource://gre/modules/UpdateListener.sys.mjs UpdateListener.reset
+ #endif
+ category browser-quit-application-granted moz-src:///browser/components/urlbar/UrlbarSearchTermsPersistence.sys.mjs UrlbarSearchTermsPersistence.uninit
+ category browser-quit-application-granted moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs WidgetManager.uninit
+-category browser-quit-application-granted moz-src:///browser/components/ipprotection/IPProtectionHelpers.sys.mjs IPProtectionActivator.uninit
+ category browser-quit-application-granted moz-src:///browser/components/sessionstore/SessionWindowUI.sys.mjs SessionWindowUI.maybeIncrementRestoreSessionSuggestionCount
+ 
+ category search-service-notification moz-src:///browser/components/search/SearchUIUtils.sys.mjs SearchUIUtils.showSearchServiceNotification
+diff --git a/browser/base/jar.mn b/browser/base/jar.mn
+index 769a943..9773a32 100644
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -34,6 +34,9 @@ browser.jar:
+         content/browser/aboutTabCrashed.js            (content/aboutTabCrashed.js)
+         content/browser/aboutTabCrashed.xhtml         (content/aboutTabCrashed.xhtml)
+         content/browser/blanktab.html                 (content/blanktab.html)
++        content/browser/leannewtab.html               (content/leannewtab.html)
++        content/browser/leannewtab.css                (content/leannewtab.css)
++        content/browser/leannewtab.js                 (content/leannewtab.js)
+         content/browser/browser.js                    (content/browser.js)
+ *       content/browser/browser.xhtml                 (content/browser.xhtml)
+         content/browser/browser-a11yUtils.js          (content/browser-a11yUtils.js)
+diff --git a/browser/extensions/moz.build b/browser/extensions/moz.build
+index 780cf23..c03e1ce 100644
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -4,11 +4,8 @@
+ 
+ DIRS += [
+     "formautofill",
+-    "ipp-activator",
+     "webcompat",
+     "pictureinpicture",
+-    "search-detection",
+-    "newtab",
+ ]
+ 
+ JAR_MANIFESTS += ["jar.mn"]

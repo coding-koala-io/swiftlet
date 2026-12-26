@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Local test form</title></head>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<body><header><nav><a href="/">Home</a> <a href="/about">About</a> <a href="/help">Help</a></nav></header>
+<main><h1>Order a sample</h1><p>Fill in the form. Samples are free.</p>
+<form action="/done" method="get">
+<label>Full name <input name="name"></label>
+<label>Email <input name="email" type="email"></label>
+<label>Colour <select name="colour"><option>Red</option><option>Green</option><option>Blue</option></select></label>
+<label><input type="checkbox" name="news"> Send me news</label>
+<button type="submit">Send request</button></form>
+<h2>Search the catalogue</h2>
+<form action="/search" method="get"><label>Search <input type="search" name="q"></label><button>Search</button></form>
+</main><footer><a href="/privacy">Privacy</a> <a href="/terms">Terms</a></footer></body></html>

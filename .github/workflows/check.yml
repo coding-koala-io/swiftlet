@@ -1,0 +1,41 @@
+# Checks that need no browser, no Firefox folder and no internet beyond the checkout.
+# The browser tests (tests/README.md) need an official Firefox and run on a developer's PC
+# (and in release.yml). The private-words check (check-release.py --words) cannot run here:
+# the words are kept outside the project so that they are never published; run it on your own
+# PC before you push (CONTRIBUTING.md).
+name: check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Release check (programs, Mozilla files and pictures, ad lists)
+        run: python -I -B tools/check-release.py .
+      - name: Series (hashes, every change applies in order, Windows and Linux)
+        run: python -I -B tests/check_series.py
+      - name: Python files compile
+        run: python -I -m compileall -q tools tests
+      - name: Shell scripts parse
+        run: for f in tools/pack/linux/*.sh tools/pack/linux/swiftlet; do bash -n "$f"; done
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem tools/pack/win/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host "$($f.Name): $_" }; $bad++ }
+          }
+          exit $bad

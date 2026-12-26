@@ -1,0 +1,74 @@
+diff --git a/browser/actors/AboutReaderChild.sys.mjs b/browser/actors/AboutReaderChild.sys.mjs
+index 3d70b96..ccd87d8 100644
+--- a/browser/actors/AboutReaderChild.sys.mjs
++++ b/browser/actors/AboutReaderChild.sys.mjs
+@@ -13,6 +13,47 @@ ChromeUtils.defineESModuleGetters(lazy, {
+ var gUrlsToDocContentType = new Map();
+ var gUrlsToDocTitle = new Map();
+ 
++// Link speed: speculation rules added to every web page, so a link to a page
++// on the same site is fetched when a pointer button goes down on it
++// ("conservative": mouse press or touch, never hover alone), and the click
++// that follows uses that response. The browser allows only same-site
++// prefetches (dom.speculation_rules.same_site_only) and only GET. Downloads,
++// links that open a new tab and sign-out links are never fetched.
++const LINKSPEED_RULES = JSON.stringify({
++  prefetch: [
++    {
++      source: "document",
++      eagerness: "conservative",
++      where: {
++        and: [
++          { href_matches: "/*" },
++          {
++            not: {
++              selector_matches:
++                "[download], [target=_blank], [href*='logout' i], [href*='log-out' i], [href*='log_out' i], [href*='signout' i], [href*='sign-out' i], [href*='sign_out' i], [href*='logoff' i]",
++            },
++          },
++        ],
++      },
++    },
++  ],
++});
++
++function addLinkSpeedRules(document) {
++  if (
++    !Services.prefs.getBoolPref("browser.linkspeed.prefetch", false) ||
++    !Services.prefs.getBoolPref("dom.speculation_rules.enabled", false) ||
++    !/^https?:$/.test(document.location?.protocol) ||
++    !document.head
++  ) {
++    return;
++  }
++  let script = document.createElement("script");
++  script.type = "speculationrules";
++  script.textContent = LINKSPEED_RULES;
++  document.head.append(script);
++}
++
+ export class AboutReaderChild extends JSWindowActorChild {
+   constructor() {
+     super();
+@@ -94,6 +135,7 @@ export class AboutReaderChild extends JSWindowActorChild {
+     switch (aEvent.type) {
+       case "DOMContentLoaded":
+         if (!this.isAboutReader) {
++          addLinkSpeedRules(this.document);
+           this.updateReaderButton();
+           return;
+         }
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index f881659..aa4eb8e 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4113,3 +4113,9 @@ pref("browser.profiles.enabled", false);
+ pref("browser.taskbarTabs.enabled", false);
+ // Crash reports: no reminder about unsent crash reports.
+ pref("browser.crashReports.unsubmittedCheck.enabled", false);
++
++// Link speed: start the network work for a link before the click.
++// Fetch a same-site page at mouse press on its link (never on hover alone)
++// (speculation rules; also lets sites use their own rules).
++pref("dom.speculation_rules.enabled", true);
++pref("browser.linkspeed.prefetch", true);

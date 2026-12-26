@@ -1,0 +1,19 @@
+# Hosts of partner, revenue, reporting and experiment services. The budget
+# "hosts.partner" counts contacted hosts that match a line (exact name, or
+# ".suffix"). Limit 0. Security lists (safebrowsing, settings for security
+# lists, content signatures) are NOT here: they must keep working.
+incoming.telemetry.mozilla.org
+ads.mozilla.org
+.ads.mozilla.org
+merino.services.mozilla.com
+push.services.mozilla.com
+location.services.mozilla.com
+normandy.cdn.mozilla.net
+experimenter.services.mozilla.com
+contile.services.mozilla.com
+spocs.getpocket.com
+getpocket.com
+.getpocket.com
+detectportal.firefox.com
+services.addons.mozilla.org
+aus5.mozilla.org

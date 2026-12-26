@@ -1,0 +1,30 @@
+{
+ "about": "Paths outside the project. Copy to config.json (not committed) and change for your PC. Leave a value null to have tools/ff.py find it: git, node, bash and cargo on PATH; on Windows the installed Firefox (C:/Program Files/Mozilla Firefox); the helper built by tools/ff.py helper; the slot program tools/slot.py.",
+ "platform": null,
+ "official": null,
+ "reference": null,
+ "referenceDifferences": {},
+ "helper_exe": null,
+ "slots": null,
+ "git": null,
+ "node": null,
+ "bash": null,
+ "firefox_source": "C:/src/firefox",
+ "rust_home": null,
+ "rust_toolchain": null,
+ "work": "work",
+ "ports": [
+  8840,
+  8849
+ ],
+ "min_free_gb": 8,
+ "linux": {
+  "about": "Used with --platform linux (or platform linux above), on Linux: these replace the values above. official = Mozilla's firefox-162.0.2.tar.xz (Linux x86_64, en-US) unpacked.",
+  "official": "/opt/firefox-162.0.2/firefox",
+  "firefox_source": "/home/you/src/firefox",
+  "ports": [
+   8840,
+   8849
+  ]
+ }
+}

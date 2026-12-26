@@ -1,0 +1,123 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -2763,6 +2763,15 @@
+ pref("privacy.trackingprotection.emailtracking.enabled", true);
+ pref("privacy.annotate_channels.strict_list.enabled", true);
+ 
++// adblock: also block ad requests with Firefox's built-in filter engine (the
++// content classifier), using the ad list shipped in the browser (network rules
++// of EasyList, uBlock filters and the Admiral part of EasyPrivacy, see
++// adfilter-list.txt). AdFilter.sys.mjs
++// starts the engine at start-up. Only third-party requests are checked; sites
++// exempted from tracking protection are exempt from this list too.
++pref("privacy.trackingprotection.content.protection.enabled", true);
++pref("privacy.trackingprotection.content.protection.test_list_urls", "moz-src:///browser/components/protections/adfilter-list.txt");
++
+ // Skip earlyBlankFirstPaint by default if resistFingerprinting is enabled.
+ pref("privacy.resistFingerprinting.skipEarlyBlankFirstPaint", true);
+ 
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -18,6 +18,8 @@
+ category browser-before-ui-startup resource://normandy/Normandy.sys.mjs Normandy.init
+ #endif
+ category browser-before-ui-startup moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs ResetPBMPanel.init
++# adblock: start the built-in filter engine with the shipped ad list
++category browser-before-ui-startup moz-src:///browser/components/protections/AdFilter.sys.mjs AdFilter.init
+ #ifdef NIGHTLY_BUILD
+ category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlPanel.sys.mjs RemoteControlPanel.init
+ #endif
+diff --git a/browser/components/protections/moz.build b/browser/components/protections/moz.build
+--- a/browser/components/protections/moz.build
++++ b/browser/components/protections/moz.build
+@@ -9,6 +9,8 @@
+ JAR_MANIFESTS += ["jar.mn"]
+ 
+ MOZ_SRC_FILES += [
++    "AdFilter.sys.mjs",
++    "adfilter-list.txt",
+     "ContentBlockingPrefs.sys.mjs",
+     "PrivacyMetricsService.sys.mjs",
+ ]
+diff --git a/browser/app/permissions b/browser/app/permissions
+--- a/browser/app/permissions
++++ b/browser/app/permissions
+@@ -23,3 +23,10 @@
+ 
+ # autoplay video/audio
+ origin	autoplay-media	1	about:welcome
++
++# adblock: weather.com replaces the whole page with an ad-blocker wall when its
++# ads and its Admiral script are blocked. Tracking protection (and with it the
++# ad list) is off on this site, as if the user had turned it off with the
++# shield icon.
++origin	trackingprotection	1	https://weather.com
++origin	trackingprotection	1	https://www.weather.com
+diff --git a/browser/components/protections/AdFilter.sys.mjs b/browser/components/protections/AdFilter.sys.mjs
+new file mode 100644
+--- /dev/null
++++ b/browser/components/protections/AdFilter.sys.mjs
+@@ -0,0 +1,44 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Starts Firefox's built-in filter engine (the content classifier, compiled
++ * into every official build) with the ad list shipped in the browser
++ * (adfilter-list.txt: network rules of EasyList, uBlock filters and the
++ * Admiral anti-adblock servers part of EasyPrivacy).
++ *
++ * The engine reads the list from the address in
++ * privacy.trackingprotection.content.protection.test_list_urls, but it only
++ * builds the engine when it is told the list changed; it does not do so at
++ * start-up. This module tells it, once, before the first window opens. The
++ * build runs off the main thread (about 0.1 s) and the engine then checks
++ * third-party requests on the URL-classifier thread.
++ *
++ * Off when privacy.trackingprotection.content.protection.enabled is false.
++ * Sites the user exempts from tracking protection (shield icon) are exempt
++ * from this list too.
++ */
++export const AdFilter = {
++  init() {
++    if (
++      !Services.prefs.getBoolPref(
++        "privacy.trackingprotection.content.protection.enabled",
++        false
++      ) ||
++      !Services.prefs.getStringPref(
++        "privacy.trackingprotection.content.protection.test_list_urls",
++        ""
++      )
++    ) {
++      return;
++    }
++    try {
++      Cc["@mozilla.org/content-classifier-service;1"]
++        .getService(Ci.nsIContentClassifierService)
++        .onListsChanged(["test_block"], []);
++    } catch (e) {
++      console.error("AdFilter: could not start the filter engine", e);
++    }
++  },
++};
+diff --git a/browser/components/protections/adfilter-list.txt b/browser/components/protections/adfilter-list.txt
+new file mode 100644
+--- /dev/null
++++ b/browser/components/protections/adfilter-list.txt
+@@ -0,0 +1,12 @@
++! Ad list for Firefox's built-in filter engine (network rules only; comments
++! and element-hiding rules removed when the list is built).
++! This file has no rules in the source: the list is made from the public lists below
++! when Swiftlet is installed or updated (package/adlist.py, tools/ff.py refresh-adlist).
++! Sources and licences:
++!   EasyList            https://easylist.to/easylist/easylist.txt
++!                       GPL-3.0-or-later or CC BY-SA 3.0 (https://easylist.to/pages/licence.html)
++!   EasyPrivacy, only its Admiral servers part (easyprivacy_trackingservers_admiral.txt)
++!                       same licence as EasyList
++!   uBlock filters, uBlock filters - Unbreak, uBlock filters - Quick fixes
++!                       https://github.com/uBlockOrigin/uAssets  GPL-3.0
++! Plus our own exceptions (adfilter.extra.txt). uBlock 'redirect' rules are left out.

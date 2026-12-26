@@ -1,0 +1,30 @@
+{
+ "about": "Public lists the ad list is made from, in this order (network rules only, duplicates removed), plus adfilter.extra.txt. 'section' = only that part of the file. expectedRules: the rule count of the list Swiftlet was tested with (24 Dec 2026), the yardstick when no old list exists.",
+ "sources": [
+  {
+   "name": "easylist.txt",
+   "url": "https://easylist.to/easylist/easylist.txt"
+  },
+  {
+   "name": "ubo-filters.txt",
+   "url": "https://ublockorigin.github.io/uAssets/filters/filters.txt"
+  },
+  {
+   "name": "ubo-unbreak.txt",
+   "url": "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"
+  },
+  {
+   "name": "ubo-quick-fixes.txt",
+   "url": "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"
+  },
+  {
+   "name": "easyprivacy.txt",
+   "url": "https://easylist.to/easylist/easyprivacy.txt",
+   "section": "easyprivacy_trackingservers_admiral.txt"
+  }
+ ],
+ "minShare": 0.8,
+ "maxShare": 1.5,
+ "minHoursBetween": 20,
+ "expectedRules": 65956
+}

@@ -1,0 +1,111 @@
+# Tests
+
+Run through the entry program (it sets every path and port):
+
+    python -I -B tools/ff.py test                 # (a) and (b), headless, one round
+    python -I -B tools/ff.py test b --rounds 3    # budgets three times
+    python -I -B tools/ff.py test a --window      # (a) including the two that need a window
+    python -I -B tools/ff.py test --only a.speed.settings,b.aiview
+    python -I -B tools/ff.py test all --list
+
+Prerequisites on the PC (not in the project): Python 3 with `psutil`, Node.js, Git for Windows,
+Windows PowerShell, an official Firefox folder (`config.json` official), the helper build
+(`config.json` helper_exe, hash pinned in helper/helper.json), the shared slot program
+(`config.json` slots). Nothing in (a) and (b) uses the internet: every test page is local, and
+the budget run sends every request of the browser to a local counting proxy.
+
+Ports: only the ten of config.json "ports" (8840-8849 here; the first is the server, then proxy,
+AI page server, two extra, five for Marionette; tests/runner.py ports() hands them to every test
+as FFP_PORT_*; no test file names a port). The AI control's own connection port is chosen
+by the browser itself, as in normal use. Every browser start goes through slot.py.
+
+## (a) pass or fail - `tests/index.json`, kind "a"
+
+| test | what it proves | change | red on official 162.0.2 (25 Dec 2026) | red on the build without the change (25 Dec 2026) |
+|---|---|---|---|---|
+| a.build.files | programs left out, add-ons removed, update off, no first-start page, pinned helper, ad list (>= 60,000 rules, >= 104 exceptions), every added pref packed (no browser start) | lean, adblock, sitefix, all prefs | yes (left-out programs, add-ons, helper, ad list) | yes without tab sleep, ad list, partner (their prefs); not without the AI view (adds no prefs) |
+| a.speed.settings | tracker/ad scripts blocked in normal windows | speed | yes (4 prefs, script loaded) | not built |
+| a.tuneset.pref | compiled scripts kept on first visit (pref) | tuneset | yes | not built |
+| a.lean.smoke | everyday use works; light new tab; no background update task and no messaging targeting snapshot (26 Dec 2026: red on the build before, module loaded and targeting.snapshot.json written) | lean, polish | yes, only the light-new-tab check (everyday use passes on official by design) | not built |
+| a.firsttext.preconnect | 1 connection while typing an address | firsttext | yes | not built |
+| a.linkspeed.prefetch | one prefetch at mouse press, used by the click | linkspeed | yes | not built |
+| a.partner.checks | 16 checks: no partner, revenue, push, region, captive-portal requests; security lists update | partner | yes, 6 of 16 | yes |
+| a.polish.checks | new tab prepared, light page, no add-on errors | polish | yes | not built |
+| a.adblock.checks | filter engine on, local ad script blocked, weather.com exception | adblock | yes | yes (without the ad list) |
+| a.sitefix.checks | ad-script replacements left alone, pages finish, ads still blocked | sitefix | yes | yes (without the ad list) |
+| a.ai.xpcshell, a.ai.setup, a.ai.e2e | AI control: off by default, only this PC, approval, stop at once, setup, tools | base | yes (module missing) | not built (the base cannot be left out: everything AI depends on it) |
+| a.ai.pageview, a.aidate.controls, a.aiblank.blank, a.aishop.fade | AI page tools | aipage, aidate, aiblank, aishop | yes | yes, all four without the AI view (aidate: 1 of 16, "page view shows type and format") |
+| a.aigaps.held | AI page reading of text an undrawn AI tab holds back (opacity 0 until the first frame, many small fade-ins, gradient placeholders noted); an ordinary page is not drawn (8 checks) | aigaps | not run (needs the AI view) | yes: 6 of 8 fail on the 14-change build, exit 6 |
+| a.brand.files | own name, about text, AI tool title, 65 pictures and the window icon packed; Mozilla's program files unchanged (136 checks, no browser) | brand | not run | yes: 77 of 136 fail on the 14-change build |
+| a.brand.shortcuts | a first start writes no Start-menu shortcut: no automatic pin request (it writes Firefox.lnk), no "<name> Private Browsing.lnk", no automatic set-default request; decisions checked with the build's default prefs, side effects replaced by recording fakes (5 checks) | brand | not run | yes: 5 of 5 fail on the 15-change build, exit 5 |
+| a.memory.tabsleep, a.memory.restart | tab sleeping, coming back, after restart | memory, polish | yes | yes (without tab sleep) |
+| a.memory.rules.headless | sleep rules, headless; picture-in-picture reported as skipped (official crashes there headless) | memory | yes, 16 of 62 | yes, 16 of 62 |
+| a.memory.rules (window) | the same with picture-in-picture | memory | not run in phase 2 (no visible windows) | not run |
+| a.ai.visible (window) | toolbar sign, panels, stop button | base | not run in phase 2 | not run |
+| a.starts | 10 starts with a new empty profile finish | all | NO: passes on official (a guard against start-up crashes, not an achievement) | - |
+
+a.memory.tabsleep, fix3 (25 Dec 2026): `browser_tabsleep_time.js` has two tasks for tabs opened in the
+background and never looked at (they sleep after the normal time, and sooner with many tabs); on
+the polish2 build (2-hour rule) they fail, and with the 2-hour pref no longer set by head.js the
+other files fail there too (9 of 11 files red).
+a.ai.e2e (fix3): the "waiting for your answer" check waits (at most 5 s, while the question is still
+open) for the page's once-a-second refresh instead of reading it once after the screenshot.
+
+Timing-sensitive (seen 25 Dec 2026): `browser_tabsleep_time.js` and `browser_tabsleep_cost.js` of
+a.memory.tabsleep failed once on our build while the PC was busy (two builds and an update run
+at the same time: 5/1 and 3/2) and passed in the two quiet runs after; `browser_tabsleep_cost.js`
+also failed once on the build without partner (all 200 "stay awake" tabs slept). Run them on a
+quiet PC; a failure there needs a rerun before it is taken as a loss.
+
+Start menu (25 Dec 2026): every test profile sets browser.bypassAutoTriggerActions, browser.privacySegmentation.createdShortcut and browser.shell.customIcon.perUserStartMenuShortcutCreated to true before its first start (tests/lib/harness/ffbench_browser.py START_MENU_GUARD for every Marionette test; the user.js lists of the AI rigs), so no test writes into the real Start menu, whatever the build.
+
+## (b) budgets - kind "b", limits in `tests/b/limits.json`
+
+`tests/b/budgets.py` (new, 24 Dec 2026) and `tests/b/aiview_size.mjs` (new). Metrics:
+requests and hosts in the first 45 s, requests from 45 s to 165 s idle, partner and reporting
+hosts contacted (`tests/b/partner-hosts.txt`, limit 0), processes, memory and loaded modules at
+45 s, processor time to 165 s, requests / bytes / ad requests of a local page that carries 16
+real ad and tracker addresses (answered by the local proxy), processes, memory and number
+asleep with 1, 10 and 30 local tabs (sleep time set to 2 s by pref, as the tab-sleep tests do),
+processor time of 30 local pages, and the characters of page_view and read_pages on 5 saved
+local pages with every fact present (limit 0 missing).
+
+Limits (set 25 Dec 2026 with `tests/b/set_limits.py`; the rule and, per entry, the values and
+which browser breaks it are in limits.json): worst of three --exclusive rounds plus a margin,
+the larger of the spread and a floor (counts +1, network request counts +15 %, process counts none, characters and bytes
++1 %, memory +5 %, processor time +10 %); asleep counts are a minimum. Broken by official
+162.0.2: 17 of 23. Guards that no build breaks (they only keep ours from getting worse):
+adpage.requests, adpage.bytes, idle.requests45to165, pages30.cpu_s, tabs1.memory_mib.
+The tab metrics run the change's own sleep check every second (outside automation it runs
+once a minute, and a 40 s wait saw 0 asleep on every build). The long AI-view page is cut on
+purpose; its fact counts when the next part is offered and a search finds it.
+
+## (c) information only - kind "c" (never decide; `--only` needed)
+
+| test | needs |
+|---|---|
+| c.compare (tests/c/compare/compare.py) | real sites (internet), 4-5 hours, paired with official |
+| c.ai-real (tests/c/ai-real/run.mjs) | a real AI client (`claude -p`), internet, about 0.08 USD a run |
+
+Not copied, still in the change folders outside (real-site benchmarks, numbers only):
+speed2 `s2.py` site runs, firsttext `ft.py`/`links.py`/`final.py`, linkspeed `bench.py`, tuneset
+benchmarks, adblock `exp_sites.py`/`breakage.py`, sitefix `breadth.py`/`probe_page.py`,
+ai-page2 `bench*.mjs`/`tasks2.mjs`, aiblank `tools/bench.mjs`, leftover `leftover.py`/`causes.py`/
+`returns.py`, partner `rsnet.py`, polish `nt.py`/`pcmp.py` timings.
+
+## Achievements without a deterministic test (gaps)
+
+- Page load time, first text, start-up time, new-tab time, link-click time: times only, (c).
+  Their causes are covered by counts: requests (b), the preconnect and prefetch counts (a).
+- tuneset: only the pref is checked, not that the compiled script is really stored.
+- The light new tab on a first start with an empty profile (product report: not shown there).
+- The AI view's token saving on real sites: only the local answer sizes (b).
+- `a.lean.smoke` and `a.starts` use a new empty profile; the used-profile variant needs
+  `config.json` profile_template (outside the project).
+
+## Proving that the tests notice losses
+
+Build without one change and run the tests of that change (UPDATE.md, "Taking one group
+out"): copy `patches/series.json` without the entry, then
+`tools/ff.py build --series FILE --out work/without-NAME` and
+`tools/ff.py test --firefox work/without-NAME/firefox --only ...`.

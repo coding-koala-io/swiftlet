@@ -1,0 +1,1972 @@
+diff --git a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+--- a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
++++ b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+@@ -74,6 +74,18 @@
+ });
+ 
+ const TEXT_LINE_MAX = 300;
++// Markdown view (page_view).
++const MD_LINE_MAX = 3000;
++const MD_NAME_MAX = 150;
++const MD_CELL_MAX = 300;
++// Reference markers in Markdown lines; never kept from page text.
++const MD_MARKS = /[\uE000\uE001]/g;
++// scope "auto": whole page when the main part has less than this share of
++// the page's text, or more than this share of the main text is link text.
++const MD_MIN_MAIN_SHARE = 0.3;
++const MD_MAX_LINK_SHARE = 0.35;
++const MD_BOILER_TAGS = new Set(["nav", "aside", "footer", "header"]);
++const MD_BOILER_ROLES = new Set(["navigation", "contentinfo", "complementary", "banner"]);
+ const NAME_MAX = 80;
+ const VALUE_MAX = 80;
+ const MAX_OPTIONS = 30;
+@@ -837,14 +849,79 @@
+  * One bounded walk over the flat tree of a document: open shadow roots and
+  * slots included, closed shadow roots and other documents not.
+  */
++/** Characters of an element's text without scripts and styles; no layout. */
++function textChars(root) {
++  if (!root) {
++    return 0;
++  }
++  let n = root.textContent?.length ?? 0;
++  for (const s of root.querySelectorAll("script, style, noscript")) {
++    n -= s.textContent.length;
++  }
++  return Math.max(0, n);
++}
++
++const MD_REGIONS =
++  "nav, aside, footer, header, [role=navigation], [role=contentinfo], [role=complementary], [role=banner]";
++
++/**
++ * scope "auto": main content, unless the page is a list or a portal (most
++ * of the main text is link text) or the main part holds too little of the
++ * page's text; then the whole page in short form. Text lengths only, no
++ * layout.
++ */
++function chooseScope(doc, mainEl) {
++  const body = doc.body;
++  const all = textChars(body);
++  if (!body || all < 1) {
++    return { scope: "main", share: 1, links: 0 };
++  }
++  let content = mainEl;
++  let chars;
++  let linkChars = 0;
++  if (mainEl) {
++    chars = textChars(mainEl);
++  } else {
++    // No <main>: the page without its outermost navigation, header,
++    // footer and side bars.
++    chars = all;
++    for (const r of body.querySelectorAll(MD_REGIONS)) {
++      if (!r.parentElement?.closest(MD_REGIONS) && !(r.localName == "header" && r.parentElement?.closest("article, main"))) {
++        chars -= textChars(r);
++        linkChars -= [...r.querySelectorAll("a[href]")].reduce((n, a) => n + (a.textContent?.length ?? 0), 0);
++      }
++    }
++    content = body;
++  }
++  for (const a of content.querySelectorAll("a[href]")) {
++    linkChars += a.textContent?.length ?? 0;
++  }
++  const share = chars / all;
++  const links = chars > 0 ? Math.max(0, linkChars) / chars : 1;
++  const whole = share < MD_MIN_MAIN_SHARE || links > MD_MAX_LINK_SHARE;
++  return { scope: whole ? "all" : "main", share: Math.round(share * 100) / 100, links: Math.round(links * 100) / 100 };
++}
++
+ class Walker {
+-  constructor(win, { limits, refs = null, frames = null, textOnly = false }) {
++  constructor(win, { limits, refs = null, frames = null, textOnly = false, md = false, scope = "all", linkURLs = true }) {
+     this.win = win;
+     this.doc = win.document;
+     this.limits = limits;
+     this.refs = refs;
+     this.frames = frames;
+     this.textOnly = textOnly;
++    // Markdown view (page_view): text as Markdown, references as markers
++    // U+E000 local U+E001 inside the text, which the parent turns into [eN].
++    this.md = md;
++    this.scope = md ? scope : "all";
++    // Whole page in short form (lists, portals): navigation links lose
++    // their addresses and their lines are marked for joining.
++    this.short = false;
++    this.pendingNav = false;
++    this.mainEl = null;
++    this.prefix = "";
++    this.skippedLinks = 0;
++    this.linkURLs = linkURLs;
+     this.lines = [];
+     this.chars = 0;
+     this.nodes = 0;
+@@ -876,9 +953,20 @@
+     if (!this.pending.length) {
+       return;
+     }
+-    const text = this.pending.join(" ");
++    const text = this.pending.join(this.md ? "" : " ");
+     this.pending = [];
+     this.pendingLength = 0;
++    if (this.md) {
++      const cleaned = cleanText(text, MD_LINE_MAX);
++      const label = this.lastControlName;
++      this.lastControlName = "";
++      // A label's text next to its control already names the control.
++      if (cleaned && cleaned != label) {
++        this.push(this.pendingNav ? { t: this.prefix + cleaned, b: 1 } : { t: this.prefix + cleaned });
++        this.prefix = this.prefix.replace(/\S+ $/, m => " ".repeat(m.length));
++      }
++      return;
++    }
+     const cleaned = cleanText(text, TEXT_LINE_MAX);
+     if (cleaned) {
+       this.push({ t: this.textOnly ? cleaned : quoted(cleaned, TEXT_LINE_MAX) });
+@@ -892,9 +980,13 @@
+       }
+       return;
+     }
++    if (ctx.boiler) {
++      return;
++    }
++    this.pendingNav = !!ctx.nav;
+     this.pending.push(text);
+     this.pendingLength += text.length;
+-    if (this.pendingLength > TEXT_LINE_MAX * 2) {
++    if (this.pendingLength > (this.md ? MD_LINE_MAX - 200 : TEXT_LINE_MAX * 2)) {
+       this.flush();
+     }
+   }
+@@ -923,7 +1015,17 @@
+         rootBg = color;
+       }
+     }
+-    const rootCtx = { bg: rootBg, sink: null, textHidden: false, opacity: 1 };
++    if (this.scope == "main" || this.scope == "auto") {
++      const mains = [...this.doc.querySelectorAll("main, [role=main]")].filter(m => m.checkVisibility());
++      const articles = mains.length ? [] : [...this.doc.querySelectorAll("article")].filter(m => m.checkVisibility());
++      this.mainEl = mains.length == 1 ? mains[0] : articles.length == 1 ? articles[0] : null;
++    }
++    if (this.scope == "auto") {
++      this.choice = chooseScope(this.doc, this.mainEl);
++      this.scope = this.choice.scope;
++      this.short = this.scope == "all";
++    }
++    const rootCtx = { bg: rootBg, sink: null, textHidden: false, opacity: 1, boiler: false, nav: false, list: 0 };
+     const top = this.enter(root, rootCtx, true);
+     if (!top) {
+       return this;
+@@ -951,7 +1053,9 @@
+         if (!frame.ctx.textHidden) {
+           const data = node.data;
+           if (/\S/.test(data)) {
+-            this.addText(data, frame.ctx);
++            this.addText(this.md ? data.replace(MD_MARKS, "") : data, frame.ctx);
++          } else if (this.md && data) {
++            this.addText(" ", frame.ctx);
+           }
+         }
+         continue;
+@@ -1086,7 +1190,7 @@
+       parseFloat(style.textIndent) < -999 ||
+       (style.transform != "none" && (rect.width < 2 || rect.height < 2)) ||
+       (!!textColor && !!bg && contrast(textColor, bg) < MIN_CONTRAST);
+-    const ctx = { bg, sink: parentCtx.sink, textHidden, opacity };
++    const ctx = { bg, sink: parentCtx.sink, textHidden, opacity, boiler: parentCtx.boiler, nav: parentCtx.nav, list: parentCtx.list, ordered: parentCtx.ordered, table: parentCtx.table, cells: parentCtx.cells };
+     if (textHidden && !parentCtx.textHidden) {
+       this.hidden++;
+     }
+@@ -1118,6 +1222,9 @@
+         this.push({ f: bc.id, t: `frame ${quoted(attr(el, "title") || attr(el, "name"), NAME_MAX)}` });
+       }
+       return null;
++    }
++    if (this.md) {
++      return this.enterMd(el, tag, ctx, parentCtx, inline, isRoot);
+     }
+ 
+     if (tag == "img" || (tag == "svg" && attr(el, "role") == "img")) {
+@@ -1162,6 +1269,189 @@
+       ...this.childrenOf(el),
+       exit: inline ? null : () => this.flush(),
+     };
++  }
++
++  /** Markdown view: one element (not a frame), see enter(). */
++  enterMd(el, tag, ctx, parentCtx, inline, isRoot) {
++    if (!isRoot && (this.scope == "main" || this.short) && !ctx.boiler && !ctx.nav && !ctx.sink) {
++      const role = attr(el, "role").trim().toLowerCase();
++      const outsideMain = this.mainEl && !el.contains(this.mainEl) && !this.mainEl.contains(el);
++      // A small navigation (pager, breadcrumbs: a few links) is content.
++      const smallNav = (tag == "nav" || role == "navigation") && el.querySelectorAll("a[href]").length <= 6;
++      if (
++        outsideMain ||
++        (!smallNav &&
++          (MD_BOILER_ROLES.has(role) ||
++            (MD_BOILER_TAGS.has(tag) && !(tag == "header" && el.parentElement?.closest("article, main")))))
++      ) {
++        if (this.short) {
++          ctx.nav = true;
++        } else {
++          ctx.boiler = true;
++        }
++      }
++    }
++    const children = this.childrenOf(el);
++    if (tag == "img" || (tag == "svg" && attr(el, "role") == "img")) {
++      const alt = ctx.sink && !ctx.textHidden && cleanText(attr(el, "alt") || attr(el, "aria-label"), NAME_MAX);
++      if (alt) {
++        ctx.sink.push(alt.replace(MD_MARKS, ""));
++      }
++      return null;
++    }
++    let role = roleOf(el);
++    // A focusable container (tabindex) holding a whole part of the page is
++    // read as content, not squeezed into one control's name.
++    if (role == "clickable" && (el.textContent?.length ?? 0) > MD_NAME_MAX) {
++      role = null;
++    }
++    if (role) {
++      if (ctx.boiler && role == "link") {
++        this.skippedLinks++;
++        return null;
++      }
++      return this.enterInteractiveMd(el, role, ctx);
++    }
++    if (ctx.boiler || ctx.sink) {
++      return { ctx, ...children };
++    }
++    const level = headingLevel(el);
++    if (level) {
++      this.flush();
++      const sink = [];
++      return {
++        ctx: { ...ctx, sink },
++        ...children,
++        exit: () => {
++          const name = cleanText(sink.join(""), MD_NAME_MAX);
++          if (name) {
++            this.push({ t: `${"#".repeat(Math.min(level, 6))} ${name}` });
++          }
++        },
++      };
++    }
++    const block = { ctx, ...children, exit: () => this.flush() };
++    switch (tag) {
++      case "table": {
++        this.flush();
++        // A layout table (old sites put the whole page in one) is read as blocks.
++        const layout =
++          /^(presentation|none)$/.test(attr(el, "role")) ||
++          (!el.querySelector("th") && !el.caption && !!el.querySelector("table"));
++        block.ctx = { ...ctx, table: layout ? null : { rows: 0 } };
++        return block;
++      }
++      case "tr": {
++        if (!ctx.table) {
++          break;
++        }
++        this.flush();
++        const cells = [];
++        const table = ctx.table;
++        block.ctx = { ...ctx, cells };
++        block.exit = () => {
++          if (!cells.some(Boolean)) {
++            return;
++          }
++          this.push({ t: `| ${cells.join(" | ")} |` });
++          if (table.rows++ == 0) {
++            this.push({ t: `|${" --- |".repeat(cells.length)}` });
++          }
++        };
++        return block;
++      }
++      case "td":
++      case "th": {
++        if (!ctx.cells) {
++          break;
++        }
++        const sink = [];
++        const cells = ctx.cells;
++        block.ctx = { ...ctx, sink, cells: null };
++        block.exit = () => cells.push(cleanText(sink.join(""), MD_CELL_MAX).replace(/\|/g, "\\|"));
++        return block;
++      }
++      case "ul":
++      case "ol":
++        this.flush();
++        block.ctx = { ...ctx, list: (ctx.list ?? 0) + 1, ordered: tag == "ol" };
++        return block;
++      case "li":
++        this.flush();
++        this.prefix = "  ".repeat(Math.max(0, (ctx.list ?? 1) - 1)) + (ctx.ordered ? "1. " : "- ");
++        block.exit = () => {
++          this.flush();
++          this.prefix = "";
++        };
++        return block;
++      case "blockquote":
++        this.flush();
++        this.prefix = "> ";
++        block.exit = () => {
++          this.flush();
++          this.prefix = "";
++        };
++        return block;
++    }
++    if (inline) {
++      return { ctx, ...children };
++    }
++    this.flush();
++    return block;
++  }
++
++  /** Markdown view: a link becomes [name](url) in the text, a control a line. */
++  enterInteractiveMd(el, role, ctx) {
++    let local = 0;
++    if (this.refs && this.refCount < this.limits.maxRefs) {
++      local = ++this.refCount;
++      this.refs.set(local, new WeakRef(el));
++    } else if (this.refs && !this.truncated) {
++      this.truncated = "refs";
++    }
++    const mark = local ? `\uE000${local}\uE001` : "";
++    const tag = el.localName;
++    const control = tag == "label" ? el.control : el;
++    const sink = [];
++    const finish = () => {
++      let name = cleanText(sink.join(""), MD_NAME_MAX);
++      if (!name || ["input", "select", "textarea"].includes(tag)) {
++        name = cleanText(controlLabel(control) || attributeName(el) || name, MD_NAME_MAX);
++      }
++      name = name.replace(MD_MARKS, "");
++      if (role == "link") {
++        const url = this.linkURLs && !ctx.nav ? shortURL(el.href, this.doc).replace(/[()\s]/g, c => encodeURIComponent(c)) : "";
++        this.addText(`[${(name || "link").replace(/[[\]]/g, "")}]${url ? `(${url})` : ""}${mark}`, { ...ctx, boiler: false });
++        return;
++      }
++      const parts = [mark, role, name ? quoted(name, NAME_MAX) : '""'];
++      const value = valuePart(control, role);
++      if (value) {
++        parts.push(value);
++      }
++      parts.push(...states(el, role, control));
++      if (tag == "select") {
++        const hide = !!sensitiveKind(control);
++        const options = [...el.options].slice(0, 8).map(o => quoted(o.label || o.text, 40) + (o.selected && !hide ? "*" : ""));
++        if (options.length) {
++          parts.push(`options=${options.join(",")}${el.options.length > 8 ? `,+${el.options.length - 8}` : ""}`);
++        }
++      }
++      const text = parts.join(" ");
++      if (ctx.sink) {
++        ctx.sink.push(` ${text} `);
++      } else {
++        this.lastControlName = name;
++        this.flush();
++        this.push(ctx.nav ? { t: this.prefix + text, b: 1 } : { t: this.prefix + text });
++        this.lastControlName = name;
++      }
++    };
++    if (["input", "select", "textarea"].includes(tag)) {
++      finish();
++      return null;
++    }
++    return { ctx: { ...ctx, sink }, ...this.childrenOf(el), exit: finish };
+   }
+ 
+   enterInteractive(el, role, ctx, inline) {
+@@ -1251,6 +1541,8 @@
+           return this.#halt();
+         case "status":
+           return this.#status();
++        case "textSize":
++          return this.#textSize(data);
+         case "focus":
+           return this.#focus(data);
+         case "fieldValue":
+@@ -1460,7 +1752,40 @@
+     return this.contentWindow;
+   }
+ 
+-  #snapshot({ snapshotId, limits }) {
++  #lastMutation = 0;
++  #observer = null;
++
++  /**
++   * Cheap progress check while a page builds its text (no layout): the
++   * characters of its main part (scripts and styles left out), the
++   * document state, and how long ago its elements last changed.
++   */
++  #textSize({ stop = false } = {}) {
++    const doc = this.document;
++    const win = this.contentWindow;
++    if (stop || !doc || !win) {
++      this.#observer?.disconnect();
++      this.#observer = null;
++      return { chars: 0, size: 0, state: doc?.readyState ?? "" };
++    }
++    const now = ChromeUtils.now();
++    if (!this.#observer) {
++      this.#lastMutation = now;
++      this.#observer = new win.MutationObserver(() => (this.#lastMutation = ChromeUtils.now()));
++      this.#observer.observe(doc, { subtree: true, childList: true, characterData: true });
++    }
++    const loadEnd = win.performance?.getEntriesByType?.("navigation")?.[0]?.loadEventEnd ?? 0;
++    return {
++      chars: textChars(doc.querySelector("main, [role=main]") ?? doc.body),
++      size: doc.body?.textContent?.length ?? 0,
++      state: doc.readyState,
++      scripts: doc.scripts.length,
++      quietMs: Math.round(now - this.#lastMutation),
++      sinceLoadMs: loadEnd ? Math.round(win.performance.now() - loadEnd) : -1,
++    };
++  }
++
++  #snapshot({ snapshotId, limits, md = false, scope = "all", linkURLs = true }) {
+     const win = this.#win;
+     if (!win?.document) {
+       return { lines: [], truncated: "no-document" };
+@@ -1472,9 +1797,17 @@
+       limits: { ...SNAPSHOT_LIMITS, ...(limits ?? {}) },
+       refs: this.#refs,
+       frames: this.#frames,
++      md: !!md,
++      scope: ["main", "auto"].includes(scope) ? scope : "all",
++      linkURLs: linkURLs !== false,
+     }).run();
+     return {
+       lines: walker.lines.filter(Boolean),
++      skippedLinks: walker.skippedLinks,
++      mainFound: !!walker.mainEl,
++      scope: walker.scope,
++      short: walker.short,
++      choice: walker.choice,
+       truncated: walker.truncated,
+       nodes: walker.nodes,
+       hidden: walker.hidden,
+@@ -2084,3 +2417,6 @@
+ 
+ // Exposed for tests of the rules.
+ export const _testing = { sensitiveKind, rgba, contrast, siteOf };
++
++/** The same reader for the person's text view (tools/pageview.sys.mjs). */
++export class AIViewPageChild extends AIControlPageChild {}
+diff --git a/browser/components/aicontrol/AIControl.sys.mjs b/browser/components/aicontrol/AIControl.sys.mjs
+--- a/browser/components/aicontrol/AIControl.sys.mjs
++++ b/browser/components/aicontrol/AIControl.sys.mjs
+@@ -63,6 +63,7 @@
+   "moz-src:///browser/components/aicontrol/tools/snapshot.sys.mjs",
+   "moz-src:///browser/components/aicontrol/tools/input.sys.mjs",
+   "moz-src:///browser/components/aicontrol/tools/waitFor.sys.mjs",
++  "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs",
+ ];
+ 
+ /**
+diff --git a/browser/components/aicontrol/jar.mn b/browser/components/aicontrol/jar.mn
+--- a/browser/components/aicontrol/jar.mn
++++ b/browser/components/aicontrol/jar.mn
+@@ -12,3 +12,5 @@
+     content/browser/aicontrol/setup/aboutAIControl.html  (setup/aboutAIControl.html)
+     content/browser/aicontrol/setup/aboutAIControl.mjs   (setup/aboutAIControl.mjs)
+     content/browser/aicontrol/setup/aboutAIControl.css   (setup/aboutAIControl.css)
++    content/browser/aicontrol/setup/aboutAIView.html     (setup/aboutAIView.html)
++    content/browser/aicontrol/setup/aboutAIView.mjs      (setup/aboutAIView.mjs)
+diff --git a/browser/components/aicontrol/moz.build b/browser/components/aicontrol/moz.build
+--- a/browser/components/aicontrol/moz.build
++++ b/browser/components/aicontrol/moz.build
+@@ -24,6 +24,7 @@
+     "tools/input.sys.mjs",
+     "tools/navigate.sys.mjs",
+     "tools/PageActor.sys.mjs",
++    "tools/pageview.sys.mjs",
+     "tools/screenshot.sys.mjs",
+     "tools/snapshot.sys.mjs",
+     "tools/TabReport.sys.mjs",
+diff --git a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+--- a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
++++ b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+@@ -77,5 +77,73 @@
+     return false;
+   }
+   registrar.registerFactory(CLASS_ID, "about:ai-control", CONTRACT, Factory);
++  registerAboutAIView(registrar);
++  watchViewButton();
+   return true;
+ }
++
++// about:aiview: the person's copy of the AI's text view of an AI tab
++// (tools/pageview.sys.mjs), same flags as about:ai-control.
++const VIEW_PAGE_URL = "chrome://browser/content/aicontrol/setup/aboutAIView.html";
++const VIEW_CLASS_ID = Components.ID("{3c8b2f4e-7d1a-4f6b-9e2c-5a7d0b1c9e44}");
++const AboutAIViewModule = {
++  QueryInterface: ChromeUtils.generateQI(["nsIAboutModule"]),
++  getURIFlags: () => ABOUT_FLAGS,
++  getChromeURI: () => Services.io.newURI(VIEW_PAGE_URL),
++  newChannel(uri, loadInfo) {
++    const channel = Services.io.newChannelFromURIWithLoadInfo(Services.io.newURI(VIEW_PAGE_URL), loadInfo);
++    channel.originalURI = uri;
++    return channel;
++  },
++};
++
++function registerAboutAIView(registrar) {
++  if (registrar.isCIDRegistered(VIEW_CLASS_ID)) {
++    return;
++  }
++  registrar.registerFactory(VIEW_CLASS_ID, "about:aiview", "@mozilla.org/network/protocol/about;1?what=aiview", {
++    QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
++    createInstance: iid => AboutAIViewModule.QueryInterface(iid),
++  });
++}
++
++// The address bar button next to Reader View: the text the AI would read
++// of this page, for the person (tools/pageview.sys.mjs togglePersonView).
++// Only an element and a click listener per window; the page is read and
++// pageview.sys.mjs is loaded on the first click.
++const VIEW_BUTTON_ID = "ai-view-button";
++const VIEW_BUTTON_PREF = "browser.aicontrol.viewButton";
++
++function addViewButton(win) {
++  const doc = win.document;
++  const reader = doc.getElementById("reader-mode-button");
++  if (!reader || doc.getElementById(VIEW_BUTTON_ID)) {
++    return;
++  }
++  const button = doc.createXULElement("hbox");
++  button.id = VIEW_BUTTON_ID;
++  button.className = "urlbar-page-action";
++  button.setAttribute("role", "button");
++  button.setAttribute("tooltiptext", "Text view: the page as an AI reads it (click again to go back)");
++  const icon = doc.createXULElement("image");
++  icon.className = "urlbar-icon";
++  icon.style.listStyleImage = 'url("chrome://browser/content/aicontrol/ai-control-tab.svg")';
++  button.append(icon);
++  const run = () =>
++    ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs")
++      .togglePersonView(win)
++      .catch(console.error);
++  button.addEventListener("click", event => event.button == 0 && run());
++  button.addEventListener("keypress", event => (event.key == "Enter" || event.key == " ") && run());
++  reader.before(button);
++}
++
++function watchViewButton() {
++  if (!Services.prefs.getBoolPref(VIEW_BUTTON_PREF, true)) {
++    return;
++  }
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    addViewButton(win);
++  }
++  Services.obs.addObserver(win => addViewButton(win), "browser-delayed-startup-finished");
++}
+diff --git a/browser/components/aicontrol/setup/aboutAIView.html b/browser/components/aicontrol/setup/aboutAIView.html
+new file mode 100644
+--- /dev/null
++++ b/browser/components/aicontrol/setup/aboutAIView.html
+@@ -0,0 +1,36 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++
++<!doctype html>
++<html>
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome:; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++    />
++    <meta name="color-scheme" content="light dark" />
++    <title>AI view</title>
++    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <style>
++      body { max-width: 60em; margin: 1.5em auto; padding: 0 1em; }
++      pre { white-space: pre-wrap; word-break: break-word; font-size: 0.95em; line-height: 1.45; }
++      .head { color: GrayText; }
++      .ref { background: color-mix(in srgb, AccentColor 18%, transparent); border-radius: 3px; }
++      .h { font-weight: bold; }
++    </style>
++    <script type="module" src="chrome://browser/content/aicontrol/setup/aboutAIView.mjs"></script>
++  </head>
++  <body>
++    <h1>What the AI reads</h1>
++    <p id="intro">The same text view the AI gets with page_view: main content as Markdown, [eN] are the element numbers it clicks and types with.</p>
++    <p>
++      <button id="refresh">Refresh</button>
++      <label><input type="checkbox" id="all" /> whole page</label>
++    </p>
++    <nav id="tabs"></nav>
++    <pre id="head" class="head"></pre>
++    <pre id="view"></pre>
++  </body>
++</html>
+diff --git a/browser/components/aicontrol/setup/aboutAIView.mjs b/browser/components/aicontrol/setup/aboutAIView.mjs
+new file mode 100644
+--- /dev/null
++++ b/browser/components/aicontrol/setup/aboutAIView.mjs
+@@ -0,0 +1,106 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * about:aiview?tab=t3: the person sees the AI's text view of an AI tab
++ * (tools/pageview.sys.mjs viewText), so both views exist for both. Page
++ * text is put on screen with textContent only.
++ */
++
++const { AgentSession } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs"
++);
++const { viewText } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
++);
++
++const $ = id => document.getElementById(id);
++
++function showLines(text) {
++  const pre = $("view");
++  pre.textContent = "";
++  for (const line of text.split("\n")) {
++    const row = document.createElement("div");
++    if (/^#{1,6} /.test(line)) {
++      row.className = "h";
++    }
++    for (const [i, part] of line.split(/(\[e\d+\])/).entries()) {
++      if (i % 2) {
++        const span = document.createElement("span");
++        span.className = "ref";
++        span.textContent = part;
++        row.append(span);
++      } else {
++        row.append(part.replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
++      }
++    }
++    pre.append(row);
++  }
++}
++
++/** The person's own page, from the address bar button. */
++function renderPersonView(token) {
++  const { personView } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
++  );
++  for (const id of ["intro", "tabs", "all"]) {
++    $(id).hidden = true;
++  }
++  $("all").parentElement.hidden = true;
++  $("refresh").textContent = "Back to the page";
++  $("refresh").addEventListener("click", () => history.back());
++  const view = personView(token);
++  if (!view) {
++    $("head").textContent = "This text view is no longer kept. Go back and click the button again.";
++    return;
++  }
++  document.title = `Text view: ${view.title || view.url}`;
++  const words = view.lines.join(" ").length;
++  $("head").textContent = `${view.url}\nread at ${new Date(view.at).toLocaleTimeString()}; ${view.short ? "whole page, short form" : "main content"}; about ${Math.ceil(words / 4)} tokens`;
++  showLines(view.lines.join("\n"));
++}
++
++async function render() {
++  const session = AgentSession.current;
++  const params = new URLSearchParams(location.search);
++  if (params.has("view")) {
++    renderPersonView(params.get("view"));
++    return;
++  }
++  const nav = $("tabs");
++  nav.textContent = "";
++  if (!session) {
++    $("head").textContent = "AI control is off, so there are no AI tabs to show.";
++    return;
++  }
++  for (const entry of session.listTabs()) {
++    const a = document.createElement("a");
++    a.href = `about:aiview?tab=${entry.id}`;
++    a.textContent = `${entry.id}: ${entry.browser.contentTitle || entry.browser.currentURI?.spec}`;
++    nav.append(a, document.createElement("br"));
++  }
++  const id = params.get("tab");
++  if (!id) {
++    $("head").textContent = "Pick an AI tab.";
++    return;
++  }
++  try {
++    const entry = session.resolveTab(id);
++    const { head, body } = await viewText(
++      entry.browser,
++      { scope: $("all").checked ? "all" : "main", max_tokens: 20000 },
++      { human: true }
++    );
++    $("head").textContent = `${entry.browser.currentURI?.spec}\n${head.join("\n")}`;
++    showLines(body);
++  } catch (e) {
++    $("head").textContent = `Could not read that tab: ${e.message}`;
++  }
++}
++
++if (!new URLSearchParams(location.search).has("view")) {
++  $("refresh").addEventListener("click", render);
++  $("all").addEventListener("change", render);
++}
++render();
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+new file mode 100644
+--- /dev/null
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -0,0 +1,1201 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * One page, two views. The person sees the normal page; the AI gets a
++ * compact Markdown version of the same live page:
++ *
++ *   # Shop
++ *   Free delivery over $50. See [our terms](/terms)[e3].
++ *   | Item | Price |
++ *   | --- | --- |
++ *   | Red shoes | $49.00 |
++ *   [e12] button "Add to cart"
++ *   [e13] searchbox "Search" empty
++ *
++ * Tools:
++ * - page_view: the Markdown view of an AI tab. References [eN] work with
++ *   click, type, select and scroll, and stay the same for unchanged
++ *   elements from one view to the next. Main content only by default
++ *   (navigation, header, footer and side bars give their controls but not
++ *   their links and text), one section, lines with a word, only what
++ *   changed since the last view, and a size limit in tokens.
++ * - read_pages: read up to 10 addresses for reading only, 3 at a time.
++ *   Each address is asked for Markdown first (Accept: text/markdown, or a
++ *   <link rel=alternate type=text/markdown> of that very page); else the
++ *   page HTML is fetched without a tab and run through Reader View's
++ *   Readability; only when that finds no article is the page opened in a
++ *   background tab with images, fonts, media, beacons and other sites'
++ *   frames blocked, read as soon as its text stops growing, and closed.
++ * - about:aiview?tab=t3 shows the person the same view (aboutAIView.mjs).
++ *
++ * Tokens are estimated as characters / 4.
++ */
++
++import { ToolError } from "moz-src:///browser/components/aicontrol/ToolRegistry.sys.mjs";
++import { AgentSession } from "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs";
++import {
++  NOT_A_PAGE,
++  newSnapshotId,
++  queryFrame,
++  tabState,
++} from "moz-src:///browser/components/aicontrol/tools/PageActor.sys.mjs";
++import { readFrame } from "moz-src:///browser/components/aicontrol/tools/snapshot.sys.mjs";
++import {
++  assertUsable,
++  tabReply,
++  tabState as reportState,
++} from "moz-src:///browser/components/aicontrol/tools/TabReport.sys.mjs";
++import {
++  checkWebAddress,
++  isShowableAddress,
++} from "moz-src:///browser/components/aicontrol/tools/WebAddress.sys.mjs";
++import {
++  UNTRUSTED_NOTICE,
++  cleanText,
++  displayOrigin,
++  wrapUntrusted,
++} from "moz-src:///browser/components/aicontrol/tools/WebText.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  ReaderWorker: "moz-src:///toolkit/components/reader/ReaderWorker.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++export const DEFAULT_TOKENS = 2000;
++const MAX_TOKENS = 20000;
++const MAX_URLS = 10;
++const PARALLEL = 3;
++const FETCH_TIMEOUT_MS = 8000;
++const MAX_HTML = 4_000_000;
++const MIN_ARTICLE_CHARS = 600;
++// Readability's text must be this share of the page's text, and link text
++// at most this share, else the page is read live (lists, shops, portals).
++const MIN_ARTICLE_SHARE = 0.5;
++const MAX_LINK_SHARE = 0.4;
++const FAST_MAX_MS = 10000;
++const POLL_MS = 100;
++// Waiting for real text: at most this long, and this much text counts.
++const TEXT_MAX_MS = 5000;
++const REAL_TEXT = 300;
++const MUCH_TEXT = 2000;
++const MARK = /\uE000(\d+)\uE001/g;
++const MD_LIMITS = { maxChars: 400000, maxLines: 20000, maxMs: 1500, maxNodes: 200000 };
++
++export const tokens = text => Math.ceil(String(text).length / 4);
++
++const sleep = ms => new Promise(r => lazy.setTimeout(r, ms));
++
++/** Text for the untrusted block: no markup survives. */
++function safe(text) {
++  return String(text ?? "").replace(/[\r\n\u2028\u2029\u0085]/g, " ").replace(/</g, "&lt;").replace(/>/g, "&gt;");
++}
++
++// ------------------------------------------------------------ live view
++
++/**
++ * Read the live page of a tab as Markdown lines with references.
++ *
++ * @returns {Promise<{lines: string[], stats: object, id: number}>}
++ */
++export async function liveView(browser, { scope = "auto", links = true, signal, keepBaseline = true, maxChars = 0 } = {}) {
++  const top = browser.browsingContext;
++  if (!top?.currentWindowGlobal || !isShowableAddress(browser.currentURI)) {
++    throw new ToolError(NOT_A_PAGE);
++  }
++  const id = newSnapshotId();
++  const stats = {
++    nodes: 0, totalNodes: 0, hidden: 0, ms: 0, frames: 0, otherSites: 0,
++    truncated: new Set(), omitted: { busy: 0, unreadable: 0, limit: 0 },
++  };
++  const tree = await readFrame(top, 0, id, stats, signal, {
++    md: true, scope, linkURLs: links, limits: maxChars ? { ...MD_LIMITS, maxChars } : MD_LIMITS,
++  });
++  const state = tabState(browser);
++  const previous = state.mdView;
++  const keyToRef = new Map();
++  const seen = new Map();
++  const used = new Set();
++  const refs = new Map();
++  const lines = [];
++  const add = (t, frame) => {
++    const plain = t.replace(MARK, "");
++    let k = 0;
++    const text = safe(t).replace(MARK, (_, local) => {
++      let key = `${plain}#${k++}`;
++      const n = (seen.get(key) ?? 0) + 1;
++      seen.set(key, n);
++      key += `#${n}`;
++      let ref = previous?.keyToRef.get(key);
++      if (!ref || used.has(ref)) {
++        ref = `e${state.nextRef++}`;
++      }
++      used.add(ref);
++      keyToRef.set(key, ref);
++      refs.set(ref, { bcId: frame.bc.id, windowId: frame.windowId, local: Number(local), snapshotId: id });
++      return `[${ref}]`;
++    });
++    lines.push(text.replace(/[\uE000\uE001]/g, ""));
++  };
++  // Short form: navigation lines (one link or a few words each) are joined
++  // with " · " into lines of up to 400 characters.
++  let joined = "";
++  const endJoin = frame => {
++    if (joined) {
++      add(joined, frame);
++      joined = "";
++    }
++  };
++  const walk = frame => {
++    frame.lines.forEach((line, index) => {
++      if (!line) {
++        return;
++      }
++      if (line.b && !line.f) {
++        const t = String(line.t ?? "").replace(/^\s*(?:- |\d+\. )/, "").trim();
++        if (t.length < 100 && joined.length + t.length < 400) {
++          joined = joined ? `${joined} · ${t}` : t;
++          return;
++        }
++        endJoin(frame);
++        if (t.length < 100) {
++          joined = t;
++          return;
++        }
++      }
++      endJoin(frame);
++      if (!line.f) {
++        add(String(line.t ?? ""), frame);
++        return;
++      }
++      const child = frame.children.get(index);
++      if (!child || child.omitted) {
++        return;
++      }
++      lines.push(`[frame ${safe(child.origin)}]`);
++      walk(child);
++      lines.push("[end frame]");
++    });
++    endJoin(frame);
++  };
++  walk(tree);
++  // The old snapshot's references and cursor end here, like a new snapshot.
++  state.refs = refs;
++  state.snapshot = null;
++  state.mdView = {
++    keyToRef,
++    lineSet: keepBaseline ? new Set(lines.map(l => l.replace(/\[e\d+\]/g, ""))) : previous?.lineSet,
++    id,
++  };
++  return { lines, stats, id, previous, refCount: refs.size };
++}
++
++/**
++ * The live view, waiting (at most 5 s) while a loading page has no layout
++ * yet: until its style sheets arrive Gecko lays nothing out, and a view (or
++ * today's snapshot) right after tab_open is empty.
++ */
++export async function liveViewReady(browser, options = {}) {
++  const started = ChromeUtils.now();
++  const wait = options.waited ?? (await waitForText(browser, { signal: options.signal }));
++  const tWait = ChromeUtils.now();
++  let view = await liveView(browser, options);
++  // Text but no layout yet (style sheets still coming): Gecko lays out
++  // nothing, so the view is empty; try again a few times.
++  while (view.lines.length < 3 && wait.chars >= REAL_TEXT && browser.webProgress?.isLoadingDocument && ChromeUtils.now() - started < TEXT_MAX_MS) {
++    if (options.signal?.aborted) {
++      throw options.signal.reason;
++    }
++    await sleep(POLL_MS);
++    view = await liveView(browser, options);
++  }
++  view.wait = wait;
++  view.waitedMs = Math.round(tWait - started);
++  view.walkMs = Math.round(ChromeUtils.now() - tWait);
++  return view;
++}
++
++// ------------------------------------------- waiting for the real text
++
++// Requests (scripts, fetch, XHR) under way per top browsing context id of
++// AI tabs: a page that builds its text by script is not ready while they run.
++const gNet = new Map();
++let gNetObserver = null;
++
++function netTypes() {
++  return new Set([
++    Ci.nsIContentPolicy.TYPE_SCRIPT,
++    Ci.nsIContentPolicy.TYPE_XMLHTTPREQUEST,
++    Ci.nsIContentPolicy.TYPE_FETCH,
++  ]);
++}
++
++/** Watch the requests of AI tabs (started with the first view or read). */
++function watchRequests() {
++  if (gNetObserver) {
++    return;
++  }
++  const types = netTypes();
++  const container = AgentSession.get().containerId;
++  gNetObserver = {
++    observe(subject, topic) {
++      let channel;
++      try {
++        channel = subject.QueryInterface(Ci.nsIHttpChannel);
++      } catch (e) {
++        return;
++      }
++      const info = channel.loadInfo;
++      if (!info || info.originAttributes?.userContextId !== container) {
++        return;
++      }
++      const top = (info.browsingContext ?? BrowsingContext.get(info.browsingContextID))?.top;
++      const topId = top?.id;
++      if (!topId) {
++        return;
++      }
++      let entry = gNet.get(topId);
++      if (topic == "http-on-modify-request") {
++        if (!types.has(info.externalContentPolicyType)) {
++          return;
++        }
++        // Only the site's own scripts and data requests build its text;
++        // other sites' (counters, ads) are not waited for.
++        try {
++          if (siteOfHost(channel.URI.host) != siteOfHost(top.currentWindowGlobal?.documentURI?.host ?? "")) {
++            return;
++          }
++        } catch (e) {
++          return;
++        }
++        if (!entry) {
++          if (gNet.size > 64) {
++            for (const [id, e] of gNet) {
++              if (!e.open.size) {
++                gNet.delete(id);
++              }
++            }
++          }
++          entry = { open: new Set(), lastEnd: 0, seen: 0 };
++          gNet.set(topId, entry);
++        }
++        entry.open.add(channel.channelId);
++        entry.seen++;
++      } else if (entry?.open.delete(channel.channelId)) {
++        entry.lastEnd = ChromeUtils.now();
++      }
++    },
++    QueryInterface: ChromeUtils.generateQI(["nsIObserver"]),
++  };
++  Services.obs.addObserver(gNetObserver, "http-on-modify-request");
++  Services.obs.addObserver(gNetObserver, "http-on-stop-request");
++  AgentSession.get().onShutdown?.(() => {
++    Services.obs.removeObserver(gNetObserver, "http-on-modify-request");
++    Services.obs.removeObserver(gNetObserver, "http-on-stop-request");
++    gNetObserver = null;
++    gNet.clear();
++  });
++}
++
++/**
++ * Wait until the page shows its real text, not until loading ends. The
++ * text of its main part is counted without layout: 2,000 characters or
++ * more after parsing are taken at once; 300 or more when the site's own
++ * scripts and data requests are over and the text held for 100 ms (or it
++ * held for 1 s); less only when the page is complete, idle, and (if it
++ * has scripts) did not change for 1.5 s. At most 5 s; then `changing`.
++ *
++ * @returns {Promise<{ms: number, chars: number, state: string, changing: boolean, polls: number}>}
++ */
++export async function waitForText(browser, { maxMs = TEXT_MAX_MS, signal, after = 0 } = {}) {
++  watchRequests();
++  const started = ChromeUtils.now();
++  let clock = 0;
++  let last = -1;
++  let lastChange = started;
++  let s = null;
++  let polls = 0;
++  let changing = false;
++  let reason = "time";
++  for (;;) {
++    if (signal?.aborted) {
++      throw signal.reason;
++    }
++    const bc = browser.browsingContext;
++    const wg = bc?.currentWindowGlobal;
++    const spec = wg?.documentURI?.spec ?? "";
++    s = null;
++    if (spec && spec != "about:blank" && wg.innerWindowId != after) {
++      try {
++        s = await queryFrame(bc, "textSize", {}, { timeoutMs: 1000 });
++      } catch (e) {}
++    }
++    polls++;
++    const now = ChromeUtils.now();
++    if (s) {
++      clock ||= now;
++      if (s.chars != last) {
++        last = s.chars;
++        lastChange = now;
++      }
++      const quiet = now - lastChange;
++      const net = gNet.get(bc.id);
++      const netIdle = !net || (!net.open.size && now - net.lastEnd >= 150);
++      if (s.state == "loading") {
++        // Still parsing, often held by a script: take much text that
++        // stopped growing.
++        if (s.chars > 2000 && quiet >= 300) {
++          reason = "parsing";
++          break;
++        }
++      } else if (s.chars >= MUCH_TEXT) {
++        // Much text and the document parsed: the page has its text.
++        reason = "text";
++        break;
++      } else if (s.chars >= REAL_TEXT) {
++        // Some text: done when the site's own requests are over and the
++        // text held for 100 ms, or when it held for 1 s.
++        if ((netIdle && quiet >= 100) || quiet >= 1000) {
++          reason = netIdle ? "stable" : "stable-busy";
++          break;
++        }
++      } else if (s.state == "complete" && netIdle && (!s.scripts || s.quietMs >= 1500)) {
++        // Little text: a small page, or a script app still starting (its
++        // code may run for a while without touching the page).
++        reason = "small";
++        break;
++      }
++      if (now - clock >= maxMs) {
++        changing = quiet < 1000 || !netIdle;
++        break;
++      }
++    } else if (now - started >= FAST_MAX_MS) {
++      break;
++    }
++    await sleep(POLL_MS);
++  }
++  try {
++    queryFrame(browser.browsingContext, "textSize", { stop: true }, { timeoutMs: 1000 }).catch(() => {});
++  } catch (e) {}
++  const net = gNet.get(browser.browsingContext?.id);
++  return {
++    ms: Math.round(ChromeUtils.now() - started), chars: s?.chars ?? 0, state: s?.state ?? "", changing, reason, polls,
++    net: net ? `${net.open.size} open, ${net.seen} seen` : `none of ${gNet.size}`, scripts: s?.scripts, quietMs: s?.quietMs,
++  };
++}
++
++/** Lines of one section: from the heading that names it to the next heading of its level. */
++function sectionOf(lines, name) {
++  const want = name.toLowerCase();
++  const start = lines.findIndex(l => /^#{1,6} /.test(l) && l.toLowerCase().includes(want));
++  if (start == -1) {
++    return null;
++  }
++  const level = /^#+/.exec(lines[start])[0].length;
++  let end = lines.length;
++  for (let i = start + 1; i < lines.length; i++) {
++    const m = /^(#{1,6}) /.exec(lines[i]);
++    if (m && m[1].length <= level) {
++      end = i;
++      break;
++    }
++  }
++  return lines.slice(start, end);
++}
++
++/** Lines with a word, one line of context around each. */
++function findIn(lines, word) {
++  const want = word.toLowerCase();
++  const keep = new Set();
++  lines.forEach((l, i) => {
++    if (l.toLowerCase().includes(want)) {
++      for (const j of [i - 1, i, i + 1]) {
++        if (j >= 0 && j < lines.length) {
++          keep.add(j);
++        }
++      }
++    }
++  });
++  const out = [];
++  let last = -2;
++  for (const i of [...keep].sort((a, b) => a - b)) {
++    if (i > last + 1 && out.length) {
++      out.push("…");
++    }
++    out.push(lines[i]);
++    last = i;
++  }
++  return out;
++}
++
++/** Cut lines into pages of a token budget; returns the page asked for. */
++export function budget(lines, maxTokens, page = 1) {
++  const limit = Math.max(200, maxTokens) * 4;
++  const pages = [];
++  let current = [];
++  let size = 0;
++  for (let line of lines) {
++    if (line.length > limit) {
++      line = line.slice(0, limit - 1) + "…";
++    }
++    if (size + line.length + 1 > limit && current.length) {
++      pages.push(current);
++      current = [];
++      size = 0;
++    }
++    current.push(line);
++    size += line.length + 1;
++  }
++  pages.push(current);
++  const index = Math.min(Math.max(1, page), pages.length) - 1;
++  return { text: pages[index].join("\n"), page: index + 1, pages: pages.length };
++}
++
++/**
++ * The page_view text for a browser: used by the tool and by about:aiview.
++ */
++export async function viewText(browser, args = {}, { signal, human = false } = {}) {
++  const t0 = ChromeUtils.now();
++  const maxTokens = Math.min(Number(args.max_tokens) || DEFAULT_TOKENS, MAX_TOKENS);
++  const pageNo = Number(args.page) || 1;
++  // Read only as far as the part asked for (and a little more): a long
++  // page is not walked to its end for its first part.
++  const limited = !args.find && !args.section;
++  const view = await liveViewReady(browser, {
++    scope: ["all", "main"].includes(args.scope) ? args.scope : "auto",
++    links: args.links !== false,
++    signal,
++    keepBaseline: !human,
++    maxChars: limited ? pageNo * Math.max(200, maxTokens) * 4 + 2000 : 0,
++  });
++  const cutEarly = limited && view.stats.truncated.has("size");
++  if (cutEarly) {
++    view.stats.truncated.delete("size");
++  }
++  let lines = view.lines;
++  const notes = [];
++  if (args.changes && view.previous?.lineSet) {
++    const old = view.previous.lineSet;
++    const now = new Set(lines.map(l => l.replace(/\[e\d+\]/g, "")));
++    const gone = [...old].filter(l => !now.has(l)).length;
++    lines = lines.filter(l => !old.has(l.replace(/\[e\d+\]/g, "")));
++    notes.push(`note: changes since the last view: ${lines.length} new or changed lines, ${gone} lines gone. Unchanged elements keep their references.`);
++  } else if (args.changes) {
++    notes.push("note: no earlier view of this page; the whole view follows.");
++  }
++  if (args.section) {
++    const part = sectionOf(lines, String(args.section));
++    if (part) {
++      lines = part;
++    } else {
++      notes.push("note: no heading with that text; the whole view follows.");
++    }
++  }
++  if (args.find) {
++    lines = findIn(lines, String(args.find));
++    notes.push(`note: only lines with the word asked for, and their neighbours (${lines.length} lines).`);
++  }
++  const all = lines.join("\n");
++  const cut = budget(lines, maxTokens, pageNo);
++  const more = cut.page < cut.pages || (cutEarly && cut.page == pageNo);
++  const choice = view.stats.choice;
++  const what =
++    choice?.short ? "whole page, short form (list or portal page)"
++    : args.scope == "all" ? "whole page"
++    : view.stats.mainFound ? "main content"
++    : "main content (page without its navigation, header and footer)";
++  const head = [
++    `view v${view.id} ${what}; part ${cut.page}/${cutEarly ? `${cut.pages}+` : cut.pages}; about ${tokens(cut.text)} tokens of ${cutEarly ? "more than " : ""}${tokens(all)}; ${view.refCount} refs`,
++  ];
++  if (more) {
++    head.push(`more: page=${cut.page + 1}`);
++  }
++  if (view.wait?.changing) {
++    head.push(`note: the page was still changing after ${Math.round(view.wait.ms / 1000)} s; this is what it showed then.`);
++  }
++  if (view.stats.skippedLinks) {
++    head.push(`note: ${view.stats.skippedLinks} navigation links left out; scope="all" shows them.`);
++  }
++  if (view.stats.truncated.size) {
++    head.push(`note: only the first part of the page was read (${[...view.stats.truncated].join(", ")}).`);
++  }
++  if (!human) {
++    // Kept for when the tab sleeps (savedView); the references would not work then.
++    gSaved.set(browser.permanentKey, {
++      lines: view.lines.map(l => l.replace(/\[e\d+\]/g, "")),
++      url: browser.currentURI?.spec,
++      at: Date.now(),
++      id: view.id,
++      partial: cutEarly,
++    });
++  }
++  lastViewStats = {
++    waitMs: view.waitedMs, wait: view.wait?.reason, net: view.wait?.net, scripts: view.wait?.scripts, quietMs: view.wait?.quietMs, chars: view.wait?.chars, walkMs: view.walkMs, childMs: view.stats.ms,
++    totalMs: Math.round(ChromeUtils.now() - t0), lines: view.lines.length, cutEarly, choice,
++  };
++  return { head: [...head, ...notes], body: cut.text, view };
++}
++
++/** Numbers of the last view, for measurements. */
++export let lastViewStats = null;
++
++// The text of the last view of each AI tab, by browser.permanentKey (kept
++// when a tab sleeps): a sleeping tab is read from it, without waking it.
++const gSaved = new WeakMap();
++
++/** The reply for a sleeping tab: its saved text and how old it is. */
++function sleepingReply(session, entry, args) {
++  const saved = gSaved.get(entry.browser.permanentKey);
++  const now = entry.browser.currentURI?.spec;
++  if (!saved || (now && now != "about:blank" && now != saved.url)) {
++    throw new ToolError("This tab is asleep and there is no saved text of it. tab_select or navigate wakes it.");
++  }
++  let lines = saved.lines;
++  if (args.section) {
++    lines = sectionOf(lines, String(args.section)) ?? lines;
++  }
++  if (args.find) {
++    lines = findIn(lines, String(args.find));
++  }
++  const cut = budget(lines, Math.min(Number(args.max_tokens) || DEFAULT_TOKENS, MAX_TOKENS), Number(args.page) || 1);
++  const age = Math.round((Date.now() - saved.at) / 1000);
++  return tabReply(session, entry, {
++    lines: [
++      `saved text of view v${saved.id}, ${age} s old${saved.partial ? " (first part only)" : ""}: the tab is asleep and was not woken. No references; tab_select wakes it.`,
++      `part ${cut.page}/${cut.pages}${cut.page < cut.pages ? `; more: page=${cut.page + 1}` : ""}`,
++    ],
++    untrusted: cut.text ? cut.text.split("\n") : ["(no text)"],
++  });
++}
++
++async function pageViewTool(args, call) {
++  const session = AgentSession.get();
++  const entry = session.resolveTab(args.tab);
++  assertUsable(entry);
++  if (reportState(entry) == "unloaded") {
++    return sleepingReply(session, entry, args);
++  }
++  call.noteSite?.(entry.browser.currentURI);
++  const { head, body } = await viewText(entry.browser, args, { signal: call.signal });
++  return tabReply(session, entry, {
++    lines: head,
++    untrusted: body ? body.split("\n") : ["(no visible text or elements)"],
++  });
++}
++
++// ------------------------------------------------ the person's side
++
++/**
++ * The address bar button (setup/AboutAIControl.sys.mjs addViewButton) shows
++ * the person the same short text of the page in their own tab: the page
++ * is read once (a small actor of its own, registered on the first click,
++ * not the AI's), kept here, and about:aiview?view=N shows it; Back returns
++ * to the page. Nothing runs before the first click.
++ */
++export class AIViewPageParent extends JSWindowActorParent {}
++let gViewActor = false;
++const gPersonViews = new Map();
++let gPersonNext = 0;
++
++function ensureViewActor() {
++  if (gViewActor) {
++    return;
++  }
++  ChromeUtils.registerWindowActor("AIViewPage", {
++    parent: { esModuleURI: "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs" },
++    child: { esModuleURI: "moz-src:///browser/components/aicontrol/actors/AIControlPageChild.sys.mjs" },
++    matches: ["http://*/*", "https://*/*"],
++    messageManagerGroups: ["browsers"],
++    // Answers are page data: lines are escaped again (plainLines, safe).
++    safeForUntrustedWebProcess: true,
++  });
++  gViewActor = true;
++}
++
++/** Lines of one frame's answer, navigation lines joined, no references. */
++function plainLines(answer) {
++  const out = [];
++  let joined = "";
++  for (const line of answer?.lines ?? []) {
++    if (!line || line.f) {
++      continue;
++    }
++    const t = safe(String(line.t ?? "")).replace(MARK, "").replace(/[\uE000\uE001]/g, "");
++    if (line.b) {
++      const short = t.replace(/^\s*(?:- |\d+\. )/, "").trim();
++      if (short.length < 100 && joined.length + short.length < 400) {
++        joined = joined ? `${joined} · ${short}` : short;
++        continue;
++      }
++    }
++    if (joined) {
++      out.push(joined);
++      joined = "";
++    }
++    out.push(t);
++  }
++  if (joined) {
++    out.push(joined);
++  }
++  return out;
++}
++
++/** The button was clicked: show the text of the page, or go back from it. */
++export async function togglePersonView(win) {
++  const browser = win.gBrowser.selectedBrowser;
++  const spec = browser.currentURI?.spec ?? "";
++  if (spec.startsWith("about:aiview")) {
++    if (browser.canGoBack) {
++      browser.goBack();
++    }
++    return;
++  }
++  const wg = browser.browsingContext?.currentWindowGlobal;
++  if (!wg || !/^https?$/.test(browser.currentURI.scheme)) {
++    return;
++  }
++  ensureViewActor();
++  const answer = await wg.getActor("AIViewPage").sendQuery("snapshot", {
++    snapshotId: 1, md: true, scope: "auto", linkURLs: true, limits: MD_LIMITS,
++  });
++  const token = String(++gPersonNext);
++  gPersonViews.set(token, { url: spec, title: browser.contentTitle, lines: plainLines(answer), at: Date.now(), short: !!answer?.short });
++  for (const key of gPersonViews.keys()) {
++    if (gPersonViews.size <= 5) {
++      break;
++    }
++    gPersonViews.delete(key);
++  }
++  browser.fixupAndLoadURIString(`about:aiview?view=${token}`, {
++    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++  });
++}
++
++/** A text view kept for about:aiview?view=N. */
++export function personView(token) {
++  return gPersonViews.get(String(token)) ?? null;
++}
++
++// ------------------------------------------------------- reading only
++
++/** A fetch with a time limit and no cookies. */
++async function quickFetch(url, accept, signal) {
++  const controller = new AbortController();
++  const timer = lazy.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
++  const onAbort = () => controller.abort();
++  signal?.addEventListener("abort", onAbort, { once: true });
++  try {
++    const response = await fetch(url, {
++      headers: { Accept: accept },
++      credentials: "omit",
++      redirect: "follow",
++      signal: controller.signal,
++    });
++    const type = (response.headers.get("content-type") || "").toLowerCase();
++    const text = (await response.text()).slice(0, MAX_HTML);
++    return { ok: response.ok, status: response.status, type, text, url: response.url || url };
++  } finally {
++    lazy.clearTimeout(timer);
++    signal?.removeEventListener("abort", onAbort);
++  }
++}
++
++const isMarkdownType = type => /^text\/(markdown|x-markdown)\b/.test(type);
++
++function shortLink(href, base) {
++  try {
++    const u = new URL(href, base);
++    if (!/^https?:$/.test(u.protocol)) {
++      return "";
++    }
++    u.hash = "";
++    const b = new URL(base);
++    return cleanText(u.origin == b.origin ? u.pathname + u.search : u.href, 120).replace(/[()\s]/g, c => encodeURIComponent(c));
++  } catch (e) {
++    return "";
++  }
++}
++
++const MD_BLOCKS = new Set([
++  "address", "article", "aside", "blockquote", "dd", "details", "div", "dl", "dt", "fieldset",
++  "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
++  "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "ul",
++]);
++const MD_SKIP = new Set(["script", "style", "noscript", "template", "svg", "img", "picture", "video", "audio", "iframe", "canvas", "button", "select", "input", "textarea", "head"]);
++
++/** Markdown from (Readability's) HTML without a window: no layout at all. */
++export function htmlToMarkdown(html, base) {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const lines = [];
++  let buf = "";
++  let prefix = "";
++  const flush = () => {
++    const t = buf.replace(/\s+/g, " ").trim();
++    if (t) {
++      lines.push(prefix + t);
++    }
++    buf = "";
++  };
++  const inline = n => {
++    if (n.nodeType == 3) {
++      return n.data;
++    }
++    if (n.nodeType != 1 || MD_SKIP.has(n.localName)) {
++      return "";
++    }
++    const tag = n.localName;
++    if (tag == "br") {
++      return " ";
++    }
++    const inner = [...n.childNodes].map(inline).join("");
++    if (tag == "a") {
++      const t = inner.replace(/\s+/g, " ").trim();
++      const u = t && shortLink(n.getAttribute("href") ?? "", base);
++      return u ? `[${t.replace(/[[\]]/g, "")}](${u})` : t;
++    }
++    if (tag == "code" && !n.closest("pre")) {
++      return `\`${inner}\``;
++    }
++    return inner;
++  };
++  const table = t => {
++    let rows = 0;
++    for (const row of t.rows) {
++      const cells = [...row.cells].map(c => inline(c).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|").slice(0, 300));
++      if (!cells.some(Boolean)) {
++        continue;
++      }
++      lines.push(`| ${cells.join(" | ")} |`);
++      if (rows++ == 0) {
++        lines.push(`|${" --- |".repeat(cells.length)}`);
++      }
++    }
++  };
++  const block = (n, depth) => {
++    for (const c of n.childNodes) {
++      if (c.nodeType == 3) {
++        buf += c.data;
++        continue;
++      }
++      if (c.nodeType != 1 || MD_SKIP.has(c.localName)) {
++        continue;
++      }
++      const tag = c.localName;
++      if (!MD_BLOCKS.has(tag)) {
++        buf += inline(c);
++        continue;
++      }
++      flush();
++      const h = /^h([1-6])$/.exec(tag);
++      if (h) {
++        const t = inline(c).replace(/\s+/g, " ").trim();
++        if (t) {
++          lines.push(`${"#".repeat(Number(h[1]))} ${t}`);
++        }
++      } else if (tag == "pre") {
++        lines.push("```", ...c.textContent.replace(/\s+$/, "").split("\n"), "```");
++      } else if (tag == "table" && !c.querySelector("table")) {
++        table(c);
++      } else if (tag == "li") {
++        const old = prefix;
++        const ordered = c.parentElement?.localName == "ol";
++        const n = ordered ? [...c.parentElement.children].filter(x => x.localName == "li").indexOf(c) + 1 : 0;
++        prefix = "  ".repeat(depth) + (ordered ? `${n}. ` : "- ");
++        block(c, depth + 1);
++        flush();
++        prefix = old;
++      } else if (tag == "blockquote") {
++        const old = prefix;
++        prefix = "> ";
++        block(c, depth);
++        flush();
++        prefix = old;
++      } else if (tag != "hr") {
++        block(c, depth);
++        flush();
++      }
++    }
++  };
++  block(doc.body ?? doc, 0);
++  flush();
++  return lines;
++}
++
++/**
++ * Read one address without a tab: native Markdown, else Readability on
++ * the fetched HTML. Null when the page needs a real tab.
++ */
++export async function readWithoutTab(url, { signal, native = true } = {}) {
++  const accept = native ? "text/markdown, text/html;q=0.9, */*;q=0.1" : "text/html, */*;q=0.1";
++  const r = await quickFetch(url, accept, signal);
++  if (!r.ok) {
++    return { source: "http-error", status: r.status, lines: [] };
++  }
++  if (native && isMarkdownType(r.type)) {
++    return { source: "native-markdown", lines: r.text.split("\n") };
++  }
++  if (/^text\/plain\b/.test(r.type)) {
++    return { source: "text", lines: r.text.split("\n") };
++  }
++  if (!/html|xml/.test(r.type)) {
++    return null;
++  }
++  const doc = new DOMParser().parseFromString(r.text, "text/html");
++  const title = cleanText(doc.title, 200);
++  if (native) {
++    const alt = doc.querySelector('link[rel~="alternate"][type="text/markdown"], link[rel~="alternate"][type="text/x-markdown"]');
++    const href = alt?.getAttribute("href");
++    if (href) {
++      try {
++        const target = new URL(href, r.url);
++        if (checkWebAddress(target.href).allowed) {
++          const m = await quickFetch(target.href, "text/markdown, text/plain;q=0.5", signal);
++          if (m.ok && (isMarkdownType(m.type) || /^text\/plain\b/.test(m.type))) {
++            return { source: "native-markdown-link", title, lines: m.text.split("\n") };
++          }
++        }
++      } catch (e) {}
++    }
++  }
++  let base;
++  try {
++    base = new URL(r.url);
++  } catch (e) {
++    return null;
++  }
++  const uri = {
++    spec: base.href,
++    prePath: base.origin,
++    scheme: base.protocol.slice(0, -1),
++    host: base.host,
++    pathBase: new URL(".", base).href,
++  };
++  let article = null;
++  try {
++    const serialized = new XMLSerializer().serializeToString(doc);
++    article = await lazy.ReaderWorker.post("parseDocument", [uri, serialized, { classesToPreserve: [] }]);
++  } catch (e) {
++    article = null;
++  }
++  if (!article?.content || (article.length ?? 0) < MIN_ARTICLE_CHARS) {
++    return null;
++  }
++  // Readability kept only a small part of the page's text (lists, tables,
++  // shops): read the live page instead.
++  for (const el of doc.querySelectorAll("script, style, noscript, template")) {
++    el.remove();
++  }
++  const pageChars = (doc.body?.textContent ?? "").replace(/\s+/g, " ").length;
++  if (article.length < pageChars * MIN_ARTICLE_SHARE) {
++    return null;
++  }
++  // A list or portal (most text is link text): the live page in short
++  // form keeps what Readability drops.
++  let linkChars = 0;
++  for (const a of doc.querySelectorAll("a[href]")) {
++    linkChars += (a.textContent ?? "").replace(/\s+/g, " ").length;
++  }
++  if (linkChars > pageChars * MAX_LINK_SHARE) {
++    return null;
++  }
++  const lines = htmlToMarkdown(article.content, r.url);
++  const name = cleanText(article.title || title, 200);
++  if (name && !lines[0]?.startsWith("# ")) {
++    lines.unshift(`# ${name}`);
++  }
++  return { source: "reader", title: name, lines };
++}
++
++// Fast reading tabs: the top browsing context ids whose extra loads are cut.
++const gFastTops = new Set();
++let gFastObserver = null;
++
++const BLOCKED_TYPES = () =>
++  new Set([
++    Ci.nsIContentPolicy.TYPE_IMAGE,
++    Ci.nsIContentPolicy.TYPE_IMAGESET,
++    Ci.nsIContentPolicy.TYPE_FONT,
++    Ci.nsIContentPolicy.TYPE_MEDIA,
++    Ci.nsIContentPolicy.TYPE_OBJECT,
++    Ci.nsIContentPolicy.TYPE_BEACON,
++    Ci.nsIContentPolicy.TYPE_PING,
++    Ci.nsIContentPolicy.TYPE_CSP_REPORT,
++    Ci.nsIContentPolicy.TYPE_WEB_MANIFEST,
++  ]);
++
++function siteOfHost(host) {
++  try {
++    return Services.eTLD.getBaseDomainFromHost(host);
++  } catch (e) {
++    return host;
++  }
++}
++
++function startFastBlocker() {
++  if (gFastObserver) {
++    return;
++  }
++  const blocked = BLOCKED_TYPES();
++  gFastObserver = {
++    observe(subject) {
++      if (!gFastTops.size) {
++        return;
++      }
++      let channel;
++      try {
++        channel = subject.QueryInterface(Ci.nsIHttpChannel);
++      } catch (e) {
++        return;
++      }
++      const info = channel.loadInfo;
++      const bc = info && BrowsingContext.get(info.browsingContextID);
++      const top = bc?.top;
++      if (!top || !gFastTops.has(top.id)) {
++        return;
++      }
++      const type = info.externalContentPolicyType;
++      let cut = blocked.has(type);
++      if (!cut && type == Ci.nsIContentPolicy.TYPE_SUBDOCUMENT) {
++        // Frames of other sites: mostly ads, players and trackers.
++        try {
++          const topHost = top.currentWindowGlobal?.documentURI?.host ?? "";
++          cut = siteOfHost(channel.URI.host) != siteOfHost(topHost);
++        } catch (e) {}
++      }
++      if (cut) {
++        channel.cancel(Cr.NS_ERROR_ABORT);
++        fastStats.blocked++;
++      }
++    },
++    QueryInterface: ChromeUtils.generateQI(["nsIObserver"]),
++  };
++  Services.obs.addObserver(gFastObserver, "http-on-modify-request");
++}
++
++function stopFastBlocker() {
++  if (gFastObserver && !gFastTops.size) {
++    Services.obs.removeObserver(gFastObserver, "http-on-modify-request");
++    gFastObserver = null;
++  }
++}
++
++/** For measurements. */
++export const fastStats = { blocked: 0 };
++
++async function openReadTab(session) {
++  const reference = session.referenceContextForNewTab();
++  const created = await session.execute("browsingContext", "create", {
++    type: reference ? "tab" : "window",
++    background: true,
++    referenceContext: reference ?? undefined,
++    userContext: session.userContext,
++  });
++  const entry = session.listTabs().find(e => session.contextIdFor(e.browser) == created.context);
++  if (!entry) {
++    throw new ToolError("The tab could not be opened in the AI container.");
++  }
++  return session.resolveTab(session.idFor(entry.browser));
++}
++
++async function closeReadTab(session, entry) {
++  try {
++    await session.execute("browsingContext", "close", {
++      context: session.contextIdFor(entry.browser),
++      promptUnload: false,
++    });
++  } catch (e) {}
++  session.forget(entry.id);
++}
++
++/**
++ * Read one address in a background tab that loads only what text needs,
++ * as soon as its real text is there (waitForText). `reuse` is a tab of the
++ * same call to navigate instead of opening a new one; the caller closes it.
++ */
++export async function readInFastTab(session, url, { signal, fast = true, reuse = null } = {}) {
++  const started = ChromeUtils.now();
++  const entry = reuse ?? (await openReadTab(session));
++  const { browser } = entry;
++  const topId = browser.browsingContext.id;
++  const before = reuse ? browser.browsingContext.currentWindowGlobal?.innerWindowId ?? 0 : 0;
++  const tOpen = ChromeUtils.now() - started;
++  if (fast) {
++    gFastTops.add(topId);
++    startFastBlocker();
++  }
++  try {
++    await session.execute("browsingContext", "navigate", {
++      context: session.contextIdFor(browser),
++      url,
++      wait: "none",
++    });
++    const tNav = ChromeUtils.now() - started;
++    const wait = await waitForText(browser, { signal, after: before });
++    if (fast) {
++      browser.stop();
++    }
++    const tStable = ChromeUtils.now() - started;
++    const view = await liveViewReady(browser, { scope: "auto", links: true, signal, waited: wait });
++    return {
++      source: fast ? "fast-tab" : "tab",
++      // The tab is not the AI's: its references would be of no use.
++      lines: view.lines.map(l => l.replace(/\[e\d+\]/g, "")),
++      changing: wait.changing,
++      waitMs: wait.ms,
++      short: !!view.stats.choice?.short,
++      timing: {
++        open: Math.round(tOpen), nav: Math.round(tNav), stable: Math.round(tStable),
++        view: Math.round(ChromeUtils.now() - started), polls: wait.polls, why: wait.reason, net: wait.net, chars: wait.chars, blocked: fastStats.blocked,
++      },
++    };
++  } finally {
++    gFastTops.delete(topId);
++    stopFastBlocker();
++  }
++}
++
++/**
++ * Read one address for reading only, by the quickest way that gives its
++ * main text.
++ *
++ * @param {object} options
++ * @param {"auto"|"native"|"reader"|"fast"|"tab"} options.via
++ */
++export async function readOne(session, url, { signal, via = "auto", tabs = null } = {}) {
++  const verdict = checkWebAddress(url);
++  if (!verdict.allowed) {
++    return { source: "refused", lines: [], error: verdict.message };
++  }
++  const spec = verdict.uri.spec;
++  if (via == "auto" || via == "native" || via == "reader") {
++    try {
++      const got = await readWithoutTab(spec, { signal, native: via != "reader" });
++      if (got && (got.lines.length || got.source == "http-error")) {
++        return got;
++      }
++    } catch (e) {
++      if (signal?.aborted) {
++        throw e;
++      }
++    }
++    if (via != "auto") {
++      return { source: "none", lines: [] };
++    }
++  }
++  // One tab per worker of a call, navigated from page to page.
++  const reuse = tabs?.entry ?? null;
++  const t0 = ChromeUtils.now();
++  if (!reuse && tabs) {
++    tabs.entry = await openReadTab(session);
++  }
++  const openMs = Math.round(ChromeUtils.now() - t0);
++  const got = await readInFastTab(session, spec, { signal, fast: via != "tab", reuse: tabs?.entry ?? null });
++  got.timing.open ||= openMs;
++  got.timing.reused = !!reuse;
++  return got;
++}
++
++async function readPagesTool(args, call) {
++  const session = AgentSession.get();
++  const urls = [...new Set(args.urls)].slice(0, MAX_URLS);
++  const maxTokens = Math.min(Number(args.max_tokens) || DEFAULT_TOKENS, MAX_TOKENS);
++  const results = new Array(urls.length);
++  let next = 0;
++  const worker = async () => {
++    const tabs = { entry: null };
++    try {
++      while (next < urls.length) {
++        const i = next++;
++        const started = ChromeUtils.now();
++        try {
++          results[i] = await readOne(session, urls[i], { signal: call.signal, via: args.via ?? "auto", tabs });
++        } catch (e) {
++          if (call.signal?.aborted) {
++            throw e;
++          }
++          results[i] = { source: "failed", lines: [], error: e instanceof ToolError ? e.message : "The page could not be read." };
++        }
++        results[i].ms = Math.round(ChromeUtils.now() - started);
++      }
++    } finally {
++      if (tabs.entry) {
++        // Closed in the background: the answer does not wait for it.
++        closeReadTab(session, tabs.entry);
++      }
++    }
++  };
++  await Promise.all(Array.from({ length: Math.min(PARALLEL, urls.length) }, worker));
++  const parts = [];
++  results.forEach((r, i) => {
++    let body = r.lines.map(l => safe(l));
++    if (args.find) {
++      body = findIn(body, String(args.find));
++    }
++    const all = body.join("\n");
++    const cut = budget(body, maxTokens, Number(args.page) || 1);
++    const head = `page ${i + 1}: via=${r.source}${r.short ? " short" : ""}${r.status ? ` http=${r.status}` : ""} ${r.ms} ms, part ${cut.page}/${cut.pages}, about ${tokens(cut.text)} of ${tokens(all)} tokens${cut.page < cut.pages ? `; more: page=${cut.page + 1}` : ""}${r.changing ? `; still changing after ${Math.round(r.waitMs / 1000)} s` : ""}${r.error ? `; ${r.error}` : ""}`;
++    parts.push(`${head}\n${wrapUntrusted(cut.text || "(no text)", { source: displayOrigin(urls[i]), escaped: true })}`);
++  });
++  lastReadStats = results.map(r => ({ source: r.source, ms: r.ms, chars: r.lines.join("\n").length, timing: r.timing }));
++  return parts.join("\n");
++}
++
++/** Numbers of the last read_pages call, for measurements. */
++export let lastReadStats = null;
++
++export const tools = [
++  {
++    name: "page_view",
++    description:
++      "Short Markdown text of an open tab with [eN] numbers for click, type, select and scroll; use it to act. " +
++      "To only read addresses, read_pages is cheaper. Main content, or the whole page in short form for lists and portals. " +
++      "section: one heading's part; find: lines with a word; changes: only what changed since the last view; " +
++      `max_tokens (default 2000); page: next part. ${UNTRUSTED_NOTICE}`,
++    inputSchema: {
++      type: "object",
++      properties: {
++        tab: { type: "string", maxLength: 64 },
++        scope: { type: "string", enum: ["auto", "main", "all"] },
++        section: { type: "string", maxLength: 200 },
++        find: { type: "string", maxLength: 200 },
++        changes: { type: "boolean" },
++        links: { type: "boolean" },
++        max_tokens: { type: "integer", minimum: 200, maximum: MAX_TOKENS },
++        page: { type: "integer", minimum: 1, maximum: 1000 },
++      },
++      required: ["tab"],
++      additionalProperties: false,
++    },
++    annotations: { readOnlyHint: true },
++    logArguments: { tab: "plain", scope: "plain", section: "plain", find: "plain", changes: "plain", max_tokens: "plain", page: "plain" },
++    timeoutMs: 20000,
++    handler: pageViewTool,
++  },
++  {
++    name: "read_pages",
++    description:
++      "Read 1 to 10 web addresses as short Markdown text without opening tabs for you: the cheapest way to read or look up. " +
++      "To click or type, use tab_open and page_view. max_tokens per page (default 2000); page: next part; find: lines with a word. " +
++      UNTRUSTED_NOTICE,
++    inputSchema: {
++      type: "object",
++      properties: {
++        urls: { type: "array", minItems: 1, maxItems: MAX_URLS, items: { type: "string", maxLength: 2048 } },
++        max_tokens: { type: "integer", minimum: 200, maximum: MAX_TOKENS },
++        page: { type: "integer", minimum: 1, maximum: 1000 },
++        find: { type: "string", maxLength: 200 },
++        via: { type: "string", enum: ["auto", "native", "reader", "fast", "tab"] },
++      },
++      required: ["urls"],
++      additionalProperties: false,
++    },
++    annotations: { readOnlyHint: true, openWorldHint: true },
++    logArguments: { max_tokens: "plain", page: "plain", via: "plain" },
++    timeoutMs: 60000,
++    handler: readPagesTool,
++  },
++];
++
+diff --git a/browser/components/aicontrol/tools/snapshot.sys.mjs b/browser/components/aicontrol/tools/snapshot.sys.mjs
+--- a/browser/components/aicontrol/tools/snapshot.sys.mjs
++++ b/browser/components/aicontrol/tools/snapshot.sys.mjs
+@@ -79,19 +79,24 @@
+ /**
+  * Read one frame and, in parallel, the frames inside it.
+  */
+-async function readFrame(bc, depth, snapshotId, stats, signal) {
++export async function readFrame(bc, depth, snapshotId, stats, signal, extra = {}) {
+   const wg = bc.currentWindowGlobal;
+   const windowId = wg?.innerWindowId;
+   const result = await queryFrame(
+     bc,
+     "snapshot",
+-    { snapshotId },
++    { snapshotId, ...extra },
+     { timeoutMs: depth ? FRAME_TIMEOUT_MS : TOP_TIMEOUT_MS, signal }
+   );
+   if (!result || !Array.isArray(result.lines)) {
+     throw new ToolError(NOT_A_PAGE);
+   }
+   stats.nodes += Number(result.nodes) || 0;
++  stats.skippedLinks = (stats.skippedLinks ?? 0) + (Number(result.skippedLinks) || 0);
++  stats.mainFound ||= !depth && !!result.mainFound;
++  if (!depth && result.choice) {
++    stats.choice = { ...result.choice, short: !!result.short };
++  }
+   stats.hidden += Number(result.hidden) || 0;
+   stats.ms = Math.max(stats.ms, Number(result.ms) || 0);
+   stats.totalNodes += Number(result.totalNodes) || 0;
+@@ -116,7 +121,7 @@
+     }
+     stats.frames++;
+     pending.push(
+-      readFrame(child, depth + 1, snapshotId, stats, signal).then(
++      readFrame(child, depth + 1, snapshotId, stats, signal, extra).then(
+         tree => children.set(index, tree),
+         error => {
+           if (signal?.aborted) {
+@@ -332,9 +337,8 @@
+   {
+     name: "snapshot",
+     description:
+-      "Compact text view of the page with element references like [e12] for click, type, select and scroll. " +
+-      "References belong to this snapshot; after the page changes take a new one. " +
+-      `Long pages come in parts: call again with the cursor given. ${UNTRUSTED_NOTICE}`,
++      "Text view of a tab with [eN] references for click, type, select and scroll, valid until the page changes. " +
++      `Long pages come in parts (cursor). page_view is shorter. ${UNTRUSTED_NOTICE}`,
+     inputSchema: {
+       type: "object",
+       properties: {

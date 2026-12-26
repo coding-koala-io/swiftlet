@@ -1,0 +1,12 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4190,3 +4190,8 @@
+ // clean-up. Lost: the next update reopens them (a few ms).
+ pref("services.settings.partner.releaseMemory", true);
+ pref("services.settings.worker_idle_max_milliseconds", 10000);
++// tuneset: save compiled scripts on the first visit instead of after 4 visits.
++// Measured on Windows 11 (16 cores, 64 GB) against unchanged 162.0.2, 5 real sites x 7
++// paired rounds: repeat visit load -8%, largest paint -12%; first visit not slower.
++// (Measured with tests/c/compare.)
++pref("dom.script_loader.bytecode_cache.strategy", -1);

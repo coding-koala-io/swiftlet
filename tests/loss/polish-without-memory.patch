@@ -1,0 +1,185 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index d2ac804271058725674876a065cdb28191261aa0..a15b384dc84bcd2f120f77560fb074d8a3ca343a 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4059,7 +4059,9 @@ pref("browser.urlbar.trending.featureGate", false);
+ // New tab and home: a light local page (search box, most visited sites);
+ // no stories, sponsored tiles, weather or shortcuts from the network.
+ pref("browser.newtabpage.lean", true);
+-pref("browser.newtab.preload", false);
++// The light new tab page is preloaded (in this process, about 3 MiB), so a
++// new tab is shown from a ready page.
++pref("browser.newtab.preload", true);
+ pref("browser.startup.homepage.abouthome_cache.enabled", false);
+ pref("browser.pagethumbnails.capturing_disabled", true);
+ // The address bar no longer lists top sites when it is empty.
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+index 9294ea9ea5ba5d74918413ed466b5956c0364bbf..490f07fe5f21d4ed43544c7f0d4a4cb1c14e0b84 100644
+--- a/browser/base/content/leannewtab.css
++++ b/browser/base/content/leannewtab.css
+@@ -45,11 +45,15 @@ main {
+ #sites a:focus-visible {
+   background: color-mix(in srgb, CanvasText 8%, transparent);
+ }
+-#sites img {
++#sites b {
+   width: 32px;
+   height: 32px;
++  line-height: 32px;
+   display: block;
+   margin: 0 auto 8px;
++  border-radius: 50%;
++  background: color-mix(in srgb, CanvasText 10%, transparent);
++  font-size: 1.1em;
+ }
+ #sites span {
+   display: block;
+diff --git a/browser/base/content/leannewtab.html b/browser/base/content/leannewtab.html
+index 13726d7d657a62ee90a37c5d72a5965e8babbe7f..09d14c86b600aa59e5470778ebc1b95672898ff7 100644
+--- a/browser/base/content/leannewtab.html
++++ b/browser/base/content/leannewtab.html
+@@ -4,7 +4,7 @@
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ <!-- Lean new tab: a search box and the most visited sites from local
+      history. No feeds, no network requests of its own, no extra process. -->
+-<html>
++<html data-no-custom-elements="">
+   <head>
+     <meta charset="utf-8" />
+     <meta
+diff --git a/browser/base/content/leannewtab.js b/browser/base/content/leannewtab.js
+index 6283c39228757e45bd229d75ee74e7c9a002c7d3..9bece7669145ebcc9839a0f28c0729e8fc0cdaf1 100644
+--- a/browser/base/content/leannewtab.js
++++ b/browser/base/content/leannewtab.js
+@@ -4,7 +4,8 @@
+ 
+ // Lean new tab page (see AboutNewTabRedirector.sys.mjs, browser.newtabpage.lean).
+ // Search box: the default search engine. Sites: the 8 most visited sites
+-// from local history. Text is set with textContent only.
++// from local history, filled in after the page has loaded, with a letter
++// instead of the site icon. Text is set with textContent only.
+ 
+ "use strict";
+ 
+@@ -61,12 +62,13 @@ async function showSites() {
+     const a = document.createElement("a");
+     a.href = site.url;
+     a.title = site.url;
+-    const img = document.createElement("img");
+-    img.alt = "";
+-    img.src = "page-icon:" + site.url;
++    // A letter instead of the site icon: no image loads for a new tab.
++    const icon = document.createElement("b");
++    const text = label(site);
++    icon.textContent = (text.trim()[0] || "?").toUpperCase();
+     const span = document.createElement("span");
+-    span.textContent = label(site);
+-    a.append(img, span);
++    span.textContent = text;
++    a.append(icon, span);
+     a.addEventListener("click", event => {
+       if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) {
+         return;
+@@ -91,7 +93,14 @@ window.addEventListener(
+         search(text).catch(console.error);
+       }
+     });
+-    showSites().catch(console.error);
+   },
+   { once: true }
+ );
++
++// The site list is filled after the page has loaded, so the history query
++// does not delay showing the new tab.
++window.addEventListener(
++  "load",
++  () => setTimeout(() => showSites().catch(console.error), 0),
++  { once: true }
++);
+diff --git a/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs b/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
+index 09b8c8d57f917c079fae7209826f14c1218c5cb8..04864e718238745724eb45e396d5da99d9d275b7 100644
+--- a/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
++++ b/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
+@@ -146,7 +146,7 @@ export let NewTabPagePreloading = {
+     this.browserCounts[countKey]++;
+   },
+ 
+-  getPreloadedBrowser(window) {
++  getPreloadedBrowser(window, again = true) {
+     if (!this.enabled) {
+       return null;
+     }
+@@ -172,11 +172,31 @@ export let NewTabPagePreloading = {
+       browser.setAttribute("autocompletepopup", "PopupAutoComplete");
+     }
+ 
++    // A new tab page that runs in this process (the light new tab page)
++    // costs little memory: get the next one ready as soon as the browser is
++    // idle, not only when a new tab has finished opening, so that every new
++    // tab is shown from a ready page.
++    if (
++      again &&
++      !ChromeUtils.predictRemoteTypeForURI(window.BROWSER_NEW_TAB_URL, {
++        window,
++      })
++    ) {
++      ChromeUtils.idleDispatch(
++        () => {
++          if (!window.closed) {
++            this.maybeCreatePreloadedBrowser(window);
++          }
++        },
++        { timeout: 2000 }
++      );
++    }
++
+     return browser;
+   },
+ 
+   removePreloadedBrowser(window) {
+-    let browser = this.getPreloadedBrowser(window);
++    let browser = this.getPreloadedBrowser(window, false);
+     if (browser) {
+       window.gBrowser.getPanel(browser).remove();
+     }
+diff --git a/toolkit/components/processsingleton/CustomElementsListener.sys.mjs b/toolkit/components/processsingleton/CustomElementsListener.sys.mjs
+index 7aa680cc4bd00ad11d750aa3ddc5187703707faf..483279bfb20c2b38fa0a563a78704b4fda93c272 100644
+--- a/toolkit/components/processsingleton/CustomElementsListener.sys.mjs
++++ b/toolkit/components/processsingleton/CustomElementsListener.sys.mjs
+@@ -16,7 +16,10 @@ Services.obs.addObserver(
+         // People shouldn't be using our built-in custom elements in
+         // system-principal about:blank anyway, and trying to support that
+         // causes responsiveness regressions.  So let's not support it.
+-        doc.URL != "about:blank"
++        doc.URL != "about:blank" &&
++        // A page that uses none of them (the light new tab page) says so,
++        // and does not pay for loading them on every new tab.
++        !doc.documentElement?.hasAttribute("data-no-custom-elements")
+       ) {
+         Services.scriptloader.loadSubScript(
+           "chrome://global/content/customElements.js",
+diff --git a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
+index f448b259154df4966831efa7df1659346a5dab1c..2c4336a4634bc60f8ff802dae65bb0b219175bf3 100644
+--- a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
++++ b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
+@@ -1594,9 +1594,18 @@ var XPIStates = {
+           ),
+           expectedIds: new Set(SystemBuiltInLocation.readAddons().keys()),
+         });
+-        if (missingIds.size) {
++        // Built-ins recorded in the profile but no longer shipped (removed
++        // from built_in_addons.json without a build id change): scan, so
++        // they are removed before startup tries to load their manifests.
++        const removedIds = getMissingIds({
++          knownIds: new Set(SystemBuiltInLocation.readAddons().keys()),
++          expectedIds: new Set(
++            Object.keys(oldState[KEY_APP_SYSTEM_BUILTINS].addons ?? {})
++          ),
++        });
++        if (missingIds.size || removedIds.size) {
+           logger.warn(
+-            `Force scan SCOPE_APPLICATION location (detected missing builtins: ${JSON.stringify(Array.from(missingIds))})`
++            `Force scan SCOPE_APPLICATION location (detected missing builtins: ${JSON.stringify(Array.from(missingIds))}, removed builtins: ${JSON.stringify(Array.from(removedIds))})`
+           );
+           startupScanScopes |= AddonManager.SCOPE_APPLICATION;
+         }

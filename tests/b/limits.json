@@ -1,0 +1,557 @@
+{
+ "about": "Limits of tests (b), first set 25 Dec 2026 by tests/b/set_limits.py from 3 rounds of our build (--exclusive), with the margin rule in \"rule\"; each entry says from which values it was set and which other browser (official 162.0.2, builds without one change) breaks it. Changing a limit needs the user's yes (UPDATE.md). Metrics with an empty brokenBy are guards (they keep ours from getting worse) and do not prove an achievement.",
+ "limits": {
+  "start.requests45": {
+   "reference": "partner REPORT 24 Dec: first 45 s 104 (official) / 1 (partner), network blocked",
+   "set": "2026-12-25 from 3 rounds of ours [45, 45, 45]",
+   "brokenBy": {
+    "official": [
+     172,
+     185,
+     186
+    ],
+    "no-partner": [
+     191
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     45
+    ],
+    "no-adlist": [
+     45
+    ],
+    "no-aiview": [
+     45
+    ]
+   },
+   "max": 52
+  },
+  "start.hosts45": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [3, 3, 3]",
+   "brokenBy": {
+    "official": [
+     9,
+     9,
+     10
+    ],
+    "no-partner": [
+     8
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     3
+    ],
+    "no-adlist": [
+     3
+    ],
+    "no-aiview": [
+     3
+    ]
+   },
+   "max": 4
+  },
+  "idle.requests45to165": {
+   "reference": "partner REPORT: sync moved to minutes 2-3",
+   "set": "2026-12-25 from 3 rounds of ours [66, 66, 66]",
+   "brokenBy": {},
+   "notBrokenBy": {
+    "official": [
+     38,
+     0,
+     0
+    ],
+    "no-tabsleep": [
+     66
+    ],
+    "no-adlist": [
+     66
+    ],
+    "no-partner": [
+     0
+    ],
+    "no-aiview": [
+     66
+    ]
+   },
+   "max": 76
+  },
+  "hosts.partner": {
+   "reference": "must be 0 (partner removal)",
+   "set": "2026-12-24 (fixed rule: no partner or reporting host, not measured)",
+   "max": 0
+  },
+  "start.processes45": {
+   "reference": "lean REPORT 11 -> 10; partner 10 -> 9",
+   "set": "2026-12-25 from 3 rounds of ours [9, 9, 9]",
+   "brokenBy": {
+    "official": [
+     10,
+     10,
+     10
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     9
+    ],
+    "no-adlist": [
+     9
+    ],
+    "no-partner": [
+     9
+    ],
+    "no-aiview": [
+     9
+    ]
+   },
+   "max": 9
+  },
+  "start.memory45_mib": {
+   "reference": "partner REPORT 612 -> 405 MiB at 45 s",
+   "set": "2026-12-25 from 3 rounds of ours [420.4, 420.0, 417.4]",
+   "brokenBy": {
+    "official": [
+     545.8,
+     585.8,
+     568.4
+    ],
+    "no-partner": [
+     505.8
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     420.0
+    ],
+    "no-adlist": [
+     416.5
+    ],
+    "no-aiview": [
+     419.5
+    ]
+   },
+   "max": 441.4
+  },
+  "start.modules45": {
+   "reference": "lean REPORT 685 -> 564",
+   "set": "2026-12-25 from 3 rounds of ours [552, 552, 552]",
+   "brokenBy": {
+    "official": [
+     671,
+     671,
+     671
+    ],
+    "no-partner": [
+     558
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     551
+    ],
+    "no-adlist": [
+     551
+    ],
+    "no-aiview": [
+     552
+    ]
+   },
+   "max": 553
+  },
+  "start.cpu165_s": {
+   "reference": "time-like: limit with spread",
+   "set": "2026-12-25 from 3 rounds of ours [6.797, 7.562, 8.156]",
+   "brokenBy": {
+    "official": [
+     15.125,
+     13.172,
+     11.578
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     6.625
+    ],
+    "no-adlist": [
+     6.516
+    ],
+    "no-partner": [
+     8.656
+    ],
+    "no-aiview": [
+     5.719
+    ]
+   },
+   "max": 9.52
+  },
+  "adpage.requests": {
+   "reference": "speed2/adblock: ads blocked",
+   "set": "2026-12-25 from 3 rounds of ours [29, 28, 31]",
+   "brokenBy": {},
+   "notBrokenBy": {
+    "official": [
+     28,
+     30,
+     29
+    ],
+    "no-tabsleep": [
+     30
+    ],
+    "no-adlist": [
+     30
+    ],
+    "no-partner": [
+     28
+    ],
+    "no-aiview": [
+     27
+    ]
+   },
+   "max": 36
+  },
+  "adpage.bytes": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [503813, 483813, 523813]",
+   "brokenBy": {},
+   "notBrokenBy": {
+    "official": [
+     503813,
+     523813,
+     503813
+    ],
+    "no-tabsleep": [
+     523813
+    ],
+    "no-adlist": [
+     523813
+    ],
+    "no-partner": [
+     503813
+    ],
+    "no-aiview": [
+     463813
+    ]
+   },
+   "max": 563813
+  },
+  "adpage.adRequests": {
+   "reference": "16 fake ad/tracker addresses on the page; with speed+adblock most must be blocked",
+   "set": "2026-12-25 from 3 rounds of ours [12, 12, 12]",
+   "brokenBy": {
+    "official": [
+     14,
+     14,
+     14
+    ],
+    "no-adlist": [
+     14
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     12
+    ],
+    "no-partner": [
+     12
+    ],
+    "no-aiview": [
+     12
+    ]
+   },
+   "max": 13
+  },
+  "tabs1.processes": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [9, 9, 9]",
+   "brokenBy": {
+    "official": [
+     10,
+     10,
+     10
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     9
+    ],
+    "no-adlist": [
+     9
+    ],
+    "no-partner": [
+     9
+    ],
+    "no-aiview": [
+     9
+    ]
+   },
+   "max": 9
+  },
+  "tabs1.memory_mib": {
+   "reference": "next1 comparison 700 -> 510 MiB (real sites)",
+   "set": "2026-12-25 from 3 rounds of ours [550.3, 606.7, 568.9]",
+   "brokenBy": {},
+   "notBrokenBy": {
+    "official": [
+     659.8,
+     685.9,
+     715.2
+    ],
+    "no-tabsleep": [
+     603.7
+    ],
+    "no-adlist": [
+     562.9
+    ],
+    "no-partner": [
+     594.9
+    ],
+    "no-aiview": [
+     626.2
+    ]
+   },
+   "max": 663.1
+  },
+  "tabs10.processes": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [9, 9, 9]",
+   "brokenBy": {
+    "official": [
+     19,
+     20,
+     19
+    ],
+    "no-tabsleep": [
+     18
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     9
+    ],
+    "no-partner": [
+     9
+    ],
+    "no-aiview": [
+     9
+    ]
+   },
+   "max": 9
+  },
+  "tabs10.memory_mib": {
+   "reference": "next1 comparison 10 news tabs 1694 -> 723 MiB (real sites)",
+   "set": "2026-12-25 from 3 rounds of ours [454.7, 451.7, 454.2]",
+   "brokenBy": {
+    "official": [
+     968.0,
+     805.8,
+     799.3
+    ],
+    "no-tabsleep": [
+     672.5
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     449.4
+    ],
+    "no-partner": [
+     471.8
+    ],
+    "no-aiview": [
+     457.6
+    ]
+   },
+   "max": 477.4
+  },
+  "tabs10.asleep": {
+   "reference": "9 of 10 expected",
+   "set": "2026-12-25 from 3 rounds of ours [9, 9, 9]",
+   "brokenBy": {
+    "official": [
+     0,
+     0,
+     0
+    ],
+    "no-tabsleep": [
+     0
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     9
+    ],
+    "no-partner": [
+     9
+    ],
+    "no-aiview": [
+     9
+    ]
+   },
+   "min": 9
+  },
+  "tabs30.processes": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [7, 7, 7]",
+   "brokenBy": {
+    "official": [
+     39,
+     40,
+     39
+    ],
+    "no-tabsleep": [
+     38
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     7
+    ],
+    "no-partner": [
+     7
+    ],
+    "no-aiview": [
+     7
+    ]
+   },
+   "max": 7
+  },
+  "tabs30.memory_mib": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [413.9, 413.2, 414.5]",
+   "brokenBy": {
+    "official": [
+     1339.8,
+     1320.8,
+     1315.2
+    ],
+    "no-tabsleep": [
+     1187.3
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     418.5
+    ],
+    "no-partner": [
+     430.5
+    ],
+    "no-aiview": [
+     424.0
+    ]
+   },
+   "max": 435.2
+  },
+  "tabs30.asleep": {
+   "reference": "29 of 30 expected",
+   "set": "2026-12-25 from 3 rounds of ours [29, 29, 29]",
+   "brokenBy": {
+    "official": [
+     0,
+     0,
+     0
+    ],
+    "no-tabsleep": [
+     0
+    ]
+   },
+   "notBrokenBy": {
+    "no-adlist": [
+     29
+    ],
+    "no-partner": [
+     29
+    ],
+    "no-aiview": [
+     29
+    ]
+   },
+   "min": 29
+  },
+  "pages30.cpu_s": {
+   "reference": "time-like: limit with spread",
+   "set": "2026-12-25 from 3 rounds of ours [4.83, 3.09, 5.02]",
+   "brokenBy": {},
+   "notBrokenBy": {
+    "official": [
+     2.89,
+     4.31,
+     2.98
+    ],
+    "no-tabsleep": [
+     2.89
+    ],
+    "no-adlist": [
+     2.98
+    ],
+    "no-partner": [
+     2.98
+    ],
+    "no-aiview": [
+     2.39
+    ]
+   },
+   "max": 6.95
+  },
+  "aiview.page_view_chars": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [12062, 12062, 12062]",
+   "brokenBy": {
+    "official": [
+     null,
+     null,
+     null
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     12062
+    ],
+    "no-adlist": [
+     12062
+    ],
+    "no-partner": [
+     12062
+    ],
+    "no-aiview": [
+     285
+    ]
+   },
+   "max": 12183
+  },
+  "aiview.read_pages_chars": {
+   "reference": "",
+   "set": "2026-12-25 from 3 rounds of ours [11357, 11357, 11357]",
+   "brokenBy": {
+    "official": [
+     null,
+     null,
+     null
+    ]
+   },
+   "notBrokenBy": {
+    "no-tabsleep": [
+     11357
+    ],
+    "no-adlist": [
+     11357
+    ],
+    "no-partner": [
+     11357
+    ],
+    "no-aiview": [
+     58
+    ]
+   },
+   "max": 11471
+  },
+  "aiview.facts_missing": {
+   "reference": "must be 0",
+   "set": "2026-12-24 (fixed rule)",
+   "max": 0
+  }
+ },
+ "rule": "max-metrics: limit = worst of our rounds + margin, margin = the larger of the measured spread\n    (max - min) and a floor: counts +1 (process counts: no floor, they are set by the process\n    model and did not vary in any round of any build; network request counts +15 %: Firefox\n    retries blocked connections, idle.requests45to165 went 66 -> 75 in a check run after ten\n    runs of exactly 66), characters and bytes +1 %, memory (MiB) +5 %, processor\n    time (s) +10 %; counts rounded up.\n  min-metrics (tabsN.asleep): limit = lowest of our rounds - spread.\n  fixed rules (hosts.partner 0, aiview.facts_missing 0) stay as they are."
+}

@@ -1,0 +1,53 @@
+diff --git a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+--- a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
++++ b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+@@ -1557,6 +1557,22 @@
+       exit: finish,
+     };
+   }
++}
++
++/** Characters of text whose element fades in by a running (not endless) animation and is still see-through. */
++function fadingChars(doc, win) {
++  let chars = 0;
++  for (const a of (doc.getAnimations?.() ?? []).slice(0, 200)) {
++    const t = a.effect?.target;
++    const once = a.effect?.getComputedTiming?.().iterations != Infinity;
++    const n = once && t?.isConnected && a.playState == "running" ? t.textContent.length : 0;
++    const style = n >= 200 ? win.getComputedStyle(t) : null;
++    // A fixed layer (banner, dialog) fading in over the page is not its text.
++    if (style && style.position != "fixed" && parseFloat(style.opacity) < MIN_OPACITY) {
++      chars += n;
++    }
++  }
++  return chars;
+ }
+ 
+ export class AIControlPageChild extends JSWindowActorChild {
+@@ -1834,6 +1850,9 @@
+       scripts: doc.scripts.length,
+       quietMs: Math.round(now - this.#lastMutation),
+       sinceLoadMs: loadEnd ? Math.round(win.performance.now() - loadEnd) : -1,
++      // Text held invisible by a fade-in that is running: a background tab
++      // that is not drawn never moves the animation on.
++      fading: fadingChars(doc, win),
+     };
+   }
+ 
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -360,7 +360,12 @@
+       const quiet = now - lastChange;
+       const net = gNet.get(bc.id);
+       const netIdle = !net || (!net.open.size && now - net.lastEnd >= 150);
+-      if (s.state == "loading") {
++      if (s.fading * 2 >= s.chars && s.fading) {
++        // Most of the text held invisible by a fade-in: draw the tab so the
++        // animation runs, and wait for it to show. (Not for a banner fading
++        // in over a page that is already there.)
++        drawInBackground(browser);
++      } else if (s.state == "loading") {
+         // Still parsing, often held by a script: take much text that
+         // stopped growing.
+         if (s.chars > 2000 && quiet >= 300) {

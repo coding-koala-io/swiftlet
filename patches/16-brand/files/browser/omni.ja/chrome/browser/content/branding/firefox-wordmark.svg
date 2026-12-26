@@ -1,0 +1,7 @@
+<!-- Swiftlet wordmark, made by the brand tool from brand/brand.json -->
+<svg xmlns="http://www.w3.org/2000/svg" fill="context-fill light-dark(#20123a, #fbfbfe)" viewBox="0 0 328 80">
+    <style>
+        :root { color-scheme: light dark }
+    </style>
+    <text x="4" y="64" font-family="Segoe UI Variable Display, Segoe UI, sans-serif" font-weight="600" font-size="76" textLength="320" lengthAdjust="spacingAndGlyphs">Swiftlet</text>
+</svg>

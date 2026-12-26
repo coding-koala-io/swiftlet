@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<meta charset="utf-8">
+<title>Booking controls</title>
+<main>
+<h1>Book a room</h1>
+<form id="book" action="/done" method="get">
+  <label>Check-in <input type="date" id="checkin" name="checkin" min="2027-01-01" max="2027-12-31"></label>
+  <label>Arrival time <input type="time" id="arrival" name="arrival"></label>
+  <label>Table at <input type="datetime-local" id="table" name="table"></label>
+  <label>Billing month <input type="month" id="bmonth" name="bmonth"></label>
+  <label>Week <input type="week" id="wk" name="wk"></label>
+  <label>Ribbon colour <input type="color" id="ribbon" name="ribbon"></label>
+  <label>Volume <input type="range" id="vol" name="vol" min="0" max="10" step="2"></label>
+  <label>Fixed day <input type="date" id="fixed" name="fixed" value="2027-03-03" readonly></label>
+  <label>Closed day <input type="date" id="closed" name="closed" disabled></label>
+  <label>Card expiry date <input type="date" id="cardexp" name="card-expiry"></label>
+  <label>Guests <input type="number" id="guests" name="guests" min="1" max="6"></label>
+  <label>Extras <select id="extras" name="extras" multiple><option>Breakfast</option><option>Parking</option><option>Late checkout</option></select></label>
+  <fieldset><legend>Bed</legend>
+    <label><input type="radio" name="bed" value="single"> Single</label>
+    <label><input type="radio" name="bed" value="double"> Double</label>
+  </fieldset>
+  <label><input type="checkbox" id="news" name="news"> Send news</label>
+  <label>Notes <textarea id="notes" name="notes"></textarea></label>
+  <div>Message to host</div><div id="ce" contenteditable="true" aria-label="Message to host"></div>
+  <label>City <input id="city" name="city" list="cities"></label>
+  <datalist id="cities"><option value="Sydney"><option value="Melbourne"></datalist>
+  <label>Room type
+    <input id="roomtype" role="combobox" aria-expanded="false" aria-controls="roomlist" autocomplete="off">
+  </label>
+  <ul id="roomlist" role="listbox" hidden><li role="option" tabindex="0">Garden view</li><li role="option" tabindex="0">Sea view</li></ul>
+  <label>Promo <input id="promo" name="promo"></label>
+  <span>Wrapped name <label>Nickname <input id="nick" name="nick"></label></span>
+  <host-field id="shadowhost"></host-field>
+  <iframe id="sub" src="/frame-form" style="width:400px;height:80px"></iframe>
+  <div id="later"></div>
+  <button type="submit">Book now</button>
+</form>
+<h2>Log</h2><ul id="log"></ul>
+</main>
+<script>
+const log = s => { const li = document.createElement("li"); li.textContent = s; document.getElementById("log").append(li); };
+// What React does: the value it last saw is tracked through the value setter
+// on the element; on input it compares, and only a different value is a change.
+function track(el, name) {
+  const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  let tracked = el.value;
+  Object.defineProperty(el, "value", {
+    configurable: true,
+    get() { return desc.get.call(this); },
+    set(v) { tracked = String(v); desc.set.call(this, v); },
+  });
+  el.addEventListener("input", e => {
+    const now = desc.get.call(el);
+    if (now !== tracked) { tracked = now; log(`react:${name}=${now}`); }
+  });
+}
+for (const id of ["checkin", "arrival", "table", "ribbon", "vol"]) {
+  const el = document.getElementById(id);
+  track(el, id);
+  el.addEventListener("input", e => log(`input:${id}:${e.isTrusted ? "trusted" : "synthetic"}`));
+  // Vue's v-model listens to change for lazy fields.
+  el.addEventListener("change", e => log(`change:${id}:${e.isTrusted ? "trusted" : "synthetic"}=${el.value}`));
+}
+for (const id of ["guests", "notes", "city", "promo", "nick", "news", "extras"]) {
+  document.getElementById(id).addEventListener("change", e => log(`change:${id}=${e.target.type == "checkbox" ? e.target.checked : [...(e.target.selectedOptions ?? [{ value: e.target.value }])].map(o => o.value).join("+")}`));
+}
+document.getElementById("ce").addEventListener("input", e => log(`input:ce=${e.target.textContent}`));
+document.querySelectorAll("input[name=bed]").forEach(r => r.addEventListener("change", e => log(`change:bed=${e.target.value}`)));
+const rt = document.getElementById("roomtype");
+const rl = document.getElementById("roomlist");
+rt.addEventListener("click", () => { rl.hidden = false; rt.setAttribute("aria-expanded", "true"); });
+rl.addEventListener("click", e => { rt.value = e.target.textContent; rl.hidden = true; rt.setAttribute("aria-expanded", "false"); log(`combo=${rt.value}`); });
+customElements.define("host-field", class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = '<label>Shadow name <input id="sh"></label>';
+    root.querySelector("input").addEventListener("change", e => log(`change:shadow=${e.target.value}`));
+  }
+});
+setTimeout(() => {
+  document.getElementById("later").innerHTML = '<label>Late code <input id="late" name="late"></label>';
+  document.getElementById("late").addEventListener("change", e => log(`change:late=${e.target.value}`));
+}, 300);
+document.getElementById("book").addEventListener("submit", e => { e.preventDefault(); log("submitted"); });
+</script>

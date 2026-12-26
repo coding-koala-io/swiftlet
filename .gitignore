@@ -1,0 +1,9 @@
+config.json
+work/
+dist/
+__pycache__/
+helper/.cargo/
+helper/target/
+*.rej
+adlist/adfilter-list.txt
+tools/slot*.lock

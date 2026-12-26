@@ -1,0 +1,4025 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index f894228839086ad647650eaae09ac729e3250cf2..fd4d9d6ce21997b336cd7eb3506d20d945429c85 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -1262,6 +1262,43 @@ pref("security.allow_parent_unrestricted_js_loads", false);
+ // this value (in milliseconds).
+ pref("browser.tabs.min_inactive_duration_before_unload", 600000);
+ 
++// Tab sleep: unload a background tab that was not looked at for this many
++// seconds (default 10 minutes), using TabUnloader's rules plus the ones in
++// browser/components/tabsleep/TabSleep.sys.mjs. Clicking the tab loads it again.
++// A tab opened in the background and never looked at counts from its opening.
++pref("browser.tabs.sleep.enabled", true);
++pref("browser.tabs.sleep.afterSeconds", 600);
++// Sooner with this many awake background tabs (0: off).
++pref("browser.tabs.sleep.manyTabs", 20);
++pref("browser.tabs.sleep.manyTabsAfterSeconds", 300);
++// Sooner with less free memory than this (MB, 0: off).
++pref("browser.tabs.sleep.lowMemoryMB", 4096);
++pref("browser.tabs.sleep.lowMemoryAfterSeconds", 120);
++// Page processes that showed nothing for this long give memory back once
++// (0: off).
++pref("browser.tabs.sleep.minimizeAfterSeconds", 180);
++// The main process collects garbage after this many tabs slept at once (0: off).
++pref("browser.tabs.sleep.mainCleanupTabs", 10);
++// Spare page processes kept after such a mass sleep, until a tab is opened or selected (-1: unchanged).
++pref("browser.tabs.sleep.sparesAfterMassSleep", 1);
++// Spare page processes are ended while the user is away this long (0: off).
++// Off: it saves about 60 MiB while away, but the first new sites after the
++// user is back open about 90 ms slower.
++pref("browser.tabs.sleep.idleSpareSeconds", 0);
++// A page with more sessionStorage than this (KB) stays awake.
++pref("browser.tabs.sleep.storageMaxKB", 1024);
++// The first version's stay-awake rules (beforeunload handler, any worker).
++pref("browser.tabs.sleep.oldRules", false);
++// Preload the new tab page only once the user opened one (off: the first
++// new tab then opens in about 75 ms instead of 13 ms).
++pref("browser.newtab.preload.afterFirstUse", false);
++// End the language detection worker of Translations when idle.
++pref("browser.translations.languageDetector.endWhenIdle", true);
++// A page process that goes to the background is told to give memory back at
++// once (memory-pressure "heap-minimize"; 0: off). 15 awake heavy tabs: about
++// 190 MiB less, tab switch and new sites not slower (builds/fix3/REPORT.md).
++pref("dom.memory.memory_pressure_on_background", 2);
++
+ // Does middleclick paste of clipboard to new tab button
+ #ifdef UNIX_BUT_NOT_MAC
+ pref("browser.tabs.searchclipboardfor.middleclick", true);
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index 9883464f23dc5570915d34fe48884408fe65c9fa..4a62d3fd9f62dc411060fb76836b8cee6fea5e54 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -1030,6 +1030,16 @@ BrowserGlue.prototype = {
+     });
+ 
+     const lateTasks = [
++      // Unload tabs that were not used for a while (browser.tabs.sleep.*).
++      {
++        name: "TabSleep.init",
++        task: () => {
++          ChromeUtils.importESModule(
++            "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs"
++          ).TabSleep.init();
++        },
++      },
++
+       // Begin listening for incoming push messages.
+       {
+         name: "PushService.ensureReady",
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index 938c08887a8cbe29301d942967dea15884416c3a..29e21ef27cf4c0fdc1ef330e5fd2f71c8747946c 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -73,6 +73,7 @@ DIRS += [
+     "syncedtabs",
+     "tabbrowser",
+     "tabnotes",
++    "tabsleep",
+     "tabunloader",
+     "taskbartabs",
+     "textrecognition",
+diff --git a/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs b/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
+index 09b8c8d57f917c079fae7209826f14c1218c5cb8..530ea0319d6575b2122d555e36b8264aac5bd392 100644
+--- a/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
++++ b/browser/components/tabbrowser/NewTabPagePreloading.sys.mjs
+@@ -93,7 +93,19 @@ export let NewTabPagePreloading = {
+     return newBrowser;
+   },
+ 
++  /**
++   * Whether a new tab page was opened in this session (getPreloadedBrowser
++   * is asked for every new tab page). With
++   * browser.newtab.preload.afterFirstUse, the page is preloaded only once
++   * the user has opened one, so a session that never opens a new tab does
++   * not hold one.
++   */
++  used: false,
++
+   maybeCreatePreloadedBrowser(window) {
++    if (!this.used && this.afterFirstUse) {
++      return;
++    }
+     // If we're not enabled, have already got one, are in a popup window, or the
+     // window is minimized / occluded, don't bother creating a preload browser -
+     // there's no point.
+@@ -147,6 +159,7 @@ export let NewTabPagePreloading = {
+   },
+ 
+   getPreloadedBrowser(window) {
++    this.used = true;
+     if (!this.enabled) {
+       return null;
+     }
+@@ -176,7 +189,10 @@ export let NewTabPagePreloading = {
+   },
+ 
+   removePreloadedBrowser(window) {
++    // Removing is not a use of the new tab page.
++    let used = this.used;
+     let browser = this.getPreloadedBrowser(window);
++    this.used = used;
+     if (browser) {
+       window.gBrowser.getPanel(browser).remove();
+     }
+@@ -189,6 +205,12 @@ XPCOMUtils.defineLazyPreferenceGetter(
+   "browser.newtab.preload",
+   true
+ );
++XPCOMUtils.defineLazyPreferenceGetter(
++  NewTabPagePreloading,
++  "afterFirstUse",
++  "browser.newtab.preload.afterFirstUse",
++  false
++);
+ XPCOMUtils.defineLazyPreferenceGetter(
+   NewTabPagePreloading,
+   "newTabEnabled",
+diff --git a/browser/components/tabbrowser/Tabbrowser.sys.mjs b/browser/components/tabbrowser/Tabbrowser.sys.mjs
+index 6787ab6028bebbf2df58f41134e91ecc600d2852..e276760206bc9d319568b6588b207f1ac766fbe9 100644
+--- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
++++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
+@@ -3469,7 +3469,7 @@ export class Tabbrowser {
+     }
+   }
+ 
+-  #mayDiscardBrowser(aTab, aForceDiscard) {
++  #mayDiscardBrowser(aTab, aForceDiscard, aSkipPermitUnload = false) {
+     let browser = aTab.linkedBrowser;
+     let action = aForceDiscard ? "unload" : "dontUnload";
+ 
+@@ -3480,7 +3480,7 @@ export class Tabbrowser {
+       this.#windowIsClosing ||
+       !browser.isConnected ||
+       !browser.isRemoteBrowser ||
+-      !browser.permitUnload(action).permitUnload
++      (!aSkipPermitUnload && !browser.permitUnload(action).permitUnload)
+     ) {
+       return false;
+     }
+@@ -3523,6 +3523,9 @@ export class Tabbrowser {
+    * @param {boolean} [options.skipOnClose=options.forceDiscard]
+    *   Skip the tab (if possible) when deciding which tab to switch to, when the
+    *   active tab is closed.
++   * @param {boolean} [options.skipPermitUnload=false]
++   *   Unload without running the page's "leave this page?" (beforeunload)
++   *   handler (tab sleep: a background page nobody typed in).
+    * @returns {boolean}
+    */
+   discardBrowser(
+@@ -3531,11 +3534,12 @@ export class Tabbrowser {
+       forceDiscard = false,
+       renderDiscarded = forceDiscard,
+       skipOnClose = forceDiscard,
++      skipPermitUnload = false,
+     } = {}
+   ) {
+     let browser = aTab.linkedBrowser;
+ 
+-    if (!this.#mayDiscardBrowser(aTab, forceDiscard)) {
++    if (!this.#mayDiscardBrowser(aTab, forceDiscard, skipPermitUnload)) {
+       return false;
+     }
+ 
+diff --git a/browser/components/tabsleep/TabSleep.sys.mjs b/browser/components/tabsleep/TabSleep.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6021822bb0514d7054316489294b80101b78f44
+--- /dev/null
++++ b/browser/components/tabsleep/TabSleep.sys.mjs
+@@ -0,0 +1,975 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Tab sleep: unloads background tabs that were not looked at for
++ * browser.tabs.sleep.afterSeconds (default 10 minutes), to save memory; a
++ * tab opened in the background and never looked at counts from its
++ * opening, with the same times. Clicking an
++ * unloaded tab loads it again through session restore (address, history,
++ * scroll position, container), and tab sleep gives back its sessionStorage,
++ * which session restore drops above 2 KB a site.
++ *
++ * Time counts only while the computer is awake: a timer runs once a minute
++ * (faster only in test automation) and a longer gap between two runs (the
++ * computer slept, or the browser was frozen) counts as two runs at most.
++ * The wall clock is not used, so changing it changes nothing.
++ *
++ * A check, cheap steps first:
++ *  1. tabs not used for long enough (no page is asked);
++ *  2. rules read in this process (keepAwake): Firefox's own unloader's
++ *     rules (TabUnloader.sys.mjs), the tab's jobs and pages that cannot be
++ *     loaded again;
++ *  3. the page itself (TabSleepChild.sys.mjs, in every frame): typing, keys,
++ *     media, requests, workers, a document written by script;
++ *  4. only then the session data of the tab is saved (flushed), typed form
++ *     text in it is looked for (hasTypedText), and the tab is unloaded.
++ * Steps 3 and 4 have 2 s per tab together and run for 4 tabs side by side,
++ * so a hung or busy page holds up nothing. A "no" from step 3 or 4 (or no
++ * answer) is remembered: the tab is asked again after 2, 4, 8 ... 64 runs,
++ * or at the next run once the user looked at the tab or it shows another
++ * page.
++ *
++ * Memory (each part has its own pref; 0 or false switches it off):
++ *  - sooner with many tabs or little free memory: manyTabs /
++ *    manyTabsAfterSeconds, lowMemoryMB / lowMemoryAfterSeconds;
++ *  - page processes that showed nothing for minimizeAfterSeconds collect
++ *    garbage and drop caches once ("heap-minimize"); the processes of the
++ *    tabs on screen are left alone;
++ *  - after mainCleanupTabs tabs slept at once, the main process collects
++ *    garbage (when its thread is idle);
++ *  - while the user is away (no input for idleSpareSeconds), the spare page
++ *    processes are ended; they start again as soon as the user is back.
++ */
++
++import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  AppConstants: "resource://gre/modules/AppConstants.sys.mjs",
++  DevToolsShim: "chrome://devtools-startup/content/DevToolsShim.sys.mjs",
++  Downloads: "resource://gre/modules/Downloads.sys.mjs",
++  // Not an AI control module: the shared list of AI agent containers.
++  LoginHelper: "resource://gre/modules/LoginHelper.sys.mjs",
++  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
++  TabStateCache:
++    "moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs",
++  ctypes: "resource://gre/modules/ctypes.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
++});
++XPCOMUtils.defineLazyServiceGetter(
++  lazy,
++  "idleService",
++  "@mozilla.org/widget/useridleservice;1",
++  Ci.nsIUserIdleService
++);
++
++const PREF_ENABLED = "browser.tabs.sleep.enabled";
++const PREF_AFTER = "browser.tabs.sleep.afterSeconds";
++// The rules of the first version (stay awake for a beforeunload handler or
++// any worker, a sent form in any frame, any form data): off by default.
++const PREF_OLD_RULES = "browser.tabs.sleep.oldRules";
++const PREF_MANY = "browser.tabs.sleep.manyTabs";
++const PREF_MANY_AFTER = "browser.tabs.sleep.manyTabsAfterSeconds";
++const PREF_LOW_MB = "browser.tabs.sleep.lowMemoryMB";
++const PREF_LOW_AFTER = "browser.tabs.sleep.lowMemoryAfterSeconds";
++const PREF_MINIMIZE = "browser.tabs.sleep.minimizeAfterSeconds";
++const PREF_MAIN_CLEANUP = "browser.tabs.sleep.mainCleanupTabs";
++const PREF_IDLE_SPARE = "browser.tabs.sleep.idleSpareSeconds";
++// sessionStorage tab sleep holds for a sleeping tab, at most (KB); a page
++// with more stays awake.
++const PREF_STORAGE_MAX = "browser.tabs.sleep.storageMaxKB";
++const PREF_SPARE = "dom.ipc.processPrelaunch.enabled";
++const PREF_SPARE_COUNT = "dom.ipc.processPrelaunch.fission.number";
++// Spare page processes kept after mainCleanupTabs tabs slept at once, until
++// the user opens or selects a tab (-1: unchanged).
++const PREF_MASS_SPARES = "browser.tabs.sleep.sparesAfterMassSleep";
++// Hidden, honoured only in test automation: the free memory to assume (MB).
++const PREF_TEST_AVAILABLE = "browser.tabs.sleep.testAvailableMB";
++const MEMORY_ACTOR = "TabSleepMemory";
++// Hidden, honoured only in test automation (Cu.isInAutomation).
++const PREF_TEST_INTERVAL = "browser.tabs.sleep.testCheckIntervalMs";
++const CHECK_INTERVAL_MS = 60 * 1000;
++const ACTOR = "TabSleep";
++// Time per tab for asking the page and saving its session data.
++const STEP_MS = 2000;
++const PARALLEL = 4;
++// A tab that said no is asked again after 2^n runs, n up to this.
++const MAX_BACKOFF = 6;
++const SOFT_BACKOFF = 2;
++// Sites allowed these keep their tabs awake: notifications (chat, mail,
++// calendar), MIDI and serial devices.
++const KEEP_PERMISSIONS = ["desktop-notification", "midi", "midi-sysex", "serial"];
++const LATE = Symbol("late");
++
++/** Parent side of the actor: only asks (TabSleepChild answers). */
++export class TabSleepParent extends JSWindowActorParent {}
++
++/** Parent side of the process actor: only tells a process to give memory back. */
++export class TabSleepMemoryParent extends JSProcessActorParent {}
++
++export const TabSleep = {
++  _timer: null,
++  _checking: false,
++  // Time the computer was awake, counted by the timer (ms), and per tab
++  // { seen, at, page, retry, tries } (see _record).
++  _awakeMs: 0,
++  _lastTick: 0,
++  _tabs: new WeakMap(),
++  // Page processes not on screen: childID -> { since, done }.
++  _procs: new Map(),
++  _limits: null,
++  _idleSeconds: 0,
++  _spareWasOn: false,
++  // Firefox's own number of spare processes while fewer are kept after a
++  // mass sleep (null: not cut).
++  _sparesCut: null,
++  /** What the last check did (for tests). */
++  lastCheck: null,
++  /** What the last memory pass did, and the last main process collection (ms), for tests. */
++  lastMemory: null,
++  lastMainCleanupMs: null,
++
++  init() {
++    if (this._initialized) {
++      return;
++    }
++    this._initialized = true;
++    Services.prefs.addObserver(PREF_ENABLED, this);
++    Services.prefs.addObserver(PREF_AFTER, this);
++    Services.prefs.addObserver(PREF_IDLE_SPARE, this);
++    Services.obs.addObserver(this, "quit-application-granted");
++    this._schedule();
++  },
++
++  observe(subject, topic) {
++    if (topic == "quit-application-granted") {
++      this._timer?.cancel();
++      this._timer = null;
++      this._watchIdle(0);
++      this._restoreSpares?.();
++      return;
++    }
++    this._schedule();
++  },
++
++  /**
++   * Spare page processes are kept ready for the next new site. While the
++   * user is away (no keyboard or mouse input for idleSpareSeconds) they are
++   * ended; when the user is back they start again (about a second later),
++   * as Firefox starts them after launch. Only Firefox's own default is
++   * changed (never saved), and not at all if the user set the pref.
++   */
++  _watchIdle(seconds) {
++    if (seconds == this._idleSeconds) {
++      return;
++    }
++    if (this._idleSeconds) {
++      lazy.idleService.removeIdleObserver(this._idleObserver, this._idleSeconds);
++      this._idleSeconds = 0;
++    }
++    if (seconds > 0) {
++      this._idleObserver ??= { observe: (s, topic) => this.onUserIdle(topic) };
++      lazy.idleService.addIdleObserver(this._idleObserver, seconds);
++      this._idleSeconds = seconds;
++    } else {
++      this.onUserIdle("active");
++    }
++  },
++
++  /** "idle" or "active" (from the idle service; tests call it directly). */
++  onUserIdle(topic) {
++    const defaults = Services.prefs.getDefaultBranch("");
++    if (topic == "idle") {
++      if (
++        !this._spareWasOn &&
++        !Services.prefs.prefHasUserValue(PREF_SPARE) &&
++        defaults.getBoolPref(PREF_SPARE, false)
++      ) {
++        this._spareWasOn = true;
++        defaults.setBoolPref(PREF_SPARE, false);
++      }
++    } else if (this._spareWasOn) {
++      this._spareWasOn = false;
++      defaults.setBoolPref(PREF_SPARE, true);
++    }
++  },
++
++  get _afterMs() {
++    return this._limits?.after ?? this._baseAfterMs;
++  },
++
++  get _baseAfterMs() {
++    return Math.max(1, Services.prefs.getIntPref(PREF_AFTER, 600)) * 1000;
++  },
++
++  get _oldRules() {
++    return Services.prefs.getBoolPref(PREF_OLD_RULES, false);
++  },
++
++  /**
++   * The sleep time of this check: shorter with many awake tabs or with
++   * little free memory. The same for tabs opened in the background and
++   * never looked at.
++   */
++  _computeLimits(tabs) {
++    let after = this._baseAfterMs;
++    const why = [];
++    const many = Services.prefs.getIntPref(PREF_MANY, 0);
++    if (many > 0) {
++      const awake = tabs.filter(t => t.linkedPanel && !t.selected).length;
++      if (awake >= many) {
++        after = Math.min(
++          after,
++          Math.max(1, Services.prefs.getIntPref(PREF_MANY_AFTER, 300)) * 1000
++        );
++        why.push("many");
++      }
++    }
++    const lowMB = Services.prefs.getIntPref(PREF_LOW_MB, 0);
++    if (lowMB > 0) {
++      const free = availableMB();
++      if (free != null && free < lowMB) {
++        const low =
++          Math.max(1, Services.prefs.getIntPref(PREF_LOW_AFTER, 120)) * 1000;
++        after = Math.min(after, low);
++        why.push("lowMemory");
++      }
++    }
++    return { after, why };
++  },
++
++  get _enabled() {
++    return Services.prefs.getBoolPref(PREF_ENABLED, false);
++  },
++
++  get _interval() {
++    return Cu.isInAutomation
++      ? Services.prefs.getIntPref(PREF_TEST_INTERVAL, CHECK_INTERVAL_MS)
++      : CHECK_INTERVAL_MS;
++  },
++
++  _schedule() {
++    this._timer?.cancel();
++    this._timer = null;
++    if (!this._enabled || Services.startup.shuttingDown) {
++      this._watchIdle(0);
++      return;
++    }
++    this._registerActor();
++    this._watchIdle(Services.prefs.getIntPref(PREF_IDLE_SPARE, 0));
++    this._timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
++    this._timer.initWithCallback(
++      () => {
++        this.check()
++          .catch(e => console.error("TabSleep", e))
++          .finally(() => this._schedule());
++      },
++      this._interval,
++      Ci.nsITimer.TYPE_ONE_SHOT
++    );
++  },
++
++  /** Count awake time since the last call, at most maxMs. */
++  _advance(maxMs) {
++    const now = ChromeUtils.now();
++    if (this._lastTick) {
++      this._awakeMs += Math.min(now - this._lastTick, maxMs);
++    }
++    this._lastTick = now;
++  },
++
++  /**
++   * The page side (TabSleepChild): created in a page only when the user
++   * types or presses a key in it, or when TabSleep asks it at sleep time.
++   * Its listeners are in the system event group, so a page cannot stop or
++   * see them. Registered when tab sleep is first on, and kept when it is
++   * switched off (so switching it off and on again forgets no typing).
++   */
++  _registerActor() {
++    if (this._actorRegistered) {
++      return;
++    }
++    this._actorRegistered = true;
++    const system = { capture: true, mozSystemGroup: true };
++    ChromeUtils.registerWindowActor(ACTOR, {
++      parent: {
++        esModuleURI: "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs",
++      },
++      child: {
++        esModuleURI:
++          "moz-src:///browser/components/tabsleep/TabSleepChild.sys.mjs",
++        events: {
++          input: system,
++          keydown: system,
++          // Only to judge "sent", so only for pages already typed in.
++          click: { ...system, createActor: false },
++        },
++      },
++      allFrames: true,
++      messageManagerGroups: ["browsers"],
++      // Web pages run it. The parent only asks; it reads the answer as
++      // keep or not (and sessionStorage to give back) and takes no other
++      // message from the page side.
++      safeForUntrustedWebProcess: true,
++    });
++    // Created in a page process only when it is told to give memory back;
++    // it sends nothing.
++    ChromeUtils.registerProcessActor(MEMORY_ACTOR, {
++      parent: {
++        esModuleURI: "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs",
++      },
++      child: {
++        esModuleURI:
++          "moz-src:///browser/components/tabsleep/TabSleepChild.sys.mjs",
++      },
++      includeParent: false,
++      safeForUntrustedWebProcess: true,
++    });
++  },
++
++  /**
++   * The tab's record, renewed when the user looked at the tab (its
++   * lastAccessed changed); its "ask again" time is cleared when it shows
++   * another page.
++   */
++  _record(tab) {
++    let r = this._tabs.get(tab);
++    const page =
++      tab.linkedBrowser?.browsingContext?.currentWindowGlobal?.innerWindowId;
++    if (!r || r.seen != tab.lastAccessed) {
++      r = {
++        seen: tab.lastAccessed,
++        at: this._awakeMs,
++        page,
++        retry: 0,
++        tries: 0,
++      };
++      this._tabs.set(tab, r);
++    } else if (r.page != page) {
++      Object.assign(r, { page, retry: 0, tries: 0 });
++    }
++    return r;
++  },
++
++  _oldEnough(tab) {
++    const r = this._record(tab);
++    return (
++      !!tab.linkedPanel && !tab.selected && this._awakeMs - r.at >= this._afterMs
++    );
++  },
++
++  /**
++   * Ask the tab again later, less often each time; for a reason that
++   * passes by itself (a request still running) after at most 4 runs.
++   */
++  _later(tab, soft = false) {
++    const r = this._record(tab);
++    r.tries = Math.min(r.tries + 1, soft ? SOFT_BACKOFF : MAX_BACKOFF);
++    r.retry = this._awakeMs + this._interval * 2 ** r.tries;
++  },
++
++  /**
++   * Unload every tab that may sleep now.
++   *
++   * @returns {Promise<number>} how many tabs were unloaded
++   */
++  async check() {
++    if (this._checking || !this._enabled) {
++      return 0;
++    }
++    this._checking = true;
++    const start = ChromeUtils.now();
++    const stats = { old: 0, asked: 0, flushed: 0, slept: 0, ms: 0 };
++    try {
++      this._advance(2 * this._interval);
++      const tabs = [];
++      for (const win of Services.wm.getEnumerator("navigator:browser")) {
++        tabs.push(...(win.gBrowser?.tabs ?? []));
++      }
++      this._limits = this._computeLimits(tabs);
++      stats.why = this._limits.why;
++      const old = tabs.filter(tab => this._oldEnough(tab));
++      stats.old = old.length;
++      if (!old.length) {
++        return 0;
++      }
++      const ctx = {
++        ...linksBetween(tabs),
++        downloads: await runningDownloads(),
++        oldRules: this._oldRules,
++        storageMax: Services.prefs.getIntPref(PREF_STORAGE_MAX, 1024) * 1024,
++      };
++      const queue = old.filter(
++        tab => !keepAwake(tab, ctx) && this._record(tab).retry <= this._awakeMs
++      );
++      const next = async () => {
++        for (let tab; (tab = queue.shift()); ) {
++          await this._try(tab, ctx, stats);
++        }
++      };
++      await Promise.all(Array.from({ length: PARALLEL }, next));
++    } finally {
++      this._advance(60 * 1000);
++      stats.ms = Math.round(ChromeUtils.now() - start);
++      this.lastCheck = stats;
++      this._checking = false;
++      this._memoryPass(stats.slept).catch(e => console.error("TabSleep", e));
++    }
++    return stats.slept;
++  },
++
++  /**
++   * Page processes that showed nothing on screen for minimizeAfterSeconds
++   * give memory back once. (Telling them at once after tabs slept gave
++   * nothing back: the frames of the unloaded pages in shared processes,
++   * such as ad frames, are still held then and go by themselves within
++   * about 3 minutes.) The main process collects garbage after
++   * mainCleanupTabs tabs slept in one run, when its thread is idle.
++   *
++   * @param {number} slept tabs unloaded by this run
++   */
++  async _memoryPass(slept) {
++    const minimizeMs = Services.prefs.getIntPref(PREF_MINIMIZE, 0) * 1000;
++    const mainAfter = Services.prefs.getIntPref(PREF_MAIN_CLEANUP, 0);
++    if (!minimizeMs && !mainAfter) {
++      this._procs.clear();
++      return;
++    }
++    const result = { told: 0 };
++    if (minimizeMs) {
++      const shown = shownProcesses();
++      const seen = new Set();
++      for (const process of ChromeUtils.getAllDOMProcesses()) {
++        const id = process.childID;
++        if (!id || !process.remoteType) {
++          continue; // the main process
++        }
++        seen.add(id);
++        if (shown.has(id)) {
++          this._procs.delete(id);
++          continue;
++        }
++        let state = this._procs.get(id);
++        if (!state) {
++          state = { since: this._awakeMs, done: false };
++          this._procs.set(id, state);
++        }
++        if (!state.done && this._awakeMs - state.since >= minimizeMs) {
++          state.done = true;
++          try {
++            process.getActor(MEMORY_ACTOR).sendAsyncMessage("TabSleep:Minimize");
++            result.told++;
++          } catch (e) {
++            // A process that is shutting down.
++          }
++        }
++      }
++      for (const id of this._procs.keys()) {
++        if (!seen.has(id)) {
++          this._procs.delete(id);
++        }
++      }
++    }
++    this.lastMemory = result;
++    if (mainAfter && slept >= mainAfter) {
++      this._cutSpares();
++    }
++    if (mainAfter && slept >= mainAfter) {
++      await new Promise(resolve => {
++        Services.tm.idleDispatchToMainThread(() => {
++          const start = ChromeUtils.now();
++          Cu.forceGC();
++          Cu.forceCC();
++          Cu.forceShrinkingGC();
++          this.lastMainCleanupMs = Math.round(ChromeUtils.now() - start);
++          resolve();
++        }, 10000);
++      });
++    }
++  },
++
++  /**
++   * After a mass sleep the browser is not in use: fewer spare page
++   * processes are kept (each about 20 MB). Only Firefox's own default is
++   * changed (never saved), and not if the user set the pref. The first tab
++   * opened or selected in any window puts the number back; Firefox then
++   * starts the missing spares again, one a second.
++   */
++  _cutSpares() {
++    const keep = Services.prefs.getIntPref(PREF_MASS_SPARES, -1);
++    const defaults = Services.prefs.getDefaultBranch("");
++    const now = defaults.getIntPref(PREF_SPARE_COUNT, 0);
++    if (
++      keep < 0 ||
++      this._sparesCut !== null ||
++      Services.prefs.prefHasUserValue(PREF_SPARE_COUNT) ||
++      now <= keep
++    ) {
++      return;
++    }
++    const wins = [...Services.wm.getEnumerator("navigator:browser")];
++    const restore = () => {
++      for (const win of wins) {
++        win.gBrowser?.tabContainer.removeEventListener("TabOpen", restore);
++        win.gBrowser?.tabContainer.removeEventListener("TabSelect", restore);
++      }
++      Services.obs.removeObserver(restore, "browser-delayed-startup-finished");
++      this._restoreSpares = null;
++      if (this._sparesCut !== null) {
++        defaults.setIntPref(PREF_SPARE_COUNT, this._sparesCut);
++        this._sparesCut = null;
++      }
++    };
++    this._sparesCut = now;
++    this._restoreSpares = restore;
++    // Fewer than running: Firefox ends all spares; switching them off and
++    // on again starts the kept number (a second later). Back to the full
++    // number, the next site takes a kept spare and Firefox starts the rest.
++    defaults.setIntPref(PREF_SPARE_COUNT, keep);
++    if (
++      keep > 0 &&
++      !this._spareWasOn &&
++      !Services.prefs.prefHasUserValue(PREF_SPARE) &&
++      defaults.getBoolPref(PREF_SPARE, false)
++    ) {
++      defaults.setBoolPref(PREF_SPARE, false);
++      defaults.setBoolPref(PREF_SPARE, true);
++    }
++    for (const win of wins) {
++      win.gBrowser?.tabContainer.addEventListener("TabOpen", restore);
++      win.gBrowser?.tabContainer.addEventListener("TabSelect", restore);
++    }
++    Services.obs.addObserver(restore, "browser-delayed-startup-finished");
++  },
++
++  async _try(tab, ctx, stats) {
++    let timer;
++    const late = new Promise(resolve => {
++      timer = lazy.setTimeout(() => resolve(LATE), STEP_MS);
++    });
++    try {
++      stats.asked++;
++      const pageAsked = tab.linkedBrowser?.browsingContext?.currentWindowGlobal
++        ?.innerWindowId;
++      const answer = await Promise.race([askPage(tab, ctx), late]);
++      if (answer === LATE || answer.keep) {
++        this._later(tab, answer !== LATE && answer.soft);
++        return;
++      }
++      if (
++        tab.linkedBrowser?.browsingContext?.currentWindowGlobal
++          ?.innerWindowId != pageAsked
++      ) {
++        return; // another page now: judged again at the next run
++      }
++      // A sent form in a frame: kept only if the user typed in the page.
++      if (!ctx.oldRules && answer.typed && cameFromPost(tab, true)) {
++        this._later(tab);
++        return;
++      }
++      if (!this._enabled || !tab.isConnected) {
++        return;
++      }
++      // Save the latest history, scroll position and form text.
++      stats.flushed++;
++      const gBrowser = tab.documentGlobal.gBrowser;
++      const flushed = gBrowser.prepareDiscardBrowser(tab);
++      if ((await Promise.race([flushed, late])) === LATE) {
++        this._later(tab);
++        return;
++      }
++      if (!this._enabled || !this._oldEnough(tab) || keepAwake(tab, ctx)) {
++        return; // changed meanwhile: judged again at the next run
++      }
++      // Session restore's form data is current only now (after the flush).
++      // Without typing in the page (seen by the page side) it is the page's
++      // own (a theme switch, a challenge token) and session restore puts it
++      // back anyway (old rules: it always counted).
++      if ((ctx.oldRules || answer.typed) && hasTypedText(tab, ctx.oldRules)) {
++        this._later(tab);
++        return;
++      }
++      // Without forceDiscard: refused if a dialog is open in the tab. No
++      // page code runs: a "leave this page?" (beforeunload) handler is not
++      // asked (the old rules kept such pages awake). A page the user typed
++      // in is kept awake by the typing rules.
++      if (
++        gBrowser.discardBrowser(tab, {
++          renderDiscarded: true,
++          skipOnClose: true,
++          skipPermitUnload: !ctx.oldRules,
++        })
++      ) {
++        stats.slept++;
++        giveBackStorage(tab, answer.storage);
++      }
++    } catch (e) {
++      console.error("TabSleep", e);
++      this._later(tab);
++    } finally {
++      lazy.clearTimeout(timer);
++    }
++  },
++};
++
++/**
++ * Rules read in this process, cheap ones first. True: keep awake.
++ */
++function keepAwake(tab, ctx) {
++  const browser = tab.linkedBrowser;
++  const bc = browser?.browsingContext;
++  if (
++    !tab.isConnected ||
++    tab.closing ||
++    tab.selected ||
++    tab.splitview?.hasActiveTab ||
++    !tab.linkedPanel ||
++    !browser.isConnected ||
++    !bc?.currentWindowGlobal
++  ) {
++    return true;
++  }
++  // Firefox's own unloader's rules (TabUnloader.sys.mjs), and pinned.
++  if (
++    tab.undiscardable ||
++    tab.pinned ||
++    tab.pictureinpicture ||
++    tab.soundPlaying ||
++    lazy.PrivateBrowsingUtils.isBrowserPrivate(browser) ||
++    lazy.webrtcUI.browserHasStreams(browser) ||
++    bc.currentWindowGlobal.hasActivePeerConnections()
++  ) {
++    return true;
++  }
++  if (
++    tab.hasAttribute("busy") ||
++    browser.webProgress?.isLoadingDocument ||
++    // Old rules: a "leave this page?" handler kept the page awake. Nearly
++    // every big site has one (statistics), whether the user did anything or
++    // not; typing keeps a page awake by itself.
++    (ctx.oldRules && browser.hasBeforeUnload) ||
++    (lazy.DevToolsShim.isInitialized() &&
++      lazy.DevToolsShim.hasToolboxForTab(tab)) ||
++    // AI control's tabs (the container pref, or a container that was the
++    // AI's earlier in this run).
++    (tab.userContextId > 0 &&
++      lazy.LoginHelper.isAIAgentUserContext(tab.userContextId))
++  ) {
++    return true;
++  }
++  // Jobs: a popup and its opener, a running download, the tab that made a
++  // blob: page shown in a tab.
++  const principal = browser.contentPrincipal;
++  if (
++    ctx.linked.has(bc.id) ||
++    ctx.downloads.has(bc.id) ||
++    (principal?.isContentPrincipal &&
++      ctx.blobOrigins.has(principal.originNoSuffix))
++  ) {
++    return true;
++  }
++  // Pages that cannot be loaded again from their address.
++  const uri = browser.currentURI;
++  if (
++    !uri ||
++    uri.schemeIs("blob") ||
++    uri.schemeIs("data") ||
++    uri.spec == "about:blank" ||
++    uri.spec == "about:srcdoc"
++  ) {
++    return true;
++  }
++  if (
++    principal?.isContentPrincipal &&
++    KEEP_PERMISSIONS.some(
++      type =>
++        Services.perms.testPermissionFromPrincipal(principal, type) ==
++        Services.perms.ALLOW_ACTION
++    )
++  ) {
++    return true;
++  }
++  // A form the user sent, shown in the tab (old rules: also one a script
++  // sent, such as a bot check, and one in a frame; see _try).
++  return cameFromPost(tab, ctx.oldRules, !ctx.oldRules);
++}
++
++/**
++ * One pass over all tabs: ids of tabs linked by window.opener (the opener
++ * and the window it opened, while both are open), and the sites of blob:
++ * pages shown in tabs (the address dies with the page that made it).
++ */
++function linksBetween(tabs) {
++  const linked = new Set();
++  const blobOrigins = new Set();
++  for (const tab of tabs) {
++    const bc = tab.linkedPanel && tab.linkedBrowser?.browsingContext;
++    if (!bc) {
++      continue;
++    }
++    const opener = bc.opener?.top;
++    if (opener && !opener.isDiscarded) {
++      linked.add(bc.id);
++      linked.add(opener.id);
++    }
++    const uri = tab.linkedBrowser.currentURI;
++    if (uri?.schemeIs("blob")) {
++      try {
++        blobOrigins.add(new URL(uri.spec).origin);
++      } catch (e) {}
++    }
++  }
++  return { linked, blobOrigins };
++}
++
++/**
++ * Text typed into a form and not sent, as session restore collected it for
++ * the page and its frames: values of inputs, text areas and selects that
++ * differ from the page's own (not passwords, card numbers, autocomplete=off
++ * fields or rich text editors: session restore leaves those out). An empty
++ * field is nothing to lose (an empty text area is collected as "").
++ */
++function hasTypedText(tab, oldRules) {
++  const data = lazy.TabStateCache.get(tab.linkedBrowser.permanentKey);
++  return hasFormValue(data?.formdata, oldRules);
++}
++
++/**
++ * Old rules: any value counts. Otherwise only text and chosen files: a
++ * checkbox, radio button or list set by the page's own script (a theme or
++ * language switch) is not typing, and the user's own changes to them are
++ * seen by the page side.
++ */
++function hasFormValue(formdata, oldRules) {
++  if (!formdata) {
++    return false;
++  }
++  for (const fields of [formdata.id, formdata.xpath]) {
++    for (const value of Object.values(fields ?? {})) {
++      if (value === "" || value == null) {
++        continue;
++      }
++      if (
++        oldRules ||
++        (typeof value == "string" && /\S/.test(value)) ||
++        value.type == "file"
++      ) {
++        return true; // text, a changed checkbox or select, chosen files
++      }
++    }
++  }
++  return (
++    hasMarkupContent(formdata.innerHTML) ||
++    !!formdata.children?.some(child => hasFormValue(child, oldRules))
++  );
++}
++
++/**
++ * The text of a document in design mode, as session restore collected it:
++ * an editor left with only empty markup (such as <br>) holds nothing.
++ */
++function hasMarkupContent(html) {
++  if (!html) {
++    return false;
++  }
++  if (/<(img|picture|video|audio|canvas|svg|iframe|object|embed|table|hr)\b/i.test(html)) {
++    return true;
++  }
++  return /\S/.test(html.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " "));
++}
++
++/**
++ * The page shown is the answer to a sent form (POST, in the tab or in one
++ * of its frames): loading it again would mean sending again, which session
++ * restore does not do.
++ */
++function cameFromPost(tab, frames, byUserOnly = false) {
++  const history = tab.linkedBrowser.browsingContext?.sessionHistory;
++  if (!history || history.index < 0) {
++    return false;
++  }
++  const hasPost = entry => {
++    if (!entry) {
++      return false;
++    }
++    if (entry.postData && (!byUserOnly || entry.hasUserActivation)) {
++      return true;
++    }
++    for (let i = 0; frames && i < entry.childCount; i++) {
++      if (hasPost(entry.GetChildAt(i))) {
++        return true;
++      }
++    }
++    return false;
++  };
++  return hasPost(history.getEntryAtIndex(history.index));
++}
++
++/**
++ * Asks every frame of the tab (TabSleepChild) whether unloading would lose
++ * something there. The answer is keep or not (soft: only for a reason that
++ * passes by itself), whether the user typed in the page, and the frame's
++ * sessionStorage to give back. A frame that cannot answer keeps the tab
++ * awake.
++ *
++ * @returns {Promise<{keep?: boolean, soft?: boolean, typed?: boolean, storage?: object}>}
++ */
++async function askPage(tab, ctx) {
++  const leftAt = tab.lastAccessed;
++  const top = tab.linkedBrowser.browsingContext;
++  const asks = [];
++  for (const context of top?.getAllBrowsingContextsInSubtree() ?? []) {
++    const global = context.currentWindowGlobal;
++    if (!global || (context != top && global.isInitialDocument)) {
++      continue;
++    }
++    let actor;
++    try {
++      actor = global.getActor(ACTOR);
++    } catch (e) {
++      continue; // a page the actor is not for (not a web page)
++    }
++    asks.push(
++      actor
++        .sendQuery("TabSleep:Check", {
++          leftAt,
++          top: context == top,
++          oldRules: ctx.oldRules,
++          storageMax: ctx.storageMax,
++        })
++        .catch(() => null)
++    );
++  }
++  const storage = {};
++  let keep = false;
++  let soft = true;
++  let typed = false;
++  for (const a of await Promise.all(asks)) {
++    if (!a) {
++      return { keep: true };
++    }
++    if (a.keep) {
++      keep = true;
++      soft &&= !!a.soft;
++    }
++    typed ||= !!a.typed;
++    Object.assign(storage, a.storage);
++  }
++  return keep ? { keep, soft } : { storage, typed };
++}
++
++/** Ids of the page processes that show a part of a tab on screen. */
++function shownProcesses() {
++  const ids = new Set();
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    for (const tab of win.gBrowser?.tabs ?? []) {
++      if (!tab.selected && !tab.splitview?.hasActiveTab) {
++        continue;
++      }
++      const top = tab.linkedBrowser?.browsingContext;
++      for (const context of top?.getAllBrowsingContextsInSubtree() ?? []) {
++        const id = context.currentWindowGlobal?.domProcess?.childID;
++        if (id) {
++          ids.add(id);
++        }
++      }
++    }
++  }
++  return ids;
++}
++
++let memoryStatus = null;
++/**
++ * Free physical memory in MB (Windows), or null. The hidden test pref
++ * replaces it in test automation.
++ */
++function availableMB() {
++  if (Cu.isInAutomation && Services.prefs.prefHasUserValue(PREF_TEST_AVAILABLE)) {
++    return Services.prefs.getIntPref(PREF_TEST_AVAILABLE);
++  }
++  if (lazy.AppConstants.platform != "win") {
++    return null;
++  }
++  try {
++    if (!memoryStatus) {
++      const { ctypes } = lazy;
++      const MEMORYSTATUSEX = new ctypes.StructType("MEMORYSTATUSEX", [
++        { dwLength: ctypes.uint32_t },
++        { dwMemoryLoad: ctypes.uint32_t },
++        { ullTotalPhys: ctypes.uint64_t },
++        { ullAvailPhys: ctypes.uint64_t },
++        { ullTotalPageFile: ctypes.uint64_t },
++        { ullAvailPageFile: ctypes.uint64_t },
++        { ullTotalVirtual: ctypes.uint64_t },
++        { ullAvailVirtual: ctypes.uint64_t },
++        { ullAvailExtendedVirtual: ctypes.uint64_t },
++      ]);
++      const lib = ctypes.open("kernel32.dll");
++      const fn = lib.declare(
++        "GlobalMemoryStatusEx",
++        ctypes.winapi_abi,
++        ctypes.int32_t,
++        MEMORYSTATUSEX.ptr
++      );
++      memoryStatus = { MEMORYSTATUSEX, fn };
++    }
++    const status = new memoryStatus.MEMORYSTATUSEX();
++    status.dwLength = memoryStatus.MEMORYSTATUSEX.size;
++    if (!memoryStatus.fn(status.address())) {
++      return null;
++    }
++    return Number(lazy.ctypes.UInt64.hi(status.ullAvailPhys)) * 4096 +
++      Math.floor(Number(lazy.ctypes.UInt64.lo(status.ullAvailPhys)) / 1048576);
++  } catch (e) {
++    return null;
++  }
++}
++
++/**
++ * Session restore keeps at most browser.sessionstore.dom_storage_limit
++ * (2 KB) of sessionStorage a site and drops a larger site entirely. Tab
++ * sleep keeps the page's sessionStorage in memory (never in the session
++ * file) and gives it back when the tab is loaded again: TabBrowserInserted
++ * comes before the page loads, after session restore's own listener.
++ */
++function giveBackStorage(tab, storage) {
++  if (!storage || !Object.keys(storage).length) {
++    return;
++  }
++  tab.addEventListener(
++    "TabBrowserInserted",
++    () => {
++      try {
++        SessionStoreUtils.restoreSessionStorageFromParent(
++          tab.linkedBrowser.browsingContext,
++          storage
++        );
++      } catch (e) {
++        console.error("TabSleep", e);
++      }
++    },
++    { once: true }
++  );
++}
++
++/**
++ * Ids of the top browsing contexts that started a download still running.
++ */
++async function runningDownloads() {
++  const ids = new Set();
++  const list = await lazy.Downloads.getList(lazy.Downloads.ALL);
++  for (const download of await list.getAll()) {
++    if (download.stopped || !download.source.browsingContextId) {
++      continue;
++    }
++    const top = BrowsingContext.get(download.source.browsingContextId)?.top;
++    if (top) {
++      ids.add(top.id);
++    }
++  }
++  return ids;
++}
+diff --git a/browser/components/tabsleep/TabSleepChild.sys.mjs b/browser/components/tabsleep/TabSleepChild.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e65d4f010f041cd5a3ed25db1e37e4b62f5058ec
+--- /dev/null
++++ b/browser/components/tabsleep/TabSleepChild.sys.mjs
+@@ -0,0 +1,500 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Content side of tab sleep (TabSleep.sys.mjs). Answers one question at
++ * sleep time, per frame: would unloading this page lose something?
++ *
++ * Typed text: the actor is created only by a trusted "input" event (the
++ * system event group, so a page cannot stop it) that comes with a user
++ * gesture: the user typed, pasted or dropped something (or by the question
++ * at sleep time). Until then nothing of this file runs in the page. While
++ * keys come in a row into one field, it looks at the field at most every
++ * 250 ms and once after the last key. It remembers the edited elements
++ * weakly (no text, only the element and what the last edit was) and, when
++ * asked, looks whether one of them still holds something:
++ *  - still in the page with content: keep awake;
++ *  - emptied by the user (the last edit deleted): may sleep;
++ *  - emptied by the page after the user typed, with Enter or a click on a
++ *    button after the typing: sent (a chat or mail box), may sleep;
++ *  - emptied by the page without that, or emptied right after each key (an
++ *    editor that draws its own text from a hidden text area): cannot be
++ *    judged, keep awake;
++ *  - removed from the page: cannot be judged, keep awake (unless the user
++ *    had emptied it).
++ * A page that is left (navigation) takes its actor along: it may sleep.
++ *
++ * Text entered without key events (voice or handwriting input, other
++ * input methods) comes as composition input, which a page script cannot
++ * make: it counts without a user gesture.
++ *
++ * Keys typed into a page outside any text field (a canvas app, a game, a
++ * terminal) keep it awake: a character key or Backspace or Delete without
++ * Ctrl, Alt or Cmd. Space, arrows, Page Up/Down, Home, End, Tab, Escape and
++ * function keys do not (scrolling and moving). Single-letter shortcuts
++ * cannot be told from typing, so they count.
++ *
++ * Also asked: a video or audio playing (also without sound) or paused at a
++ * position other than the start; a fetch or XMLHttpRequest that started
++ * while the user was on the tab and is not finished (an upload, or an
++ * answer still arriving); a worker of the page (dedicated, or shared with no
++ * other page of this process); a top page written by script (no navigation
++ * of its own: open() plus document.write()).
++ *
++ * Nothing typed is stored, sent to the parent process or logged: the answer
++ * is keep or not (soft: only for a request still running, which passes by
++ * itself), and whether the user typed in the page. A page that may sleep
++ * also gives its sessionStorage to the parent, which gives it back when the
++ * tab is loaded again; a page with more than storageMax of it stays awake.
++ *
++ * A worker keeps the page awake only if the user typed in the page (old
++ * rules: any worker): most workers of big sites are the page's own
++ * statistics, ads or video code, which start again with the page.
++ *
++ * TabSleepMemoryChild (a process actor) makes a page process that shows
++ * nothing on screen collect garbage and drop its caches.
++ */
++
++// An element that was "emptied by the page" is only judged sent if Enter or
++// a click on a button came after the last edit.
++const SEND_TARGETS =
++  "button, [role=button], input[type=submit], input[type=button], input[type=image]";
++// Requests that started this long after the user left the tab are the
++// page's own (polling), not the user's.
++const REQUEST_GRACE_MS = 3000;
++// Keys typed in a row into the same field are looked at once in this time,
++// and the last one again this long after it.
++const LOOK_MS = 250;
++const MEDIA = "video, audio";
++const ELEMENT_NODE = 1;
++const TEXT_NODE = 3;
++const SHOW_ELEMENT = 0x1; // NodeFilter
++const SHOW_TEXT = 0x4;
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++export class TabSleepChild extends JSWindowActorChild {
++  constructor() {
++    super();
++    this.edited = new WeakMap(); // element -> record
++    this.records = []; // { ref: WeakRef(element), ...record }
++    this.sentAt = 0;
++    this.keys = false; // keys typed outside any text field
++    this.last = null; // { ref: WeakRef(target), at } of the last look
++    this.pending = null; // the last input not looked at yet
++    this.timer = null;
++  }
++
++  didDestroy() {
++    if (this.timer) {
++      lazy.clearTimeout(this.timer);
++      this.timer = null;
++    }
++  }
++
++  handleEvent(event) {
++    if (!event.isTrusted) {
++      return;
++    }
++    switch (event.type) {
++      case "input": {
++        const now = ChromeUtils.now();
++        const target = event.composedTarget;
++        const type = event.inputType ?? "";
++        if (
++          target &&
++          this.last?.ref.deref() === target &&
++          now - this.last.at < LOOK_MS
++        ) {
++          // More keys into the same field: look at the last one a moment
++          // later (keeps typing cheap).
++          this.pending = { target, type, data: event.data, at: now };
++          this.timer ??= lazy.setTimeout(() => this.lookAtPending(), LOOK_MS);
++          break;
++        }
++        if (
++          !type.includes("Composition") &&
++          !this.document?.hasValidTransientUserGestureActivation
++        ) {
++          break; // a script edit, not the user
++        }
++        this.pending = null;
++        this.last = { ref: new WeakRef(target), at: now };
++        this.onInput(target, type, event.data, now);
++        break;
++      }
++      case "keydown":
++        if (event.key == "Enter" && !event.shiftKey && this.records.length) {
++          this.sentAt = ChromeUtils.now();
++        }
++        if (
++          !this.keys &&
++          !event.ctrlKey &&
++          !event.altKey &&
++          !event.metaKey &&
++          ((event.key.length == 1 && event.key != " ") ||
++            event.key == "Backspace" ||
++            event.key == "Delete") &&
++          !editedElement(event.composedTarget, this.document)
++        ) {
++          this.keys = true;
++        }
++        break;
++      case "click":
++        if (
++          this.records.length &&
++          event.composedTarget?.closest?.(SEND_TARGETS)
++        ) {
++          this.sentAt = ChromeUtils.now();
++        }
++        break;
++    }
++  }
++
++  lookAtPending() {
++    this.timer = null;
++    const p = this.pending;
++    this.pending = null;
++    if (p) {
++      this.onInput(p.target, p.type, p.data, p.at);
++    }
++  }
++
++  /** An edit by the user: remember the element and what the edit left. */
++  onInput(target, type, data, at) {
++    const doc = this.document;
++    const el = editedElement(target, doc);
++    if (!el) {
++      return;
++    }
++    let rec = this.edited.get(el);
++    if (!rec) {
++      rec = { ref: new WeakRef(el), filled: false, deleted: false, own: false };
++      this.edited.set(el, rec);
++      this.records.push(rec);
++    }
++    const insert = type.startsWith("insert") && type != "insertLineBreak";
++    // Cheap while typing: the length of a field, not its text (the full
++    // check is made only when asked).
++    const text = isTextControl(el);
++    const length = text ? el.textLength : -1;
++    const filled = text ? length > 0 && (length > 64 || /\S/.test(el.value)) : hasContent(el);
++    if (insert && !filled && this.sentAt < at) {
++      // The page took the text away as soon as it was typed (not sent): it
++      // draws the text itself (canvas, own layer) from a hidden field.
++      rec.own = true;
++    } else if (
++      insert &&
++      rec.filled &&
++      text &&
++      length <= (data?.length ?? 0) &&
++      this.sentAt < rec.at
++    ) {
++      // Emptied between two keys, with no Enter or button click: the same.
++      rec.own = true;
++    }
++    rec.filled = filled;
++    rec.deleted = type.startsWith("delete") || type == "historyUndo";
++    rec.at = at;
++  }
++
++  receiveMessage(message) {
++    if (message.name != "TabSleep:Check") {
++      return null;
++    }
++    try {
++      if (this.timer) {
++        lazy.clearTimeout(this.timer);
++      }
++      this.lookAtPending();
++      const doc = this.document;
++      const win = this.contentWindow;
++      const { oldRules, storageMax } = message.data;
++      const typed = this.keys || this.records.length > 0;
++      if (
++        this.keys ||
++        this.typedAndUnsaved() ||
++        mediaInUse(doc, oldRules) ||
++        ((oldRules || typed) && workerRunning(this.manager.innerWindowId)) ||
++        (message.data.top && writtenByScript(doc, win))
++      ) {
++        return { keep: true };
++      }
++      if (userRequestRunning(doc, message.data.leftAt)) {
++        return { keep: true, soft: !oldRules };
++      }
++      const storage = sessionStorageOf(doc, win, oldRules ? 0 : storageMax);
++      return storage === TOO_BIG ? { keep: true } : { storage, typed };
++    } catch (e) {
++      // Cannot judge: say so (the parent keeps the tab awake).
++      return { keep: true };
++    }
++  }
++
++  typedAndUnsaved() {
++    let unsaved = false;
++    this.records = this.records.filter(rec => {
++      const el = rec.ref.deref();
++      const userEmptied = rec.deleted && !rec.filled;
++      if (!el || !el.isConnected) {
++        // Removed: sent, closed or rebuilt by the page? Unknown, unless
++        // the user had emptied it.
++        unsaved ||= !userEmptied;
++        return !userEmptied;
++      }
++      if (rec.own || hasContent(el)) {
++        unsaved = true;
++      } else if (rec.filled && this.sentAt < rec.at) {
++        unsaved = true; // emptied by the page, not after a send
++      }
++      return true;
++    });
++    return unsaved;
++  }
++}
++
++function isTextControl(el) {
++  const win = el.ownerDocument.defaultView;
++  return (
++    win.HTMLTextAreaElement.isInstance(el) ||
++    (win.HTMLInputElement.isInstance(el) && el.mozIsTextField(false))
++  );
++}
++
++/** The element whose content the edit changed (form field or editing host). */
++function editedElement(target, doc) {
++  if (!target) {
++    return null;
++  }
++  if (doc.designMode == "on") {
++    return doc.documentElement;
++  }
++  const win = doc.defaultView;
++  if (
++    win.HTMLInputElement.isInstance(target) ||
++    win.HTMLTextAreaElement.isInstance(target) ||
++    win.HTMLSelectElement.isInstance(target)
++  ) {
++    return target;
++  }
++  if (target.nodeType != ELEMENT_NODE) {
++    target = target.parentElement;
++  }
++  // The editing host: the outermost editable element.
++  let host = target?.isContentEditable ? target : null;
++  while (host?.parentElement?.isContentEditable) {
++    host = host.parentElement;
++  }
++  return host;
++}
++
++const KEEP_ELEMENTS = new Set([
++  "img",
++  "picture",
++  "video",
++  "audio",
++  "canvas",
++  "svg",
++  "iframe",
++  "object",
++  "embed",
++  "table",
++  "hr",
++  "input",
++  "textarea",
++]);
++
++/** Does the element hold something the user would miss? */
++function hasContent(el) {
++  const win = el.ownerDocument.defaultView;
++  if (win.HTMLInputElement.isInstance(el)) {
++    if (el.type == "checkbox" || el.type == "radio") {
++      return el.checked != el.defaultChecked;
++    }
++    if (el.type == "file") {
++      return !!el.files?.length;
++    }
++    return el.value != el.defaultValue && /\S/.test(el.value);
++  }
++  if (win.HTMLTextAreaElement.isInstance(el)) {
++    return el.value != el.defaultValue && /\S/.test(el.value);
++  }
++  if (win.HTMLSelectElement.isInstance(el)) {
++    return Array.prototype.some.call(
++      el.options,
++      o => o.selected != o.defaultSelected
++    );
++  }
++  // An editor (contenteditable or designMode): any visible text or object.
++  // Stops at the first one found, so a long text costs nothing.
++  const root = el.ownerDocument.designMode == "on" ? el.ownerDocument.body : el;
++  if (!root) {
++    return false;
++  }
++  const walker = el.ownerDocument.createTreeWalker(
++    root,
++    SHOW_ELEMENT | SHOW_TEXT
++  );
++  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++    if (node.nodeType == TEXT_NODE) {
++      if (/\S/.test(node.data)) {
++        return true;
++      }
++    } else if (KEEP_ELEMENTS.has(node.localName)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * A video or audio playing (sound or not: a sound is also seen by the
++ * parent), or paused somewhere after its start (not at its end). A muted
++ * one (or at volume 0) does not count (old rules: it did): news and shop
++ * pages play muted videos by themselves.
++ */
++function mediaInUse(doc, oldRules) {
++  for (const m of doc.querySelectorAll(MEDIA)) {
++    if (!oldRules && (m.muted || m.volume == 0)) {
++      continue;
++    }
++    if (
++      !m.ended &&
++      (!m.paused || (m.currentTime > 0 && Number.isFinite(m.duration)))
++    ) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * A worker of this page that unloading would end: a dedicated one (also a
++ * worker it started), or a shared one no other page of this process uses.
++ */
++function workerRunning(windowId) {
++  const manager = Cc[
++    "@mozilla.org/dom/workers/workerdebuggermanager;1"
++  ].getService(Ci.nsIWorkerDebuggerManager);
++  for (const d of manager.getWorkerDebuggerEnumerator()) {
++    if (d.isClosed || d.isChrome) {
++      continue;
++    }
++    const ids = d.windowIDs;
++    if (
++      (d.type == Ci.nsIWorkerDebugger.TYPE_DEDICATED && ids.includes(windowId)) ||
++      (d.type == Ci.nsIWorkerDebugger.TYPE_SHARED &&
++        ids.length == 1 &&
++        ids[0] == windowId)
++    ) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * A web page that was not loaded from an address: its content was written
++ * by a script (window.open() then document.write()), so loading its
++ * address again would show another page. Its navigation entry is not
++ * named after a web address (Firefox names it "document").
++ */
++function writtenByScript(doc, win) {
++  const uri = doc.documentURIObject;
++  const nav = win.performance.getEntriesByType("navigation")[0];
++  return (
++    (uri.schemeIs("http") || uri.schemeIs("https") || uri.schemeIs("file")) &&
++    !/^(https?|file):/.test(nav?.name ?? "")
++  );
++}
++
++const TOO_BIG = Symbol("too big");
++
++/**
++ * The page's sessionStorage, as session restore stores it ({origin: {key:
++ * value}}); TOO_BIG above max bytes (0: no limit).
++ */
++function sessionStorageOf(doc, win, max) {
++  let storage;
++  try {
++    storage = win.sessionStorage;
++  } catch (e) {
++    return null; // not allowed for this page
++  }
++  if (!storage?.length) {
++    return null;
++  }
++  const items = {};
++  let size = 0;
++  for (let i = 0; i < storage.length; i++) {
++    const key = storage.key(i);
++    const value = storage.getItem(key);
++    size += 2 * (key.length + (value?.length ?? 0));
++    if (max && size > max) {
++      return TOO_BIG;
++    }
++    items[key] = value;
++  }
++  return { [doc.effectiveStoragePrincipal.origin]: items };
++}
++
++/**
++ * A fetch or XMLHttpRequest of the page still running that started before
++ * (or just after) the user left the tab: an upload or an answer the user
++ * waits for. Requests the page started later on its own (polling) do not
++ * count; nor do WebSocket and EventSource connections, which stay open
++ * whether data flows or not.
++ */
++function userRequestRunning(doc, leftAt) {
++  // Not activeCount: fetch and XMLHttpRequest are background requests,
++  // which it does not count.
++  const group = doc.documentLoadGroup;
++  if (!group) {
++    return false;
++  }
++  const limit = (leftAt + REQUEST_GRACE_MS) * 1000; // PRTime: microseconds
++  for (const request of group.requests) {
++    if (
++      !(request instanceof Ci.nsIChannel) ||
++      !(request instanceof Ci.nsITimedChannel) ||
++      !request.isPending()
++    ) {
++      continue;
++    }
++    const type = request.loadInfo.externalContentPolicyType;
++    if (
++      (type == Ci.nsIContentPolicy.TYPE_FETCH ||
++        type == Ci.nsIContentPolicy.TYPE_XMLHTTPREQUEST) &&
++      request.asyncOpenTime > 0 &&
++      request.asyncOpenTime <= limit
++    ) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * Tells a page process (one that shows nothing on screen) to give memory
++ * back: frames of unloaded tabs and other garbage are collected, then the
++ * process drops caches it can rebuild ("heap-minimize", as Firefox's own
++ * dom.memory.memory_pressure_on_background = 2 does).
++ */
++export class TabSleepMemoryChild extends JSProcessActorChild {
++  receiveMessage(message) {
++    if (message.name != "TabSleep:Minimize") {
++      return;
++    }
++    Cu.forceGC();
++    Cu.forceCC();
++    Cu.forceGC();
++    Cu.forceCC();
++    Services.obs.notifyObservers(null, "memory-pressure", "heap-minimize");
++    Cu.forceShrinkingGC();
++  }
++}
+diff --git a/browser/components/tabsleep/moz.build b/browser/components/tabsleep/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7fa009ece49740a9144e02d3c74864a1b09d727
+--- /dev/null
++++ b/browser/components/tabsleep/moz.build
+@@ -0,0 +1,13 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++MOZ_SRC_FILES += [
++    "TabSleep.sys.mjs",
++    "TabSleepChild.sys.mjs",
++]
++
++BROWSER_CHROME_MANIFESTS += ["test/browser/browser.toml"]
++
++with Files("**"):
++    BUG_COMPONENT = ("Firefox", "Tabbed Browser")
+diff --git a/browser/components/tabsleep/test/browser/browser.toml b/browser/components/tabsleep/test/browser/browser.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f88aae5054173f7ed9c847a93fb30b9d7af461b
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser.toml
+@@ -0,0 +1,35 @@
++[DEFAULT]
++support-files = [
++  "head.js",
++]
++# The pages come from the tab-sleep rig's server (tests/a/memory/server.mjs of the project).
++
++["browser_tabsleep_basic.js"]
++
++["browser_tabsleep_rules.js"]
++
++["browser_tabsleep_typing.js"]
++
++["browser_tabsleep_page.js"]
++
++["browser_tabsleep_jobs.js"]
++
++["browser_tabsleep_pages.js"]
++
++["browser_tabsleep_time.js"]
++
++["browser_tabsleep_cost.js"]
++
++["browser_tabsleep_typing_cost.js"]
++
++["browser_tabsleep_many.js"]
++
++["browser_tabsleep_restart1.js"]
++
++["browser_tabsleep_restart2.js"]
++
++["browser_tabsleep_memory.js"]
++
++["browser_tabsleep_lean.js"]
++
++["browser_tabsleep_leftover.js"]
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_basic.js b/browser/components/tabsleep/test/browser/browser_tabsleep_basic.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cfe7cc3a60fd55c96aee18e6695ef9bce9ea9c3
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_basic.js
+@@ -0,0 +1,172 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Basic behaviour: a background tab sleeps after the set time, counted from
++// its last use; the on/off switch; the selected tab; Firefox's look for
++// unloaded tabs; what is kept when the tab is loaded again.
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function sleeps_after_time_with_unloaded_look() {
++  let sleptAt = 0;
++  const onDiscard = () => (sleptAt = Date.now());
++  const tab = await openTab(url("page", "sleeps after time"));
++  tab.addEventListener("TabBrowserDiscarded", onDiscard);
++  const usedAt = tab.lastAccessed;
++  await wait(800);
++  Assert.ok(!!tab.linkedPanel, "awake before the sleep time");
++  Assert.ok(await sleeps(tab), "sleeps after the sleep time");
++  tab.removeEventListener("TabBrowserDiscarded", onDiscard);
++  Assert.ok(
++    sleptAt - usedAt >= AFTER_S * 1000,
++    `slept ${sleptAt - usedAt} ms after last use (>= ${AFTER_S * 1000})`
++  );
++  Assert.ok(
++    tab.hasAttribute("discarded"),
++    "has Firefox's 'discarded' attribute (faded icon of unloaded tabs)"
++  );
++  Assert.ok(
++    Services.prefs.getBoolPref("browser.tabs.fadeOutExplicitlyUnloadedTabs"),
++    "the faded look for unloaded tabs is on by default"
++  );
++  const icon = tab.querySelector(".tab-icon-image");
++  Assert.equal(
++    window.getComputedStyle(icon).opacity,
++    "0.5",
++    "the tab icon is faded"
++  );
++  Assert.equal(tab.label, "sleeps after time", "the tab keeps its title");
++});
++
++add_task(async function time_counts_from_last_use() {
++  const tab = await openTab(url("page", "used later"));
++  gBrowser.selectedTab = tab; // the user looks at it ...
++  await wait(AFTER_S * 1000 + 1500); // ... longer than the sleep time
++  gBrowser.selectedTab = gBrowser.tabs[0]; // ... and leaves it
++  await wait(1000);
++  Assert.ok(
++    !!tab.linkedPanel,
++    "awake 1 s after it was last used, though opened long before"
++  );
++  Assert.ok(await sleeps(tab), "sleeps once the time since last use passed");
++});
++
++add_task(async function selected_tab_never_sleeps() {
++  const tab = await openTab(url("page", "selected"));
++  gBrowser.selectedTab = tab;
++  const control = await openTab(url("page", "control for selected"));
++  Assert.ok(await sleeps(control), "control tab sleeps");
++  await wait(1500);
++  Assert.ok(!!tab.linkedPanel && tab.selected, "the selected tab is awake");
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function off_switch() {
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const tab = await openTab(url("page", "switched off"));
++  await wait(AFTER_S * 1000 + 2000);
++  Assert.ok(!!tab.linkedPanel, "does not sleep while switched off");
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Assert.ok(await sleeps(tab), "sleeps after switching on again");
++});
++
++add_task(async function setting_changes_the_time() {
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", 6);
++  const tab = await openTab(url("page", "longer time"));
++  await wait(4000);
++  Assert.ok(!!tab.linkedPanel, "awake after 4 s with a 6 s setting");
++  Assert.ok(await sleeps(tab, 6000), "sleeps after 6 s");
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", AFTER_S);
++});
++
++add_task(async function loaded_again_keeps_state() {
++  // A tab in a container, with two history entries, scrolled down.
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false); // while setting up
++  const first = url("page", "first page");
++  const tab = await openTab(first, { userContextId: 2 });
++  const second = url("tall", "second page", { scroll: 3000 });
++  await loadInTab(tab, second);
++  await waitFor(() => tab.label == "y=3000", "page scrolled to 3000");
++  await wait(300); // let session restore see the scroll
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Assert.ok(await sleeps(tab, 10000), "sleeps");
++  Assert.equal(tab.userContextId, 2, "asleep: container kept on the tab");
++
++  gBrowser.selectedTab = tab; // the user clicks it
++  await waitFor(() => isLoaded(tab, second), "load after click");
++  Assert.ok(!tab.hasAttribute("discarded"), "no unloaded look once loaded");
++  Assert.equal(tab.linkedBrowser.currentURI.spec, second, "address kept");
++  Assert.equal(
++    tab.linkedBrowser.browsingContext.originAttributes.userContextId,
++    2,
++    "container kept"
++  );
++  Assert.equal(
++    tab.linkedBrowser.browsingContext.sessionHistory.count,
++    2,
++    "history kept (2 entries)"
++  );
++  // The page does not scroll itself again (history.state); its title shows
++  // where session restore put it.
++  const restored = await waitFor(() => tab.label == "y=3000", "scroll").catch(
++    () => false
++  );
++  Assert.ok(restored, `scroll position kept (title ${tab.label})`);
++  gBrowser.goBack();
++  await waitFor(() => isLoaded(tab, first), "back to the first page");
++  Assert.equal(tab.linkedBrowser.currentURI.spec, first, "back works");
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function background_page_process_gives_memory_back() {
++  // A page process that goes to the background is told to give memory back
++  // (memory-pressure "heap-minimize", dom.memory.memory_pressure_on_background).
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const tab = await openTab(url("page", "gives memory back"));
++  gBrowser.selectedTab = tab;
++  await wait(2000);
++  const pid = b => b.browsingContext?.currentWindowGlobal?.osPid;
++  Assert.notEqual(pid(tab.linkedBrowser), pid(home().linkedBrowser), "page in its own process");
++  // A frame script in the page process listens; the test has no SpecialPowers.
++  const mm = tab.linkedBrowser.messageManager;
++  const reply = name =>
++    new Promise(resolve => {
++      const l = m => {
++        mm.removeMessageListener(name, l);
++        resolve(m.data);
++      };
++      mm.addMessageListener(name, l);
++    });
++  const ready = reply("tabsleep-test:ready");
++  const heard = reply("tabsleep-test:heap");
++  const listen = function () {
++    /* global sendAsyncMessage, content */
++    const o = (subject, topic, data) => {
++      if (data == "heap-minimize") {
++        Services.obs.removeObserver(o, "memory-pressure");
++        sendAsyncMessage("tabsleep-test:heap", true);
++      }
++    };
++    Services.obs.addObserver(o, "memory-pressure");
++    sendAsyncMessage("tabsleep-test:ready", true);
++    content.setTimeout(() => {
++      Services.obs.removeObserver(o, "memory-pressure");
++      sendAsyncMessage("tabsleep-test:heap", false);
++    }, 15000);
++  };
++  mm.loadFrameScript(
++    "data:,(" + encodeURIComponent(listen.toString()) + ")()",
++    false
++  );
++  Assert.ok(await ready, "listening in the page process");
++  await wait(500);
++  gBrowser.selectedTab = home();
++  Assert.ok(await heard, "the page process was told to give memory back when it went to the background");
++  gBrowser.removeTab(tab);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_cost.js b/browser/components/tabsleep/test/browser/browser_tabsleep_cost.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..113f54ec2082a1bb0bc793c16be99b6c8f877e23
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_cost.js
+@@ -0,0 +1,78 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Work per check with 200 tabs that may NOT sleep (after the independent
++// review's probe): each page has a request still running that began while
++// the tab was new, so the page side keeps it awake. The session data of
++// a tab that stays awake must not be saved (flushed), and the "no" is
++// remembered: the next checks ask no page.
++
++const COUNT = Number(Services.env.get("TABSLEEP_MANY") || 200);
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function cost_of_200_tabs_that_stay_awake() {
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const page = i => raw(`hang ${i}`, `<title>hang ${i}</title><script>fetch("/hang").then(r=>r.text())</script>`);
++  const tabs = [];
++  for (let i = 0; i < COUNT; i++) {
++    tabs.push(await openTab(page(i), { wait: false }));
++  }
++  await waitFor(() => tabs.every((t, i) => isLoaded(t, page(i))), "loaded", 180000).catch(() => {});
++  await wait(3000);
++  const { TabSleep } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs"
++  );
++  const { TabStateFlusher } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs"
++  );
++  let flushes = 0;
++  const orig = TabStateFlusher.flush;
++  TabStateFlusher.flush = function (...a) {
++    flushes++;
++    return orig.apply(this, a);
++  };
++  registerCleanupFunction(() => {
++    TabStateFlusher.flush = orig;
++  });
++  // Checks by hand (timer at 10 minutes), timed.
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 600000);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  await waitFor(() => !TabSleep._checking, "idle").catch(() => {});
++  await TabSleep.check(); // meets the tabs (time starts)
++  await wait(AFTER_S * 1000 + 300);
++  let last = ChromeUtils.now();
++  let longest = 0;
++  const timer = setInterval(() => {
++    const n = ChromeUtils.now();
++    longest = Math.max(longest, n - last);
++    last = n;
++  }, 5);
++  const rows = [];
++  for (let i = 1; i <= 3; i++) {
++    const before = flushes;
++    await TabSleep.check();
++    rows.push({ check: i, ...TabSleep.lastCheck, flushes: flushes - before });
++  }
++  clearInterval(timer);
++  const awake = tabs.filter(t => !asleep(t)).length;
++  for (const r of rows) {
++    info(`MANY: cost check ${r.check}: ${r.ms} ms, ${r.old} tabs old enough, ${r.asked} pages asked, ${r.flushes} session flushes, ${r.slept} slept`);
++  }
++  info(`MANY: cost: longest window freeze ${Math.round(longest)} ms; awake ${awake}/${COUNT}`);
++  Assert.equal(awake, COUNT, "none slept");
++  Assert.equal(rows[0].old, COUNT, "all were old enough");
++  Assert.equal(rows[0].flushes, 0, "no session data saved for tabs that stay awake");
++  Assert.equal(rows[1].asked + rows[2].asked, 0, "the next checks ask no page (the no is remembered)");
++  Assert.less(longest, 100, "no window freeze over 100 ms");
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 500);
++  TabSleep._schedule();
++  for (const tab of tabs) {
++    gBrowser.removeTab(tab, { skipPermitUnload: true, animate: false });
++  }
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_jobs.js b/browser/components/tabsleep/test/browser/browser_tabsleep_jobs.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ed14e3bfbf5df7ab938d410c994714c99e35b6a
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_jobs.js
+@@ -0,0 +1,242 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Tabs that do a job, and pages that cannot be loaded again, stay awake.
++// Several tests are the independent review's probes (marked "review:"),
++// each with a control
++// tab that must sleep. Tabs and permissions are removed at the end of each
++// task, so one task's tabs cannot keep another's awake.
++
++add_setup(async function () {
++  useShortSleep();
++  Services.prefs.setBoolPref("dom.disable_open_during_load", false);
++  Services.prefs.setIntPref("browser.link.open_newwindow", 3);
++  registerCleanupFunction(() => {
++    Services.prefs.clearUserPref("dom.disable_open_during_load");
++    Services.prefs.clearUserPref("browser.link.open_newwindow");
++  });
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++function close(...tabs) {
++  for (const tab of tabs) {
++    if (tab?.isConnected) {
++      tab.documentGlobal.gBrowser.removeTab(tab, { skipPermitUnload: true });
++    }
++  }
++}
++
++/**
++ * A page that runs `script` once, at the user's first key press; `before`
++ * runs just before the key press.
++ */
++async function actOnKey(title, script, before = () => {}) {
++  const tab = await openTab(
++    raw(
++      title,
++      `<title>${title}</title><script>addEventListener("keydown",()=>{if(!window.done){window.done=1;${script}}document.title="user acted"})</script>`
++    )
++  );
++  const result = before();
++  await pressKeys(tab, ["ArrowDown"], { until: () => tab.label == "user acted" });
++  return { tab, result };
++}
++
++const findTab = title => gBrowser.tabs.find(t => t.label == title);
++
++// First, so nothing earlier in this browser loaded those modules.
++add_task(async function review_ai_modules_not_loaded_while_off() {
++  const before = Cu.loadedESModules.filter(u => u.includes("aicontrol"));
++  const tab = await openTab(url("page", "ai probe"));
++  Assert.ok(await sleeps(tab), "the tab sleeps");
++  const after = Cu.loadedESModules.filter(u => u.includes("aicontrol"));
++  info(`aicontrol modules before ${before.length} after ${after.length}: ${after.join(" ")}`);
++  Assert.equal(after.length, before.length, "tab sleep loads no AI control module");
++  close(tab);
++});
++
++add_task(async function review_notification_chat_page() {
++  const principal =
++    Services.scriptSecurityManager.createContentPrincipalFromOrigin(
++      BASE.replace(/\/$/, "")
++    );
++  Services.perms.addFromPrincipal(principal, "desktop-notification", Services.perms.ALLOW_ACTION);
++  const tab = await openTab(
++    raw(
++      "chat",
++      `<title>chat</title><script>let n=0;setInterval(()=>{document.title="("+(++n)+") chat perm="+Notification.permission},400)</script>`
++    )
++  );
++  await waitFor(() => tab.label.includes("perm=granted"), "page sees permission");
++  // Another site without the permission sleeps.
++  const control = await openTab(url("page", "control").replace("127.0.0.1", "site-a.test"));
++  await checkKeptAwake(tab, "page allowed to show notifications", { control });
++  Services.perms.removeFromPrincipal(principal, "desktop-notification");
++  close(tab, control);
++});
++
++add_task(async function midi_and_serial_sites_stay_awake() {
++  const principal =
++    Services.scriptSecurityManager.createContentPrincipalFromOrigin(
++      BASE.replace(/\/$/, "")
++    );
++  for (const type of ["midi", "serial"]) {
++    Services.perms.addFromPrincipal(principal, type, Services.perms.ALLOW_ACTION);
++    const tab = await openTab(url("page", `${type} device page`));
++    const control = await openTab(url("page", "control").replace("127.0.0.1", "site-a.test"));
++    await checkKeptAwake(tab, `site allowed to use ${type} devices`, { control });
++    Services.perms.removeFromPrincipal(principal, type);
++    close(tab, control);
++  }
++});
++
++add_task(async function review_silent_video_playing() {
++  // The first version's rule (a muted video keeps the tab awake); the new
++  // one is in browser_tabsleep_lean.js.
++  Services.prefs.setBoolPref("browser.tabs.sleep.oldRules", true);
++  Services.prefs.setIntPref("media.autoplay.default", 0);
++  const tab = await openTab(url("video", "silent video"));
++  Assert.ok(await visit(tab, l => l == "playing"), "video plays");
++  Assert.ok(!tab.soundPlaying, "without sound");
++  await checkKeptAwake(tab, "tab playing a muted video");
++  Services.prefs.clearUserPref("media.autoplay.default");
++  Services.prefs.clearUserPref("browser.tabs.sleep.oldRules");
++  close(tab);
++});
++
++add_task(async function review_popup_window_and_opener() {
++  const popupUrl = raw(
++    "popup",
++    `<title>popup</title><script>setInterval(()=>{document.title=(window.opener&&!window.opener.closed)?"opener alive":"opener gone"},200)</script>`
++  );
++  const { tab, result } = await actOnKey(
++    "opener",
++    `window.w=open(${JSON.stringify(popupUrl)},"pop","width=300,height=300")`,
++    nextWindow
++  );
++  const pop = await result;
++  Assert.ok(!!pop, "popup window opened");
++  if (!pop) {
++    return;
++  }
++  await waitFor(() => pop.gBrowser.selectedTab.label == "opener alive", "popup sees opener", 8000).catch(() => {});
++  window.focus();
++  await checkKeptAwake(tab, "opener of an open sign-in or payment popup");
++  Assert.equal(pop.gBrowser.selectedTab.label, "opener alive", "the popup still has its opener");
++  pop.close();
++  Assert.ok(await sleeps(tab), "sleeps once the popup is closed");
++  close(tab);
++});
++
++add_task(async function popup_in_a_tab_and_its_opener() {
++  const { tab } = await actOnKey("opener2", `open(${JSON.stringify(raw("opened", "<title>opened</title>"))})`);
++  const made = await waitFor(() => findTab("opened"), "opened tab");
++  gBrowser.selectedTab = home();
++  await checkKeptAwake(made, "window opened by a page that is still open");
++  Assert.ok(!asleep(tab), "and its opener: awake");
++  close(tab);
++  Assert.ok(await sleeps(made), "sleeps once its opener is closed");
++  close(made);
++});
++
++add_task(async function worker_of_the_page() {
++  // The first version's rule (any worker); the narrower one is in
++  // browser_tabsleep_lean.js.
++  Services.prefs.setBoolPref("browser.tabs.sleep.oldRules", true);
++  registerCleanupFunction(() => Services.prefs.clearUserPref("browser.tabs.sleep.oldRules"));
++  const tab = await openTab(
++    raw(
++      "worker",
++      `<title>worker</title><script>const w=new Worker("/worker.js");w.onmessage=e=>document.title="worker "+e.data</script>`
++    )
++  );
++  await waitFor(() => tab.label.startsWith("worker "), "worker runs");
++  await checkKeptAwake(tab, "page whose worker is running");
++  close(tab);
++  Services.prefs.clearUserPref("browser.tabs.sleep.oldRules");
++});
++
++add_task(async function review_document_write_tab() {
++  const { tab } = await actOnKey(
++    "writer",
++    `const w=open("");w.document.write("<title>written</title><h1>report 42</h1>");w.document.close();`
++  );
++  const made = await waitFor(() => findTab("written"), "script-written tab");
++  gBrowser.selectedTab = home();
++  close(tab); // so its opener does not keep it awake
++  await checkKeptAwake(made, "page written by script (document.write)");
++  close(made);
++});
++
++add_task(async function blank_page_with_content() {
++  const { tab } = await actOnKey(
++    "blankmaker",
++    `const w=open("about:blank");w.document.title="built";w.document.body.innerHTML="<h1>report 43</h1>";`
++  );
++  const made = await waitFor(() => findTab("built"), "about:blank tab with content");
++  gBrowser.selectedTab = home();
++  close(tab); // so its opener does not keep it awake
++  await checkKeptAwake(made, "about:blank page built by script");
++  close(made);
++});
++
++add_task(async function data_page() {
++  const tab = await openTab("data:text/html,<title>data page</title><h1>report 44</h1>");
++  await checkKeptAwake(tab, "data: page");
++  close(tab);
++});
++
++add_task(async function review_blob_tab_and_its_maker() {
++  const { tab } = await actOnKey(
++    "blobmaker",
++    `const b=new Blob(["<title>blob page</title><h1>blob report</h1>"],{type:"text/html"});open(URL.createObjectURL(b),"_blank","noopener");`
++  );
++  const made = await waitFor(() => findTab("blob page"), "blob tab");
++  gBrowser.selectedTab = home();
++  // Another site sleeps; the blob page and the page that made it do not.
++  const control = await openTab(url("page", "control").replace("127.0.0.1", "site-a.test"));
++  await checkKeptAwake(made, "blob: page", { control });
++  Assert.ok(!asleep(tab), "the page that made the blob: address: awake");
++  close(made);
++  Assert.ok(await sleeps(tab), "the maker sleeps once the blob: page is closed");
++  close(tab);
++});
++
++add_task(async function review_session_storage() {
++  const tab = await openTab(
++    raw(
++      "ss",
++      `<title>ss</title><script>if(!sessionStorage.big){sessionStorage.big="x".repeat(10000);sessionStorage.small="s";document.title="ss set"}else{document.title="ss big="+sessionStorage.big.length+" small="+sessionStorage.small}</script>`
++    )
++  );
++  Assert.ok(await sleeps(tab), "a page with 10 KB of sessionStorage sleeps");
++  gBrowser.selectedTab = tab;
++  await waitFor(() => tab.label.startsWith("ss big"), "ss title", 5000).catch(() => {});
++  const label = tab.label;
++  gBrowser.selectedTab = home();
++  Assert.equal(label, "ss big=10000 small=s", "its sessionStorage is back after sleep");
++  close(tab);
++});
++
++add_task(async function ai_container_without_its_pref() {
++  // A container that was AI control's earlier in this run stays protected
++  // when its pref is gone (LoginHelper's shared list).
++  const { LoginHelper } = ChromeUtils.importESModule(
++    "resource://gre/modules/LoginHelper.sys.mjs"
++  );
++  const { ContextualIdentityService } = ChromeUtils.importESModule(
++    "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs"
++  );
++  const identity = ContextualIdentityService.create("AI agent", "robot", "purple");
++  LoginHelper.addAIAgentUserContext(identity.userContextId);
++  Services.prefs.clearUserPref("browser.aicontrol.containerId");
++  registerCleanupFunction(() => ContextualIdentityService.remove(identity.userContextId));
++  const tab = await openTab(url("page", "AI tab, no pref"), {
++    userContextId: identity.userContextId,
++  });
++  const other = await openTab(url("page", "other container"), { userContextId: 1 });
++  await checkKeptAwake(tab, "AI container tab while the pref is missing", { control: other });
++  close(tab, other);
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_lean.js b/browser/components/tabsleep/test/browser/browser_tabsleep_lean.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..115504b8a49513a982d45edae2463f6735b31b82
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_lean.js
+@@ -0,0 +1,278 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// The memory changes (memory2): narrower stay-awake rules, sooner sleep with
++// many tabs or little free memory, memory given back after sleep, spare
++// processes ended while the user is away, the new tab page preloaded after
++// its first use, the language detection worker ended when idle, and the
++// prefs. One task per change; each fails on the code before it.
++
++const { TabSleep } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs"
++);
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++function setPrefs(prefs) {
++  for (const [k, v] of Object.entries(prefs)) {
++    if (typeof v == "boolean") {
++      Services.prefs.setBoolPref(k, v);
++    } else {
++      Services.prefs.setIntPref(k, v);
++    }
++  }
++  registerCleanupFunction(() => {
++    for (const k of Object.keys(prefs)) {
++      Services.prefs.clearUserPref(k);
++    }
++  });
++}
++
++function close(...tabs) {
++  for (const t of tabs) {
++    if (t.isConnected) {
++      gBrowser.removeTab(t, { skipPermitUnload: true });
++    }
++  }
++}
++
++add_task(async function lean_beforeunload_without_typing_sleeps_unasked() {
++  const tab = await openTab(
++    raw(
++      "bu",
++      `<title>bu 0</title><script>let n=0;addEventListener("keydown",()=>{document.title="bu "+n+" k"});addEventListener("beforeunload",e=>{n++;document.title="bu "+n;e.preventDefault();e.returnValue="x"})</script>`
++    )
++  );
++  // The user did something (a scrolling key), so the page may ask.
++  await pressKeys(tab, ["ArrowDown"], { until: () => tab.label.endsWith(" k") });
++  Assert.ok(tab.linkedBrowser.hasBeforeUnload, "the page has a handler");
++  Assert.ok(await sleeps(tab), "a 'leave this page?' handler alone does not keep it awake");
++  Assert.equal(tab.label, "bu 0 k", "its handler did not run");
++  Assert.ok(tab.isConnected && !tab.closing, "no prompt, the tab is still there");
++  close(tab);
++});
++
++add_task(async function lean_worker_without_typing_sleeps() {
++  const page = `<title>worker</title><script>const w=new Worker("/worker.js");w.onmessage=e=>document.title="worker "+e.data</script>`;
++  const tab = await openTab(raw("worker", page));
++  await waitFor(() => tab.label.startsWith("worker "), "worker runs");
++  Assert.ok(await sleeps(tab), "a statistics-style worker alone does not keep it awake");
++  close(tab);
++  // A worker of a page the user typed in (and sent) still does.
++  const typed = await openTab(
++    raw(
++      "worker typed",
++      `<title>worker typed</title><input id=f autofocus><script>const w=new Worker("/worker.js");f.oninput=()=>{document.title="typed"};f.onkeydown=e=>{if(e.key=="Enter"){f.value="";document.title="sent"}}</script>`
++    )
++  );
++  Assert.equal(await typeInto(typed, "hi"), "typed", "typed in it");
++  await pressKeys(typed, ["Enter"], { until: () => typed.label == "sent" });
++  await checkKeptAwake(typed, "page with a worker the user typed in");
++  close(typed);
++});
++
++add_task(async function lean_post_in_a_frame_sleeps() {
++  const tab = await openTab(
++    raw(
++      "frame post",
++      `<title>frame post</title><iframe name=f></iframe><form id=x method=post action="/posted" target=f><input name=a value=1></form><script>x.submit()</script>`
++    )
++  );
++  await waitFor(
++    () =>
++      tab.linkedBrowser.browsingContext.children[0]?.currentWindowGlobal
++        ?.documentURI?.spec == `${BASE}posted`,
++    "the frame shows the answer to its POST"
++  );
++  Assert.ok(await sleeps(tab), "a frame's own POST does not keep the tab awake");
++  close(tab);
++});
++
++add_task(async function lean_post_sent_by_script_sleeps() {
++  // A bot check that sends its own form (Cloudflare on Stack Overflow).
++  const tab = await openTab(
++    raw(
++      "auto post",
++      `<title>auto post</title><form method=post action="/posted"><input name=a value=1></form><script>document.forms[0].submit()</script>`
++    ),
++    { wait: false }
++  );
++  await waitFor(() => isLoaded(tab, `${BASE}posted`), "the answer to the script's POST");
++  Assert.ok(await sleeps(tab), "a form sent by a script does not keep the tab awake");
++  close(tab);
++});
++
++add_task(async function lean_muted_video_sleeps() {
++  const tab = await openTab(
++    raw(
++      "muted video",
++      `<title>muted video</title><video src="/video.mp4" muted autoplay loop onplaying="document.title='playing muted'"></video>`
++    )
++  );
++  await waitFor(() => tab.label == "playing muted", "the muted video plays", 8000).catch(() => {});
++  Assert.equal(tab.label, "playing muted", "the muted video plays");
++  Assert.ok(await sleeps(tab), "a muted video playing by itself does not keep the tab awake");
++  close(tab);
++});
++
++add_task(async function lean_script_set_choices_are_not_typing() {
++  // A theme or language switch set by the page's script (Wikipedia, the
++  // Python docs) is form data for session restore, but nobody typed.
++  const tab = await openTab(
++    raw(
++      "switches",
++      `<title>switches</title><select id=s><option>a<option>b</select><input type=checkbox id=c><input type=radio name=r id=r1 checked><input type=radio name=r id=r2><input id=t><script>s.selectedIndex=1;c.checked=true;r2.checked=true;t.value="token 123"</script>`
++    )
++  );
++  Assert.ok(await sleeps(tab), "choices and text set by script do not keep the tab awake");
++  close(tab);
++});
++
++add_task(async function lean_large_session_storage_stays_awake() {
++  const tab = await openTab(
++    raw(
++      "big storage",
++      `<title>big storage</title><script>sessionStorage.setItem("k","x".repeat(700000))</script>`
++    )
++  );
++  await checkKeptAwake(tab, "page with more sessionStorage than tab sleep holds");
++  close(tab);
++});
++
++add_task(async function lean_sooner_with_many_tabs_or_low_memory() {
++  setPrefs({
++    "browser.tabs.sleep.afterSeconds": 600,
++    "browser.tabs.sleep.manyTabs": 3,
++    "browser.tabs.sleep.manyTabsAfterSeconds": AFTER_S,
++  });
++  const tabs = [];
++  for (let i = 0; i < 3; i++) {
++    tabs.push(await openTab(url("page", `many ${i}`)));
++    await visit(tabs[i], () => true);
++  }
++  Assert.ok(await sleeps(tabs[0]), "with 3 awake tabs they sleep after the short time");
++  close(...tabs);
++  Services.prefs.setIntPref("browser.tabs.sleep.manyTabs", 0);
++  setPrefs({
++    "browser.tabs.sleep.lowMemoryMB": 4096,
++    "browser.tabs.sleep.lowMemoryAfterSeconds": AFTER_S,
++    "browser.tabs.sleep.testAvailableMB": 4000,
++  });
++  const low = await openTab(url("page", "low memory"));
++  Assert.ok(await sleeps(low), "with little free memory it sleeps after the short time");
++  Services.prefs.setIntPref("browser.tabs.sleep.testAvailableMB", 60000);
++  const plenty = await openTab(url("page", "plenty"));
++  await wait((AFTER_S + 3) * 1000);
++  Assert.ok(!!plenty.linkedPanel, "with plenty of memory the long time applies");
++  close(low, plenty);
++  for (const k of ["browser.tabs.sleep.lowMemoryMB", "browser.tabs.sleep.lowMemoryAfterSeconds",
++                   "browser.tabs.sleep.testAvailableMB", "browser.tabs.sleep.manyTabs",
++                   "browser.tabs.sleep.manyTabsAfterSeconds"]) {
++    Services.prefs.clearUserPref(k);
++  }
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", AFTER_S);
++});
++
++add_task(async function lean_memory_given_back() {
++  // A background page process that showed nothing for minimizeAfterSeconds
++  // is told once to give memory back; the main process collects garbage
++  // after mainCleanupTabs tabs slept.
++  setPrefs({
++    "browser.tabs.sleep.minimizeAfterSeconds": 1,
++    "browser.tabs.sleep.mainCleanupTabs": 1,
++  });
++  const pinned = await openTab(`http://site-b.test:${new URL(BASE).port}/page?title=pinned`);
++  gBrowser.pinTab(pinned); // stays awake
++  TabSleep.lastMemory = null;
++  await waitFor(() => TabSleep.lastMemory?.told > 0, "a process told", 8000).catch(() => {});
++  Assert.greater(TabSleep.lastMemory?.told ?? 0, 0, "a background process was told to give memory back");
++  const tab = await openTab(url("page", "sleeper"));
++  Assert.ok(await sleeps(tab), "the tab sleeps");
++  TabSleep.lastMainCleanupMs = null;
++  Assert.ok(await sleeps(await openTab(url("page", "sleeper 2"))), "another tab sleeps");
++  await waitFor(() => TabSleep.lastMainCleanupMs != null, "main cleanup", 15000).catch(() => {});
++  info(`MEMORY2: main process collection took ${TabSleep.lastMainCleanupMs} ms`);
++  Assert.ok(TabSleep.lastMainCleanupMs != null, "the main process collected garbage after a tab slept");
++  gBrowser.unpinTab(pinned);
++  close(tab, pinned);
++  Services.prefs.clearUserPref("browser.tabs.sleep.minimizeAfterSeconds");
++  Services.prefs.clearUserPref("browser.tabs.sleep.mainCleanupTabs");
++});
++
++add_task(async function lean_spares_end_while_user_away() {
++  const spares = () =>
++    ChromeUtils.getAllDOMProcesses().filter(p => p.remoteType == "prealloc").length;
++  const pref = "dom.ipc.processPrelaunch.enabled";
++  Assert.ok(Services.prefs.getBoolPref(pref), "spares on");
++  await waitFor(() => spares() > 0, "a spare process", 15000).catch(() => {});
++  Assert.equal(TabSleep._idleSeconds, 0, "off by default");
++  setPrefs({ "browser.tabs.sleep.idleSpareSeconds": 600 });
++  TabSleep._schedule();
++  Assert.equal(TabSleep._idleSeconds, 600, "the user-away watch is registered");
++  Assert.ok(TabSleep._idleObserver, "with an observer");
++  TabSleep.onUserIdle("idle");
++  Assert.ok(!Services.prefs.getBoolPref(pref), "spares off while the user is away");
++  Assert.ok(!Services.prefs.prefHasUserValue(pref), "no user pref written");
++  await waitFor(() => spares() == 0, "spares ended", 10000).catch(() => {});
++  Assert.equal(spares(), 0, "no spare process while the user is away");
++  TabSleep.onUserIdle("active");
++  Assert.ok(Services.prefs.getBoolPref(pref), "spares on again when the user is back");
++  await waitFor(() => spares() > 0, "a spare process again", 15000).catch(() => {});
++  Assert.greater(spares(), 0, "a spare process started again");
++  Services.prefs.clearUserPref("browser.tabs.sleep.idleSpareSeconds");
++  TabSleep._schedule();
++  Assert.equal(TabSleep._idleSeconds, 0, "the watch ends when switched off");
++});
++
++add_task(async function lean_newtab_preloaded_after_first_use() {
++  const { NewTabPagePreloading } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs"
++  );
++  // Off by default (the first new tab is slower); the pref switches it on.
++  setPrefs({ "browser.newtab.preload.afterFirstUse": true });
++  NewTabPagePreloading.removePreloadedBrowser(window);
++  NewTabPagePreloading.used = false;
++  const t1 = await openTab(url("page", "no preload yet"));
++  Assert.ok(!gBrowser.preloadedBrowser, "no new tab page preloaded before the first use");
++  BrowserCommands.openTab();
++  const nt = gBrowser.selectedTab;
++  await waitFor(() => nt.linkedBrowser.currentURI.spec == "about:newtab", "new tab page");
++  gBrowser.removeTab(nt);
++  Assert.ok(NewTabPagePreloading.used, "the first new tab page counts as use");
++  const t2 = await openTab(url("page", "preload now"));
++  if (window.document.hidden) {
++    // Firefox never preloads in a covered window (other windows on the test PC).
++    info("window covered: preloading itself not checked");
++  } else {
++    await waitFor(() => gBrowser.preloadedBrowser, "preloaded after the first use", 5000).catch(() => {});
++    Assert.ok(!!gBrowser.preloadedBrowser, "preloaded once the user opened a new tab page");
++  }
++  close(t1, t2);
++});
++
++add_task(async function lean_language_worker_ends_when_idle() {
++  const { LanguageDetector, workerManager } = ChromeUtils.importESModule(
++    "moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs"
++  );
++  const old = workerManager.SMALL_IDLE_TIMEOUT;
++  workerManager.SMALL_IDLE_TIMEOUT = 500;
++  registerCleanupFunction(() => (workerManager.SMALL_IDLE_TIMEOUT = old));
++  const result = await LanguageDetector.detectLanguage("This is an English sentence about the weather.");
++  Assert.equal(result.language, "en", "detection works");
++  Assert.ok(!!workerManager.worker, "worker running right after");
++  await waitFor(() => !workerManager.worker, "worker ended", 5000).catch(() => {});
++  Assert.ok(!workerManager.worker, "the idle worker was ended");
++  const again = await LanguageDetector.detectLanguage("Ceci est une phrase en français sur le temps.");
++  Assert.equal(again.language, "fr", "it starts again when needed");
++});
++
++add_task(async function lean_prefs() {
++  const d = Services.prefs.getDefaultBranch("");
++  Assert.equal(d.getIntPref("browser.tabs.sleep.afterSeconds"), 600, "10 minutes");
++  Assert.ok(!d.getBoolPref("browser.tabs.sleep.oldRules"), "new stay-awake rules");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_leftover.js b/browser/components/tabsleep/test/browser/browser_tabsleep_leftover.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0083bd4bc32ff4a5dec337ae7464dc1119ca4f9
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_leftover.js
+@@ -0,0 +1,53 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// What stays after many tabs slept (leftover): fewer spare page processes
++// until the user opens or selects a tab. One task per change; each fails on
++// the code before it.
++
++const { TabSleep } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs"
++);
++
++const COUNT = "dom.ipc.processPrelaunch.fission.number";
++const spares = () =>
++  ChromeUtils.getAllDOMProcesses().filter(p => p.remoteType == "prealloc").length;
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function leftover_fewer_spares_after_mass_sleep() {
++  const defaults = Services.prefs.getDefaultBranch("");
++  const full = defaults.getIntPref(COUNT);
++  Assert.equal(Services.prefs.getIntPref("browser.tabs.sleep.sparesAfterMassSleep"), 1, "1 spare kept by default");
++  Assert.greater(full, 1, "Firefox keeps more than one spare");
++  await waitFor(() => spares() >= 2, "Firefox's spares", 20000).catch(() => {});
++  Assert.ok(spares() >= 2, "several spares before");
++  // A mass sleep (mainCleanupTabs tabs in one run): the memory pass cuts.
++  const mass = Services.prefs.getIntPref("browser.tabs.sleep.mainCleanupTabs");
++  await TabSleep._memoryPass(mass);
++  Assert.equal(defaults.getIntPref(COUNT), 1, "one spare kept");
++  Assert.ok(!Services.prefs.prefHasUserValue(COUNT), "no user pref written");
++  await waitFor(() => spares() == 1, "one spare left", 15000).catch(() => {});
++  Assert.equal(spares(), 1, "one spare process left (not none)");
++  // A smaller run does not cut again or change anything.
++  await TabSleep._memoryPass(mass - 1);
++  Assert.equal(defaults.getIntPref(COUNT), 1, "still one");
++  // The user opens a tab: the full number again, the spares come back.
++  const tab = await openTab(url("page", "back"));
++  Assert.equal(defaults.getIntPref(COUNT), full, "full number again once a tab is opened");
++  await waitFor(() => spares() >= 2, "spares started again", 20000).catch(() => {});
++  Assert.ok(spares() >= 2, "spares started again");
++  gBrowser.removeTab(tab);
++  // A pref the user set is never changed (a user value equal to the default
++  // is not kept by Firefox, so another number).
++  Services.prefs.setIntPref(COUNT, full + 1);
++  registerCleanupFunction(() => Services.prefs.clearUserPref(COUNT));
++  await TabSleep._memoryPass(mass);
++  Assert.equal(Services.prefs.getIntPref(COUNT), full + 1, "the user's number stays");
++  Assert.equal(TabSleep._sparesCut, null, "nothing cut");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_many.js b/browser/components/tabsleep/test/browser/browser_tabsleep_many.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..81137c3ed7907e695ea24729881cc6bcd694a25e
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_many.js
+@@ -0,0 +1,62 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// 200 tabs fall asleep at the same time; the window must keep responding.
++// The longest gap between two 5 ms timer ticks of the browser window while
++// they fall asleep is recorded (a freeze of the window shows as a long gap).
++
++const COUNT = Number(Services.env.get("TABSLEEP_MANY") || 200);
++const MAX_FREEZE_MS = 500;
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function many_tabs_sleep_without_freezing() {
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const tabs = [];
++  for (let i = 0; i < COUNT; i++) {
++    tabs.push(await openTab(url("hello", `tab ${i}`), { wait: false }));
++  }
++  await waitFor(
++    () => tabs.every(t => isLoaded(t, url("hello", t.label))),
++    `${COUNT} tabs loaded`,
++    180000
++  ).catch(() => {});
++  const loaded = tabs.filter(t => isLoaded(t, url("hello", t.label))).length;
++  Assert.equal(loaded, COUNT, `${COUNT} tabs loaded`);
++  await wait(AFTER_S * 1000 + 500); // all are older than the sleep time
++
++  let last = ChromeUtils.now();
++  let longest = 0;
++  const gaps = [];
++  const timer = setInterval(() => {
++    const now = ChromeUtils.now();
++    const gap = now - last;
++    last = now;
++    gaps.push(gap);
++    longest = Math.max(longest, gap);
++  }, 5);
++  const start = ChromeUtils.now();
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  await waitFor(() => tabs.every(asleep), `${COUNT} tabs asleep`, 240000).catch(
++    () => {}
++  );
++  const took = ChromeUtils.now() - start;
++  clearInterval(timer);
++  const slept = tabs.filter(asleep).length;
++  gaps.sort((a, b) => b - a);
++  info(
++    `MANY: ${slept}/${COUNT} asleep in ${Math.round(took)} ms; longest ` +
++      `window freeze ${Math.round(longest)} ms; next longest ` +
++      `${gaps.slice(1, 5).map(Math.round).join(", ")} ms; ticks ${gaps.length}`
++  );
++  Assert.equal(slept, COUNT, `all ${COUNT} tabs sleep`);
++  Assert.less(longest, MAX_FREEZE_MS, `longest freeze ${Math.round(longest)} ms`);
++  for (const tab of tabs) {
++    gBrowser.removeTab(tab, { skipPermitUnload: true, animate: false });
++  }
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_memory.js b/browser/components/tabsleep/test/browser/browser_tabsleep_memory.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f9c06624e5f8fb8b67d8983126f5296ee1ee10b
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_memory.js
+@@ -0,0 +1,61 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Memory of 30 tabs before and after they fall asleep. Pages and sites come
++// from the profile-memory test server (pages.py, /news or /light), which the
++// rig starts; TABSLEEP_MEM_PAGE is e.g. http://site{n}.test:8801/news.
++// Memory: private bytes (commit) of every Firefox process, as
++// ChromeUtils.requestProcInfo reports it (PrivateUsage on Windows).
++
++const PAGE = Services.env.get("TABSLEEP_MEM_PAGE");
++const TABS = 30;
++const MiB = 1024 * 1024;
++
++async function total() {
++  const info = await ChromeUtils.requestProcInfo();
++  let sum = info.memory;
++  const kinds = {};
++  for (const child of info.children) {
++    sum += child.memory;
++    kinds[child.type] = (kinds[child.type] || 0) + 1;
++  }
++  return { mib: Math.round(sum / MiB), processes: info.children.length + 1, kinds };
++}
++
++add_task(async function memory_30_tabs_before_and_after() {
++  if (!PAGE) {
++    todo(false, "TABSLEEP_MEM_PAGE not set");
++    return;
++  }
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 500);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", 2);
++  gBrowser.selectedTab = gBrowser.tabs[0];
++  const tabs = [];
++  for (let i = 1; i <= TABS; i++) {
++    const spec = PAGE.replace("{n}", String(i).padStart(3, "0"));
++    tabs.push(await openTab(spec, { wait: false }));
++    await waitFor(() => isLoaded(tabs.at(-1), spec), spec, 60000);
++  }
++  Assert.equal(tabs.length, TABS, `${TABS} tabs loaded`);
++  await wait(20000); // settle
++  const before = await total();
++  info(`MEMORY before: ${JSON.stringify(before)}`);
++
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  await waitFor(() => tabs.every(asleep), "all asleep", 120000).catch(() => {});
++  Assert.equal(tabs.filter(asleep).length, TABS, "all 30 tabs asleep");
++  await wait(20000); // let the emptied processes end
++  const after = await total();
++  info(`MEMORY after: ${JSON.stringify(after)}`);
++  Assert.less(after.mib, before.mib, `memory ${before.mib} -> ${after.mib} MiB`);
++  for (const p of [
++    "browser.tabs.sleep.enabled",
++    "browser.tabs.sleep.afterSeconds",
++    "browser.tabs.sleep.testCheckIntervalMs",
++  ]) {
++    Services.prefs.clearUserPref(p);
++  }
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_page.js b/browser/components/tabsleep/test/browser/browser_tabsleep_page.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..68ffb3e3e2416099b143cd780e70f1f173b6e8a1
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_page.js
+@@ -0,0 +1,60 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// What a page holds besides typed text: the answer to a sent form (POST),
++// a video paused in the middle, an upload or an answer still arriving.
++// Pages: rig/server.mjs (/postform, /video, /requests).
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function answer_to_a_post_stays_awake() {
++  const tab = await openTab(url("postform", "post form"));
++  Assert.equal(await typeInto(tab, "name"), "typed", "typed a name");
++  await pressKeys(tab, ["Enter"], { until: () => tab.label == "posted" });
++  await waitFor(
++    () => tab.label == "posted" && isLoaded(tab, `${BASE}posted`),
++    "answer to the POST"
++  );
++  await checkKeptAwake(tab, "page that is the answer to a POST");
++  await loadInTab(tab, url("page", "after the post"));
++  Assert.ok(await sleeps(tab), "sleeps once a page loaded with GET is shown");
++});
++
++add_task(async function video_paused_in_the_middle_stays_awake() {
++  Services.prefs.setIntPref("media.autoplay.default", 0);
++  registerCleanupFunction(() =>
++    Services.prefs.clearUserPref("media.autoplay.default")
++  );
++  const tab = await openTab(url("video", "paused video", { pause: 2 }));
++  Assert.ok(
++    await visit(tab, l => l.startsWith("paused at")),
++    `the video played and was paused (${tab.label})`
++  );
++  // A video never played (at its start) does not keep its tab awake.
++  const still = await openTab(url("video", "video at start", { still: 1 }));
++  await checkKeptAwake(tab, "video paused in the middle", { control: still });
++});
++
++add_task(async function upload_and_arriving_answer_stay_awake() {
++  // The user starts an upload and an answer that keeps arriving, then
++  // leaves both tabs.
++  const upload = await openTab(url("requests", "upload", { mode: "upload" }));
++  Assert.equal(await typeInto(upload, "u"), "user acted", "upload started");
++  const stream = await openTab(url("requests", "stream", { mode: "stream" }));
++  Assert.equal(await typeInto(stream, "s"), "user acted", "answer started");
++  await checkKeptAwake(upload, "upload still running");
++  Assert.ok(!asleep(stream), "answer still arriving: awake");
++
++  // A long request the page starts on its own after the user left it
++  // (polling) does not keep it awake.
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const poll = await openTab(url("requests", "poll", { mode: "poll" }));
++  await waitFor(() => poll.label == "polling", "page polling", 10000);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Assert.ok(await sleeps(poll), "the page's own long request: sleeps");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_pages.js b/browser/components/tabsleep/test/browser/browser_tabsleep_pages.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4ae6f105b44ddf700a1c9410b19a688f9453b0b
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_pages.js
+@@ -0,0 +1,147 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Work kept only in the page (keys without a text field, input without key
++// events), pages that ask "leave this page?", and busy or hung pages. Most
++// are the independent review's probes (marked "review:").
++
++const { TabSleep } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs"
++);
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++function close(...tabs) {
++  for (const tab of tabs) {
++    if (tab?.isConnected) {
++      gBrowser.removeTab(tab, { skipPermitUnload: true });
++    }
++  }
++}
++
++const canvasApp = title =>
++  raw(
++    title,
++    `<title>${title}</title><canvas id=c width=200 height=50></canvas><script>let buf="";addEventListener("keydown",e=>{buf+=e.key;document.getElementById("c").getContext("2d").fillText(buf,5,20);document.title="user acted"})</script><div style="height:5000px"></div>`
++  );
++
++add_task(async function review_keydown_only_app() {
++  const tab = await openTab(canvasApp("canvas app"));
++  await pressKeys(tab, [..."my work"], { until: () => tab.label == "user acted" });
++  await checkKeptAwake(tab, "keys typed into a page without a text field");
++  close(tab);
++});
++
++add_task(async function scrolling_keys_do_not_keep_awake() {
++  const tab = await openTab(canvasApp("scrolled"));
++  await pressKeys(tab, [" ", "ArrowDown", "PageDown", "End", "Home", "Tab"], {
++    until: () => tab.label == "user acted",
++  });
++  Assert.ok(await sleeps(tab), "space, arrows, Page Down, End, Home, Tab: sleeps");
++  close(tab);
++});
++
++add_task(async function review_ime_composition() {
++  const tab = await openTab(
++    raw(
++      "ime",
++      `<title>ime</title><div id=e contenteditable style="width:300px;height:80px;border:1px solid"></div><script>document.getElementById("e").focus();addEventListener("input",()=>document.title="typed")</script>`
++    )
++  );
++  gBrowser.selectedTab = tab;
++  await waitFor(() => tab.linkedBrowser.browsingContext?.isActive && !gBrowser._switcher, "switch").catch(() => {});
++  window.focus();
++  tab.linkedBrowser.focus();
++  await wait(600);
++  // Text from an input method without key events (as voice typing or
++  // handwriting sends it).
++  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
++  tip.beginInputTransactionForTests(window);
++  tip.setPendingCompositionString("\u65e5\u672c\u8a9e");
++  tip.appendClauseToPendingComposition(3, tip.ATTR_RAW_CLAUSE);
++  tip.flushPendingComposition();
++  await wait(200);
++  tip.commitComposition();
++  await waitFor(() => tab.label == "typed", "ime seen", 3000).catch(() => {});
++  Assert.equal(tab.label, "typed", "page saw the text");
++  gBrowser.selectedTab = home();
++  await checkKeptAwake(tab, "text entered without key events in a rich editor");
++  close(tab);
++});
++
++add_task(async function review_beforeunload_not_run() {
++  // The first version's rule (a handler keeps the page awake); the new one
++  // is in browser_tabsleep_lean.js.
++  Services.prefs.setBoolPref("browser.tabs.sleep.oldRules", true);
++  registerCleanupFunction(() => Services.prefs.clearUserPref("browser.tabs.sleep.oldRules"));
++  const tab = await openTab(
++    raw(
++      "bu",
++      `<title>bu 0</title><script>let n=0;addEventListener("keydown",()=>{document.title="bu "+n+" k"});addEventListener("beforeunload",e=>{n++;document.title="bu "+n;e.preventDefault();e.returnValue="x"})</script>`
++    )
++  );
++  // Firefox lets a page ask only after the user did something in it.
++  await pressKeys(tab, ["ArrowDown"], { until: () => tab.label.endsWith(" k") });
++  await checkKeptAwake(tab, "page with a 'leave this page?' handler");
++  await wait(3000); // about 6 more checks
++  Assert.equal(tab.label, "bu 0 k", "its handler never ran while the user was away");
++  close(tab);
++  Services.prefs.clearUserPref("browser.tabs.sleep.oldRules");
++});
++
++add_task(async function review_busy_pages_do_not_hold_up_a_check() {
++  const busy = `<title>busy</title><script>setInterval(()=>{const e=Date.now()+2600;while(Date.now()<e);},2700)</script>`;
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  const tabs = [];
++  for (let i = 0; i < 5; i++) {
++    tabs.push(await openTab(raw(`busy${i}`, busy.replace("busy", "busy" + i)), { wait: false }));
++  }
++  await wait(4000);
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 600000);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  await waitFor(() => !TabSleep._checking, "idle").catch(() => {});
++  const t0 = ChromeUtils.now();
++  // The timer is off; first a check that only meets the tabs, then after
++  // the sleep time the one that is timed.
++  await TabSleep.check();
++  await wait(AFTER_S * 1000 + 200);
++  const t1 = ChromeUtils.now();
++  await TabSleep.check();
++  const took = Math.round(ChromeUtils.now() - t1);
++  info(`5 busy tabs: one check took ${took} ms: ${JSON.stringify(TabSleep.lastCheck)}; first ${Math.round(t1 - t0)} ms`);
++  Assert.less(took, 5000, "one check is not held up for long by busy pages");
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 500);
++  TabSleep._schedule(); // the timer again at 0.5 s
++  close(...tabs);
++});
++
++add_task(async function review_hung_page_holds_up_nothing() {
++  // Last in this file: the page never gives its process (site-b.test) back.
++  const hung = await openTab(
++    raw("hung", `<title>hung</title><script>setTimeout(()=>{for(;;){}},1500)</script>`).replace("127.0.0.1", "site-b.test")
++  );
++  await wait(2500);
++  const normal = await openTab(url("page", "after hung").replace("127.0.0.1", "site-a.test"));
++  Assert.ok(await sleeps(normal, 15000), "a normal tab of another site sleeps");
++  // The hung tab is asked again less and less often.
++  const asked = [];
++  const end = Date.now() + 10000;
++  let last = null;
++  while (Date.now() < end) {
++    if (TabSleep.lastCheck != last) {
++      last = TabSleep.lastCheck;
++      asked.push(last.asked);
++    }
++    await wait(50);
++  }
++  info(`hung tab: asked per check over 10 s: ${asked.join(",")}`);
++  Assert.ok(!asleep(hung), "the hung tab stays awake (it cannot answer)");
++  Assert.lessOrEqual(asked.filter(n => n > 0).length, 4, "asked at most 4 times in 10 s");
++  Assert.greater(asked.length, 6, "while the checks went on");
++  close(hung);
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_restart1.js b/browser/components/tabsleep/test/browser/browser_tabsleep_restart1.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..4136b23e59e653b0e931366c079c7e67a3a91164
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_restart1.js
+@@ -0,0 +1,34 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Restart, part 1 (part 2 runs in the next start of the same profile, with
++// browser.startup.page = 3): tabs fall asleep, then the browser quits.
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function restart_part1_tabs_asleep_at_quit() {
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false); // while setting up
++  const a = await openTab(url("page", "restart a"), {
++    userContextId: 1,
++    keep: true,
++  });
++  const second = url("tall", "restart a2", { scroll: 2500 });
++  await loadInTab(a, second);
++  await waitFor(() => a.label == "y=2500", "page scrolled to 2500");
++  await wait(300);
++  const b = await openTab(url("page", "restart b"), { keep: true });
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Assert.ok(await sleeps(a, 10000), "tab a asleep");
++  Assert.ok(await sleeps(b, 10000), "tab b asleep");
++  // Write the session now (the quit writes it again).
++  const { SessionSaver } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs"
++  );
++  await SessionSaver.run();
++  Assert.ok(true, "session written");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_restart2.js b/browser/components/tabsleep/test/browser/browser_tabsleep_restart2.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e6facc1b5dadec40aa631b41ebc16f26b90356a
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_restart2.js
+@@ -0,0 +1,66 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Restart, part 2: the same profile started again (browser.startup.page = 3)
++// after browser_tabsleep_restart1.js. The tabs that were asleep come back
++// unloaded, and load with address, history, scroll position and container
++// (that much session restore does without tab sleep too). What only tab
++// sleep does: after the restart it runs by itself (started by the browser,
++// no test code touches it before), and the tabs, once used and left,
++// sleep again.
++
++add_task(async function restart_part2_tabs_come_back() {
++  const { SessionStore } = ChromeUtils.importESModule(
++    "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs"
++  );
++  const urlOf = tab => {
++    const state = JSON.parse(SessionStore.getTabState(tab));
++    return state.entries[state.index - 1]?.url;
++  };
++  const a2 = url("tall", "restart a2", { scroll: 2500 });
++  const b1 = url("page", "restart b");
++  const a = await waitFor(
++    () => gBrowser.tabs.find(t => urlOf(t) == a2),
++    "tab a restored"
++  ).catch(() => null);
++  const b = gBrowser.tabs.find(t => urlOf(t) == b1);
++  info(`tabs after restart: ${gBrowser.tabs.map(urlOf).join(" | ")}`);
++  Assert.ok(a && b, "both tabs are back after the restart");
++  Assert.ok(!a.selected && !a.linkedPanel, "tab a is back unloaded");
++  Assert.ok(!b.selected && !b.linkedPanel, "tab b is back unloaded");
++  Assert.equal(a.userContextId, 1, "tab a keeps its container");
++
++  gBrowser.selectedTab = a; // the user clicks it
++  await waitFor(() => isLoaded(a, a2), "tab a loads");
++  Assert.equal(a.linkedBrowser.currentURI.spec, a2, "address kept");
++  Assert.equal(
++    a.linkedBrowser.browsingContext.originAttributes.userContextId,
++    1,
++    "container kept"
++  );
++  Assert.equal(
++    a.linkedBrowser.browsingContext.sessionHistory.count,
++    2,
++    "history kept"
++  );
++  const ok = await waitFor(() => a.label == "y=2500", "scroll").catch(
++    () => false
++  );
++  Assert.ok(ok, `scroll position kept (title ${a.label})`);
++  gBrowser.selectedTab = b;
++  await waitFor(() => isLoaded(b, b1), "tab b loads");
++  Assert.equal(b.linkedBrowser.currentURI.spec, b1, "tab b address kept");
++
++  // Tab sleep after the restart: shorter times for the test. The prefs only
++  // change its times, and no test code loads it: if the tabs sleep, the
++  // browser started it.
++  gBrowser.selectedTab =
++    gBrowser.tabs.find(t => t != a && t != b) ??
++    gBrowser.addTrustedTab("about:blank");
++  useShortSleep();
++  Assert.ok(await sleeps(a, 10000), "tab a sleeps again after the restart");
++  Assert.ok(await sleeps(b, 10000), "tab b sleeps again after the restart");
++  Assert.ok(a.hasAttribute("discarded"), "with the unloaded look");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_rules.js b/browser/components/tabsleep/test/browser/browser_tabsleep_rules.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..d735420334cfa803670777c0725b8a8668a0160c
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_rules.js
+@@ -0,0 +1,286 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// One test per "never put to sleep" rule. Each one also needs a plain
++// control tab to sleep, so every test fails when tab sleep is missing.
++
++const { TabStateFlusher } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs"
++);
++const { TabStateCache } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/sessionstore/TabStateCache.sys.mjs"
++);
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++function setPrefs(prefs) {
++  for (const [name, value] of Object.entries(prefs)) {
++    if (typeof value == "boolean") {
++      Services.prefs.setBoolPref(name, value);
++    } else if (typeof value == "number") {
++      Services.prefs.setIntPref(name, value);
++    } else {
++      Services.prefs.setStringPref(name, value);
++    }
++  }
++  registerCleanupFunction(() => {
++    for (const name of Object.keys(prefs)) {
++      Services.prefs.clearUserPref(name);
++    }
++  });
++}
++
++add_task(async function rule_playing_sound() {
++  setPrefs({ "media.autoplay.default": 0 });
++  const tab = await openTab(url("audio", "sound"));
++  // Background tabs start media only once shown: look at it, then leave.
++  Assert.ok(await visit(tab, l => l == "playing"), "the page plays");
++  await waitFor(() => tab.soundPlaying, "sound playing", 8000).catch(() => {});
++  Assert.ok(tab.soundPlaying, "the tab plays sound");
++  await checkKeptAwake(tab, "tab playing sound");
++});
++
++add_task(async function rule_recording_microphone_call() {
++  // A fake microphone, allowed for the test site (no prompt); the same
++  // prefs as Firefox's own webrtc browser tests, so the sharing indicator
++  // (which TabUnloader reads) knows about it.
++  setPrefs({
++    "media.navigator.streams.fake": true,
++    "media.navigator.permission.fake": true,
++    "media.audio_loopback_dev": "",
++  });
++  const principal = Services.scriptSecurityManager.createContentPrincipal(
++    Services.io.newURI(BASE),
++    {}
++  );
++  Services.perms.addFromPrincipal(principal, "microphone", Services.perms.ALLOW_ACTION);
++  registerCleanupFunction(() =>
++    Services.perms.removeFromPrincipal(principal, "microphone")
++  );
++  const tab = await openTab(url("mic", "mic"));
++  // Firefox starts the microphone of a background tab only once it is shown.
++  await visit(tab, l => l.startsWith("mic "));
++  Assert.equal(tab.label, "mic on", "the page records the (fake) microphone");
++  Assert.equal(tab.getAttribute("sharing"), "microphone", "the tab shows it records");
++  await checkKeptAwake(tab, "tab recording sound");
++});
++
++add_task(async function rule_call() {
++  const tab = await openTab(url("call", "call"));
++  await waitFor(() => tab.label.startsWith("call "), "call result").catch(() => {});
++  Assert.equal(tab.label, "call on", "the page has a connected call (peer connection)");
++  await checkKeptAwake(tab, "tab in a call");
++});
++
++add_task(async function rule_picture_in_picture() {
++  // Headless Firefox (official 162.0.2 as well) crashes in about half of the
++  // starts once a picture-in-picture window opens; visible windows do not
++  // (seen in our crash check). Run this rule with a visible window
++  // (test a.memory.rules); headless runs report it as skipped (a.memory.rules.headless).
++  if (Services.env.get("MOZ_HEADLESS")) {
++    todo(false, "picture-in-picture needs a visible window (headless Firefox crashes)");
++    return;
++  }
++  setPrefs({ "media.autoplay.default": 0 });
++  const tab = await openTab(url("video", "video"));
++  gBrowser.selectedTab = tab;
++  await waitFor(() => tab.label == "playing", "video playing", 8000).catch(() => {});
++  // What the Picture-in-Picture keyboard shortcut sends.
++  tab.linkedBrowser.browsingContext.currentWindowGlobal
++    .getActor("PictureInPictureLauncher")
++    .sendAsyncMessage("PictureInPicture:KeyToggle");
++  await waitFor(
++    () => tab.hasAttribute("pictureinpicture"),
++    "picture-in-picture window",
++    8000
++  ).catch(() => {});
++  gBrowser.selectedTab = home();
++  window.focus();
++  Assert.ok(
++    tab.hasAttribute("pictureinpicture"),
++    "video plays in a small window"
++  );
++  registerCleanupFunction(() => {
++    for (const win of Services.wm.getEnumerator("Toolkit:PictureInPicture")) {
++      win.close();
++    }
++  });
++  await checkKeptAwake(tab, "tab with picture-in-picture video");
++});
++
++add_task(async function rule_pinned() {
++  const tab = await openTab(url("page", "pinned"));
++  gBrowser.pinTab(tab);
++  await checkKeptAwake(tab, "pinned tab");
++  gBrowser.unpinTab(tab);
++});
++
++add_task(async function rule_developer_tools() {
++  const { DevToolsShim } = ChromeUtils.importESModule(
++    "chrome://devtools-startup/content/DevToolsShim.sys.mjs"
++  );
++  const tab = await openTab(url("page", "devtools"));
++  const toolbox = await DevToolsShim.showToolboxForTab(tab, {
++    toolId: "webconsole",
++  });
++  registerCleanupFunction(() => toolbox.destroy());
++  gBrowser.selectedTab = gBrowser.tabs[0];
++  // Opening the toolbox may select the tab; count from now.
++  await wait(AFTER_S * 1000);
++  Assert.ok(DevToolsShim.hasToolboxForTab(tab), "toolbox open for the tab");
++  await checkKeptAwake(tab, "tab with developer tools");
++  await toolbox.destroy();
++});
++
++async function typedCheck(field, title) {
++  const tab = await openTab(url("form", title, { field }));
++  Assert.equal(await typeInto(tab, "unsent text"), "typed", "the page saw typing");
++  // What session restore collected is what TabSleep reads.
++  await TabStateFlusher.flush(tab.linkedBrowser);
++  const formdata = TabStateCache.get(tab.linkedBrowser.permanentKey)?.formdata;
++  info(`formdata of ${field}: ${JSON.stringify(formdata)}`);
++  return { tab, formdata };
++}
++
++add_task(async function rule_typed_text_input() {
++  const { tab, formdata } = await typedCheck("name", "typed input");
++  Assert.equal(formdata?.id?.name, "unsent text", "session restore holds it");
++  await checkKeptAwake(tab, "tab with text typed in an input");
++});
++
++add_task(async function rule_typed_text_textarea() {
++  const { tab, formdata } = await typedCheck("notes", "typed textarea");
++  Assert.equal(formdata?.id?.notes, "unsent text", "session restore holds it");
++  await checkKeptAwake(tab, "tab with text typed in a text area");
++});
++
++add_task(async function typed_text_sent_then_sleeps() {
++  const { tab } = await typedCheck("name", "typed then sent");
++  // Enter sends the form (it goes to /page?title=unsent+text...).
++  gBrowser.selectedTab = tab;
++  tab.linkedBrowser.focus();
++  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(
++    Ci.nsITextInputProcessor
++  );
++  tip.beginInputTransactionForTests(window);
++  const enter = new KeyboardEvent("", { key: "Enter", code: "Enter" });
++  tip.keydown(enter);
++  tip.keyup(enter);
++  await waitFor(
++    () => tab.label == "unsent text" && isLoaded(tab, tab.linkedBrowser.currentURI.spec),
++    "form sent"
++  );
++  gBrowser.selectedTab = home();
++  Assert.ok(await sleeps(tab), "sleeps once the text was sent");
++});
++
++add_task(async function rule_typed_password() {
++  // Session restore does not collect passwords; the page check sees them.
++  // (The page also has an empty text area, which session restore collects
++  // as "": that alone must not keep a tab awake, see the control below.)
++  const { tab } = await typedCheck("pw", "typed password");
++  await checkKeptAwake(tab, "tab with a typed password");
++  const empty = await openTab(url("form", "untouched form", { field: "pw" }));
++  Assert.ok(await sleeps(empty), "a form nobody typed in sleeps");
++});
++
++add_task(async function rule_typed_rich_text() {
++  // Nor text typed in a rich editor (contenteditable).
++  const { tab } = await typedCheck("rich", "typed rich text");
++  await checkKeptAwake(tab, "tab with text typed in a rich editor");
++});
++
++add_task(async function rule_asks_before_leaving() {
++  const tab = await openTab(url("beforeunload", "asks"));
++  // Pages may ask only after the user did something in them.
++  Assert.equal(await typeInto(tab, "x"), "user acted", "the user typed in it");
++  await checkKeptAwake(tab, "page that asks 'leave this page?'");
++  Assert.ok(!tab.closing, "no prompt closed the tab");
++});
++
++add_task(async function rule_still_loading() {
++  const spec = url("slow", "loading");
++  const tab = await openTab(spec, { wait: false });
++  await waitFor(
++    () => tab.linkedBrowser.currentURI?.spec == spec && tab.hasAttribute("busy"),
++    "tab loading"
++  );
++  await checkKeptAwake(tab, "tab still loading");
++  Assert.ok(tab.hasAttribute("busy"), "it was loading all the time");
++});
++
++add_task(async function rule_running_download() {
++  const { Downloads } = ChromeUtils.importESModule(
++    "resource://gre/modules/Downloads.sys.mjs"
++  );
++  const dir = PathUtils.join(
++    Services.env.get("TABSLEEP_DOWNLOAD_DIR") || PathUtils.tempDir,
++    "tabsleep-downloads"
++  );
++  await IOUtils.makeDirectory(dir, { ignoreExisting: true });
++  setPrefs({
++    "browser.download.folderList": 2,
++    "browser.download.dir": dir,
++    "browser.download.useDownloadDir": true,
++    "browser.download.always_ask_before_handling_new_types": false,
++    "browser.download.start_downloads_in_tmp_dir": false,
++  });
++  const list = await Downloads.getList(Downloads.ALL);
++  const tab = await openTab(url("page", "download"));
++  await loadInTab(tab, `${BASE}download`, { wait: false });
++  const download = await waitFor(
++    async () =>
++      (await list.getAll()).find(d => d.source.url == `${BASE}download`),
++    "download started"
++  );
++  registerCleanupFunction(async () => {
++    await download.finalize(true);
++    await list.remove(download);
++  });
++  Assert.ok(!download.stopped, "the download is running");
++  await checkKeptAwake(tab, "tab whose download is running");
++  Assert.ok(!download.stopped, "the download is still running");
++});
++
++add_task(async function rule_private_window() {
++  const win = OpenBrowserWindow({ private: true });
++  await new Promise(resolve => {
++    const obs = subject => {
++      if (subject == win) {
++        Services.obs.removeObserver(obs, "browser-delayed-startup-finished");
++        resolve();
++      }
++    };
++    Services.obs.addObserver(obs, "browser-delayed-startup-finished");
++  });
++  registerCleanupFunction(() => win.close());
++  const tab = await openTab(url("page", "private"), { win });
++  window.focus();
++  await checkKeptAwake(tab, "tab in a private window");
++});
++
++add_task(async function rule_ai_agent_container() {
++  const { ContextualIdentityService } = ChromeUtils.importESModule(
++    "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs"
++  );
++  // The container AgentSession.sys.mjs makes and stores in this pref.
++  const identity = ContextualIdentityService.create("AI agent", "briefcase", "purple");
++  Services.prefs.setIntPref("browser.aicontrol.containerId", identity.userContextId);
++  registerCleanupFunction(() => {
++    Services.prefs.clearUserPref("browser.aicontrol.containerId");
++    ContextualIdentityService.remove(identity.userContextId);
++  });
++  const tab = await openTab(url("page", "AI tab"), {
++    userContextId: identity.userContextId,
++  });
++  // A tab in another container still sleeps.
++  const other = await openTab(url("page", "other container"), {
++    userContextId: 1,
++  });
++  await checkKeptAwake(tab, "tab in the AI agent container", { control: other });
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_time.js b/browser/components/tabsleep/test/browser/browser_tabsleep_time.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9c757a1770fd26daa84f4e4fdd10298ae444ab3
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_time.js
+@@ -0,0 +1,70 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Time: only time the computer was awake counts, and a tab opened in the
++// background and never looked at follows the same times as the others
++// (also the shorter one with many tabs).
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++add_task(async function a_long_gap_does_not_put_tabs_to_sleep_at_once() {
++  // What the browser sees after the computer slept: the timer did not run
++  // for a long time. Here the browser is frozen for 8 s instead (the
++  // computer cannot be put to sleep in a test). Sleep time 4 s.
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", 4);
++  const tab = await openTab(url("page", "before the gap"));
++  await wait(700);
++  const end = Date.now() + 8000;
++  while (Date.now() < end) {
++    // frozen: no timer runs
++  }
++  await wait(1200);
++  Assert.ok(!asleep(tab), "awake just after the gap (it counts as 1 s at most)");
++  Assert.ok(await sleeps(tab, 8000), "sleeps once 4 s of awake time passed");
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", AFTER_S);
++});
++
++add_task(async function never_looked_at_sleeps_after_the_same_time() {
++  // Sleep time 2 s; no separate time for tabs never looked at (the first
++  // version kept them awake 2 hours by default).
++  Services.prefs.clearUserPref("browser.tabs.sleep.unseenAfterSeconds");
++  const unseen = await openTab(url("page", "never looked at"));
++  const seen = await openTab(url("page", "looked at"));
++  await wait(800);
++  Assert.ok(await visit(seen, l => l == "looked at"), "the user looks at one");
++  Assert.ok(await sleeps(seen), "the tab looked at sleeps after 2 s");
++  Assert.ok(await sleeps(unseen, 6000), "the tab never looked at sleeps after 2 s too");
++  for (const t of [unseen, seen]) {
++    gBrowser.removeTab(t);
++  }
++});
++
++add_task(async function never_looked_at_with_many_tabs_sleeps_sooner() {
++  // Long time 600 s, 3 or more awake tabs: 2 s. The tabs are opened in the
++  // background and never looked at.
++  Services.prefs.clearUserPref("browser.tabs.sleep.unseenAfterSeconds");
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", 600);
++  Services.prefs.setIntPref("browser.tabs.sleep.manyTabs", 3);
++  Services.prefs.setIntPref("browser.tabs.sleep.manyTabsAfterSeconds", AFTER_S);
++  const tabs = [];
++  for (let i = 0; i < 3; i++) {
++    tabs.push(await openTab(url("page", `background ${i}`)));
++  }
++  Assert.ok(
++    tabs.every(t => !t._lastSeenActive && !t.selected),
++    "none of the 3 tabs was looked at"
++  );
++  Assert.ok(await sleeps(tabs[0], 8000), "with 3 awake tabs they sleep after the short time");
++  for (const t of tabs) {
++    gBrowser.removeTab(t);
++  }
++  for (const k of ["browser.tabs.sleep.manyTabs", "browser.tabs.sleep.manyTabsAfterSeconds"]) {
++    Services.prefs.clearUserPref(k);
++  }
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", AFTER_S);
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_typing.js b/browser/components/tabsleep/test/browser/browser_tabsleep_typing.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b1dfb1ff5f9888b84bb4789676386e1ebbf1a25
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_typing.js
+@@ -0,0 +1,150 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Text typed where session restore does not collect it keeps a tab awake;
++// once the text is cleared, sent or left, the tab may sleep again. Typing
++// is real key events (nsITextInputProcessor); the pages are in
++// rig/server.mjs (/edit, /frames). Each test first checks the tab stays
++// awake with the text in it, which a build without the typing check fails.
++
++add_setup(async function () {
++  useShortSleep();
++  gBrowser.selectedTab = gBrowser.tabs[0];
++});
++
++const TEXT = "draft text";
++
++async function typed(path, title, params) {
++  const tab = await openTab(url(path, title, params));
++  Assert.equal(await typeInto(tab, TEXT), "typed", `${title}: the page saw typing`);
++  return tab;
++}
++
++/** Kept awake while it holds the text; sleeps once the text is deleted. */
++async function keptThenCleared(kind, what) {
++  const tab = await typed("edit", what, { kind });
++  await checkKeptAwake(tab, `text typed in ${what}`);
++  await pressKeys(tab, backspaces(TEXT.length + 2));
++  Assert.ok(await sleeps(tab), `${what}: sleeps once the text is deleted`);
++}
++
++add_task(async function rich_editor_contenteditable() {
++  // Also: keys that type nothing (scrolling) keep no tab awake.
++  const plain = await openTab(url("tall", "scrolled by keys"));
++  await pressKeys(plain, ["PageDown", "ArrowDown", "End"]);
++  await keptThenCleared("rich", "a rich editor (contenteditable)");
++  Assert.ok(asleep(plain), "keys that type nothing: the tab slept");
++});
++
++add_task(async function rich_editor_design_mode() {
++  await keptThenCleared("design", "a document in design mode");
++});
++
++add_task(async function password_field() {
++  await keptThenCleared("pw", "a password field");
++});
++
++add_task(async function card_number_field() {
++  await keptThenCleared("card", "a card number field");
++});
++
++add_task(async function autocomplete_off_field() {
++  await keptThenCleared("off", "an autocomplete=off field");
++});
++
++add_task(async function text_area_in_closed_shadow_root() {
++  await keptThenCleared("shadow", "a text area in a closed shadow root");
++});
++
++add_task(async function page_stops_the_events() {
++  // Every key and input event is stopped by the page at the window, in the
++  // capture and bubble phase; the check still sees typing and deleting.
++  await keptThenCleared("stop", "a password field of a page that stops events");
++});
++
++add_task(async function frames_of_two_other_sites() {
++  // Top page on 127.0.0.1, a password field in a site-a.test frame and a
++  // rich editor in a site-b.test frame (other processes with Fission). The
++  // Tab key moves the focus into a frame's field, then the text is typed.
++  const tabs = [];
++  for (const [frame, before] of [["a", ["Tab"]], ["b", ["Tab", "Tab"]]]) {
++    const tab = await openTab(url("frames", `frame ${frame}`));
++    const top = tab.linkedBrowser.browsingContext;
++    await waitFor(
++      () =>
++        top.children.length == 2 &&
++        top.children.every(c =>
++          c.currentWindowGlobal?.documentURI?.spec.includes("/frame")
++        ),
++      "frames loaded"
++    );
++    const hosts = top.children.map(
++      c => c.currentWindowGlobal?.documentPrincipal?.host
++    );
++    Assert.deepEqual(hosts, ["site-a.test", "site-b.test"], "frames of two sites");
++    const pids = new Set(
++      [top, ...top.children].map(c => c.currentWindowGlobal?.osPid)
++    );
++    info(`frame ${frame}: ${pids.size} processes for top and frames`);
++    Assert.equal(await typeInto(tab, TEXT, { before }), "typed", `frame ${frame}: typed`);
++    tabs.push(tab);
++  }
++  await checkKeptAwake(tabs[0], "password typed in a site-a.test frame");
++  Assert.ok(!asleep(tabs[1]), "rich text typed in a site-b.test frame: awake");
++  // The page with the frames is left: may sleep. (Switched off while the
++  // pages load, so a tab cannot sleep before the new page is shown.)
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", false);
++  for (const tab of tabs) {
++    await loadInTab(tab, url("page", "frames left"));
++  }
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Assert.ok(await sleeps(tabs[0]), "frame a's page left: sleeps");
++  Assert.ok(await sleeps(tabs[1]), "frame b's page left: sleeps");
++});
++
++add_task(async function page_removes_the_element() {
++  // Sent, closed or rebuilt elsewhere? Cannot be judged: stays awake.
++  const tab = await typed("edit", "removed", { kind: "remove" });
++  await waitFor(() => tab.label == "removed", "element removed by the page");
++  await checkKeptAwake(tab, "typed text whose element the page removed");
++});
++
++add_task(async function editor_drawing_its_own_text() {
++  // The page takes every key out of a hidden text area, at once or a
++  // moment later: the field is always empty, the text is in the page.
++  const now = await typed("edit", "own editor", { kind: "own" });
++  const later = await typed("edit", "own editor later", { kind: "ownlater" });
++  await checkKeptAwake(now, "editor that empties its field at once");
++  Assert.ok(!asleep(later), "editor that empties its field a moment later: awake");
++});
++
++add_task(async function chat_message_sent() {
++  // A chat box: kept awake with a draft, may sleep once Enter sent it and
++  // the page emptied the box.
++  const tab = await typed("edit", "chat", { kind: "chat" });
++  await checkKeptAwake(tab, "draft in a chat box");
++  await pressKeys(tab, ["Enter"], { until: () => tab.label == "sent" });
++  Assert.equal(tab.label, "sent", "the message was sent");
++  Assert.ok(await sleeps(tab), "sleeps once the message was sent");
++});
++
++add_task(async function page_left_and_come_back() {
++  // Typed, the page is left and the user comes back to it from the
++  // back-forward cache, with the text still there: awake. Left again: sleeps.
++  const spec = url("edit", "left and back", { kind: "pw", cache: 1 });
++  const tab = await openTab(spec);
++  Assert.equal(await typeInto(tab, TEXT), "typed", "typed");
++  gBrowser.selectedTab = tab; // the user leaves and comes back while on it
++  await loadInTab(tab, url("page", "elsewhere"));
++  tab.linkedBrowser.goBack();
++  await waitFor(() => tab.label.startsWith("back "), "back from the cache");
++  Assert.equal(tab.label, `back ${TEXT.length}`, "the typed text is still there");
++  gBrowser.selectedTab = home();
++  await checkKeptAwake(tab, "typed text in a page left and come back to");
++  gBrowser.selectedTab = tab; // the user leaves the page again, from the tab
++  await loadInTab(tab, url("page", "left again"));
++  gBrowser.selectedTab = home();
++  Assert.ok(await sleeps(tab), "sleeps once the page is left again");
++});
+diff --git a/browser/components/tabsleep/test/browser/browser_tabsleep_typing_cost.js b/browser/components/tabsleep/test/browser/browser_tabsleep_typing_cost.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..f53ec16ef1f7e5d3275bf8cdc0f61a4627b11b1d
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/browser_tabsleep_typing_cost.js
+@@ -0,0 +1,113 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Cost of the typing check while typing: 400 real key presses into a text
++// area and a rich editor that hold 20 KB of text; the page measures the
++// time from the first to the last input event of the burst. Rounds with
++// the page side of tab sleep (the "TabSleep" window actor) and without it
++// alternate in the same browser, so a busy PC slows both alike. Without
++// is made by unregistering the actor; it is registered again the same way
++// TabSleep.sys.mjs does it. A measurement: it fails only if a round breaks.
++
++const KEYS = 400;
++const ROUNDS = 6; // per kind and per side
++
++const ACTOR_OPTIONS = {
++  parent: {
++    esModuleURI: "moz-src:///browser/components/tabsleep/TabSleep.sys.mjs",
++  },
++  child: {
++    esModuleURI: "moz-src:///browser/components/tabsleep/TabSleepChild.sys.mjs",
++    events: {
++      input: { capture: true, mozSystemGroup: true },
++      keydown: { capture: true, mozSystemGroup: true },
++      click: { capture: true, mozSystemGroup: true, createActor: false },
++    },
++  },
++  allFrames: true,
++  messageManagerGroups: ["browsers"],
++  safeForUntrustedWebProcess: true,
++};
++
++function setActor(on) {
++  try {
++    if (on) {
++      ChromeUtils.registerWindowActor("TabSleep", ACTOR_OPTIONS);
++    } else {
++      ChromeUtils.unregisterWindowActor("TabSleep");
++    }
++    return true;
++  } catch (e) {
++    return false; // not there (a build without it)
++  }
++}
++
++async function burst(kind) {
++  const tab = await openTab(url("perf", `perf ${kind}`, { kind }));
++  // One key first, so the check is set up before the measured keys.
++  await pressKeys(tab, ["x"], { until: () => tab.label.startsWith("n=") });
++  gBrowser.selectedTab = tab;
++  await waitFor(
++    () => tab.linkedBrowser.browsingContext?.isActive && !gBrowser._switcher,
++    "tab switch done"
++  ).catch(() => {});
++  window.focus();
++  tab.linkedBrowser.focus();
++  await wait(500);
++  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(
++    Ci.nsITextInputProcessor
++  );
++  tip.beginInputTransactionForTests(window);
++  const before = Number(tab.label.match(/n=(\d+)/)?.[1] ?? 0);
++  for (let i = 0; i < KEYS; i++) {
++    const event = new KeyboardEvent("", { key: "abcdefghij"[i % 10] });
++    tip.keydown(event);
++    tip.keyup(event);
++  }
++  await waitFor(
++    () => tab.label.startsWith(`n=${before + KEYS} `),
++    "all keys typed",
++    30000
++  );
++  const ms = Number(tab.label.match(/ms=([\d.]+)/)[1]);
++  gBrowser.selectedTab = home();
++  gBrowser.removeTab(tab, { skipPermitUnload: true, animate: false });
++  return ms;
++}
++
++const median = list => [...list].sort((a, b) => a - b)[list.length >> 1];
++
++add_task(async function typing_cost() {
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", 3600);
++  registerCleanupFunction(() => {
++    Services.prefs.clearUserPref("browser.tabs.sleep.enabled");
++    Services.prefs.clearUserPref("browser.tabs.sleep.afterSeconds");
++  });
++  gBrowser.selectedTab = gBrowser.tabs[0];
++  const present = setActor(false);
++  info(`TYPING: page check present in this build: ${present}`);
++  for (const kind of ["textarea", "rich"]) {
++    const times = { with: [], without: [] };
++    for (let round = 0; round < ROUNDS * 2; round++) {
++      const side = round % 2 ? "without" : "with";
++      setActor(side == "with" && present);
++      times[side].push(await burst(kind));
++    }
++    setActor(false);
++    const w = median(times.with);
++    const wo = median(times.without);
++    info(
++      `TYPING ${kind}: ${KEYS} keys, median with ${w} ms, without ${wo} ms ` +
++        `(${(((w - wo) / KEYS) * 1000).toFixed(0)} us a key, ` +
++        `${((w / wo - 1) * 100).toFixed(1)}%); with ${times.with.join(", ")}; ` +
++        `without ${times.without.join(", ")}`
++    );
++    Assert.equal(times.with.length + times.without.length, ROUNDS * 2, `${kind}: rounds`);
++  }
++  if (present) {
++    setActor(true);
++  }
++});
+diff --git a/browser/components/tabsleep/test/browser/head.js b/browser/components/tabsleep/test/browser/head.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..aae82e7d0a00044d21e5e5b8df5ceb0a40d9dcbe
+--- /dev/null
++++ b/browser/components/tabsleep/test/browser/head.js
+@@ -0,0 +1,248 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// Plain chrome APIs only (no BrowserTestUtils, no SpecialPowers, no test
++// actors: content processes cannot read test files here), so the files run
++// in the tab-sleep test copy, which has no test harness. Pages do their own
++// part (rig/server.mjs); typing is real key events. Each test checks
++// behaviour only (prefs in, tabs out); none imports TabSleep.sys.mjs, so the
++// same files run against a build without it.
++
++const BASE = Services.env.get("TABSLEEP_TEST_BASE") || "http://127.0.0.1:8801/";
++const AFTER_S = 2; // short "sleep after" time for the tests
++const url = (path, title, more = {}) =>
++  `${BASE}${path}?${new URLSearchParams({ title: title ?? path, ...more })}`;
++
++function wait(ms) {
++  // eslint-disable-next-line mozilla/no-arbitrary-setTimeout
++  return new Promise(resolve => setTimeout(resolve, ms));
++}
++
++async function waitFor(condition, message, ms = 10000) {
++  const end = Date.now() + ms;
++  while (Date.now() < end) {
++    const value = await condition();
++    if (value) {
++      return value;
++    }
++    await wait(50);
++  }
++  throw new Error(`Timed out waiting for ${message}`);
++}
++
++/**
++ * Sleep settings for the tests: 2 s, checked every 0.5 s.
++ */
++function useShortSleep() {
++  // The check interval is read when the timer is set, which a change of the
++  // other two prefs does.
++  Services.prefs.setIntPref("browser.tabs.sleep.testCheckIntervalMs", 500);
++  Services.prefs.setBoolPref("browser.tabs.sleep.enabled", true);
++  Services.prefs.setIntPref("browser.tabs.sleep.afterSeconds", AFTER_S);
++  registerCleanupFunction(() => {
++    for (const p of [
++      "browser.tabs.sleep.enabled",
++      "browser.tabs.sleep.afterSeconds",
++      "browser.tabs.sleep.testCheckIntervalMs",
++    ]) {
++      Services.prefs.clearUserPref(p);
++    }
++  });
++}
++
++function isLoaded(tab, spec) {
++  const browser = tab.linkedBrowser;
++  return (
++    tab.linkedPanel &&
++    !tab.hasAttribute("busy") &&
++    browser.currentURI?.spec == spec &&
++    browser.browsingContext?.currentWindowGlobal &&
++    !browser.webProgress?.isLoadingDocument
++  );
++}
++
++/** Open a tab in the background and wait until its page has loaded. */
++async function openTab(
++  spec,
++  { win = window, userContextId, wait: w = true, keep = false } = {}
++) {
++  const tab = win.gBrowser.addTrustedTab(spec, {
++    inBackground: true,
++    userContextId,
++  });
++  registerCleanupFunction(() => {
++    if (tab.isConnected && !keep) {
++      win.gBrowser.removeTab(tab, { skipPermitUnload: true });
++    }
++  });
++  if (w) {
++    await waitFor(() => isLoaded(tab, spec), `load of ${spec}`);
++  }
++  return tab;
++}
++
++/** Load a page in the tab as a new history entry. */
++async function loadInTab(tab, spec, { wait: w = true } = {}) {
++  tab.linkedBrowser.loadURI(Services.io.newURI(spec), {
++    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++  });
++  if (w) {
++    await waitFor(() => isLoaded(tab, spec), `load of ${spec}`);
++  }
++}
++
++const home = () => window.gBrowser.tabs[0];
++const asleep = tab => !tab.linkedPanel && tab.hasAttribute("pending");
++
++/** Look at the tab, wait for its page to say so in its title, leave it. */
++async function visit(tab, titleIs, { win = window } = {}) {
++  win.gBrowser.selectedTab = tab;
++  await waitFor(() => titleIs(tab.label), "page title", 8000).catch(() => {});
++  const ok = titleIs(tab.label);
++  win.gBrowser.selectedTab = win.gBrowser.tabs[0];
++  return ok;
++}
++
++/**
++ * Real key presses into the tab's focused field, then leave the tab. Keys
++ * sent while the tab switch is still going on can be lost, so this waits
++ * for it to end and tries again (up to 3 times) if the page saw nothing.
++ */
++async function typeInto(tab, text, { before = [] } = {}) {
++  const seen = () => tab.label == "typed" || tab.label == "user acted";
++  gBrowser.selectedTab = tab;
++  for (let attempt = 0; attempt < 3 && !seen(); attempt++) {
++    await waitFor(
++      () => tab.linkedBrowser.browsingContext?.isActive && !gBrowser._switcher,
++      "tab switch done"
++    ).catch(() => {});
++    window.focus();
++    tab.linkedBrowser.focus();
++    await wait(300 + attempt * 500);
++    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(
++      Ci.nsITextInputProcessor
++    );
++    tip.beginInputTransactionForTests(window);
++    // Keys first (such as Tab to move the focus), then the text.
++    for (const key of before) {
++      const event = new KeyboardEvent("", { key, code: key });
++      tip.keydown(event);
++      tip.keyup(event);
++      await wait(300);
++    }
++    for (const key of text) {
++      const event = new KeyboardEvent("", { key });
++      tip.keydown(event);
++      tip.keyup(event);
++    }
++    await waitFor(seen, "typing seen by the page", 2000).catch(() => {});
++  }
++  const label = tab.label;
++  gBrowser.selectedTab = home();
++  return label;
++}
++
++/**
++ * Real key presses (key names such as "Backspace" or "Enter") into the
++ * tab's focused field, then leave the tab.
++ */
++async function pressKeys(tab, keys, { until } = {}) {
++  gBrowser.selectedTab = tab;
++  // With "until", tries again (up to 3 times) if the page did not see them
++  // (keys sent while the focus is still moving into a frame are lost).
++  for (let attempt = 0; attempt < (until ? 3 : 1); attempt++) {
++    await waitFor(
++      () => tab.linkedBrowser.browsingContext?.isActive && !gBrowser._switcher,
++      "tab switch done"
++    ).catch(() => {});
++    window.focus();
++    tab.linkedBrowser.focus();
++    await wait(300 + attempt * 700);
++    const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(
++      Ci.nsITextInputProcessor
++    );
++    tip.beginInputTransactionForTests(window);
++    for (const key of keys) {
++      const event = new KeyboardEvent("", { key, code: key.length > 1 ? key : "" });
++      tip.keydown(event);
++      tip.keyup(event);
++    }
++    if (!until) {
++      await wait(300);
++      break;
++    }
++    if (await waitFor(until, "the page saw the keys", 3000).catch(() => false)) {
++      break;
++    }
++  }
++  gBrowser.selectedTab = home();
++}
++
++// To the end of the text, then delete n characters.
++const backspaces = n => ["End", ...Array(n).fill("Backspace")];
++
++/** Wait until the tab sleeps; false if it does not within ms. */
++async function sleeps(tab, ms = 4000 + AFTER_S * 1000) {
++  try {
++    await waitFor(() => asleep(tab), "the tab to sleep", ms);
++    return true;
++  } catch (e) {
++    return false;
++  }
++}
++
++/**
++ * The common check of every "never put to sleep" rule: a plain control tab
++ * opened now must sleep (so the feature is working), and the protected tab
++ * must still be awake two checks later although it was not used for longer
++ * than the sleep time.
++ */
++async function checkKeptAwake(kept, what, { control } = {}) {
++  control ??= await openTab(url("page", `control for ${what}`));
++  Assert.ok(await sleeps(control), `control tab sleeps (${what})`);
++  await wait(1500);
++  Assert.greater(
++    Date.now() - kept.lastAccessed,
++    AFTER_S * 1000,
++    `${what}: not used for longer than the sleep time`
++  );
++  Assert.ok(!!kept.linkedPanel && !asleep(kept), `${what}: stays awake`);
++}
++
++/** A page given in full in its address (rig/server.mjs /raw). */
++function raw(title, html) {
++  return url("raw", title, {
++    b64: btoa(unescape(encodeURIComponent(html)))
++      .replace(/\+/g, "-")
++      .replace(/\//g, "_")
++      .replace(/=+$/, ""),
++  });
++}
++
++/** Resolves with the next browser window opened (or null after 8 s). */
++function nextWindow() {
++  return new Promise(resolve => {
++    const t = setTimeout(() => resolve(null), 8000);
++    Services.ww.registerNotification(function obs(subject, topic) {
++      if (topic == "domwindowopened") {
++        Services.ww.unregisterNotification(obs);
++        clearTimeout(t);
++        subject.addEventListener(
++          "load",
++          () => setTimeout(() => resolve(subject), 1500),
++          { once: true }
++        );
++      }
++    });
++  });
++}
++
++/** Allow a permission (such as desktop-notification) for the test site. */
++function allow(type, origin = BASE.replace(/\/$/, "")) {
++  const principal =
++    Services.scriptSecurityManager.createContentPrincipalFromOrigin(origin);
++  Services.perms.addFromPrincipal(principal, type, Services.perms.ALLOW_ACTION);
++  registerCleanupFunction(() => Services.perms.removeFromPrincipal(principal, type));
++}
+diff --git a/toolkit/components/translations/LanguageDetector.sys.mjs b/toolkit/components/translations/LanguageDetector.sys.mjs
+index 4e81299147b723941cc9cef870e7d5fd5cefa598..c2bd477bc4d8eef80373d23325e34a29f943df4d 100644
+--- a/toolkit/components/translations/LanguageDetector.sys.mjs
++++ b/toolkit/components/translations/LanguageDetector.sys.mjs
+@@ -28,6 +28,8 @@ class WorkerManager {
+   // 1.5MB. This is the approximate string length that forces heap growth for a 2MB heap.
+   LARGE_STRING = 1.5 * 1024 * 1024;
+   IDLE_TIMEOUT = 10_000;
++  // Idle time before ending the worker after an ordinary (small) text.
++  SMALL_IDLE_TIMEOUT = 60_000;
+ 
+   /**
+    * Resolvers for the detection queue.
+@@ -53,6 +55,11 @@ class WorkerManager {
+    */
+   idleTimeoutId = null;
+ 
++  /**
++   * A large text was seen: end the worker IDLE_TIMEOUT after the last use.
++   */
++  endAfterLargeText = false;
++
+   /**
+    * @param {DetectionOptions} options
+    * @returns {Promise<DetectionResult>}
+@@ -70,11 +77,20 @@ class WorkerManager {
+     // Determine if our input was large enough to trigger heap growth,
+     // or if we're already waiting to destroy the worker when it's
+     // idle. If so, schedule termination after the idle timeout.
+-    if (
+-      options.text.length >= this.LARGE_STRING ||
+-      this.idleTimeoutId != null
+-    ) {
++    if (options.text.length >= this.LARGE_STRING) {
++      this.endAfterLargeText = true;
++    }
++    if (this.endAfterLargeText) {
+       this.flushWorker();
++    } else if (
++      Services.prefs.getBoolPref(
++        "browser.translations.languageDetector.endWhenIdle",
++        false
++      )
++    ) {
++      // The worker holds a 16 MiB block of memory for as long as it lives:
++      // end it when no page asked for a while (it starts again in a few ms).
++      this.flushWorker(this.SMALL_IDLE_TIMEOUT);
+     }
+ 
+     return result;
+@@ -108,7 +124,7 @@ class WorkerManager {
+   /**
+    * Schedule the current worker to be terminated after the idle timeout.
+    */
+-  flushWorker() {
++  flushWorker(timeout = this.IDLE_TIMEOUT) {
+     if (this.idleTimeoutId != null) {
+       clearTimeout(this.idleTimeoutId);
+     }
+@@ -116,7 +132,7 @@ class WorkerManager {
+     this.idleTimeoutId = setTimeout(() => {
+       if (this.detectionQueue.length) {
+         // Reschedule the termination as something else was added to the queue.
+-        this.flushWorker();
++        this.flushWorker(timeout);
+       } else {
+         // Terminate the worker.
+         if (this.worker) {
+@@ -126,8 +142,9 @@ class WorkerManager {
+         this.worker = null;
+         this.workerPromise = null;
+         this.idleTimeoutId = null;
++        this.endAfterLargeText = false;
+       }
+-    }, this.IDLE_TIMEOUT);
++    }, timeout);
+   }
+ }
+ 

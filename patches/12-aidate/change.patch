@@ -1,0 +1,303 @@
+diff --git a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+index 8b072c8..15db50a 100644
+--- a/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
++++ b/browser/components/aicontrol/actors/AIControlPageChild.sys.mjs
+@@ -16,7 +16,7 @@
+  *   still there, visible, enabled and really what is under the point; then
+  *   watch the real input events while they arrive and stop any that would
+  *   reach a different element, a different field, or submit a risky form.
+- * - focus / select / scrollTo / fieldValue / scrollInfo: small fixed
++ * - focus / select / setValue / scrollTo / fieldValue / scrollInfo: small fixed
+  *   operations on one element of the last snapshot.
+  * - waitFor: wait for visible text or an element without polling the page
+  *   in a loop: a MutationObserver with a rate limit, and a timer.
+@@ -163,6 +163,17 @@ const KNOWN_ROLES = new Set([
+ ]);
+ 
+ const TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "number", "password"]);
++// Fields that take a value chosen in a picker, not typed text: the type tool
++// sets it the way a person's choice does. [format, example]
++const VALUE_FORMATS = Object.freeze({
++  date: ["YYYY-MM-DD", "2027-02-14"],
++  time: ["HH:MM", "21:00"],
++  "datetime-local": ["YYYY-MM-DDTHH:MM", "2027-02-14T21:00"],
++  month: ["YYYY-MM", "2027-02"],
++  week: ["YYYY-Www", "2027-W07"],
++  color: ["#rrggbb", "#336699"],
++  range: ["number", "50"],
++});
+ 
+ const POINTER_EVENTS = [
+   "pointerdown",
+@@ -421,6 +432,36 @@ function isTextEntry(el) {
+   return ["textbox", "searchbox", "combobox"].includes(attr(el, "role").trim().toLowerCase());
+ }
+ 
++/** The picker type of a field that takes a value (VALUE_FORMATS), or null. */
++function valueType(el) {
++  const type = inputType(el);
++  return Object.hasOwn(VALUE_FORMATS, type) ? type : null;
++}
++
++const LIMIT_TEXT = /^[0-9A-Za-z:.+\-#]{1,32}$/;
++
++/**
++ * "format=... min=... max=... step=..." for a field that takes a value in a
++ * fixed form, also for month and week fields shown as text boxes.
++ */
++function formatPart(el) {
++  if (el.localName != "input") {
++    return "";
++  }
++  const type = valueType(el) ?? attr(el, "type").trim().toLowerCase();
++  if (!Object.hasOwn(VALUE_FORMATS, type)) {
++    return "";
++  }
++  const parts = [`format=${VALUE_FORMATS[type][0]}`];
++  for (const name of ["min", "max", "step"]) {
++    const value = attr(el, name).trim();
++    if (LIMIT_TEXT.test(value)) {
++      parts.push(`${name}=${value}`);
++    }
++  }
++  return parts.join(" ");
++}
++
+ function isSubmitControl(el) {
+   const tag = el.localName;
+   if (tag == "button") {
+@@ -574,6 +615,10 @@ function states(el, role, control = el) {
+   if (control.readOnly || aria("readonly") == "true") {
+     parts.push("readonly");
+   }
++  const format = formatPart(control);
++  if (format) {
++    parts.push(format);
++  }
+   return parts;
+ }
+ 
+@@ -1549,6 +1594,8 @@ export class AIControlPageChild extends JSWindowActorChild {
+           return this.#fieldValue(data);
+         case "select":
+           return this.#select(data);
++        case "setValue":
++          return this.#setValue(data);
+         case "scrollTo":
+           return this.#scrollTo(data);
+         case "scrollInfo":
+@@ -1907,7 +1954,8 @@ export class AIControlPageChild extends JSWindowActorChild {
+       return { ok: false, reason: "disabled" };
+     }
+     if (action == "type") {
+-      if (!facts.isTextEntry) {
++      result.valueType = valueType(control);
++      if (!facts.isTextEntry && !result.valueType) {
+         return { ok: false, reason: "not-text-field" };
+       }
+       if (control.readOnly) {
+@@ -2296,6 +2344,100 @@ export class AIControlPageChild extends JSWindowActorChild {
+     return { ok: true, chosen: label(match), value: valuePart(el, "combobox") };
+   }
+ 
++  /**
++   * Set a date, time, color or range field to a value given as text in the
++   * HTML form, the way a person's choice in the picker does: the engine's
++   * user-input path, with trusted input and change events (so page
++   * frameworks see it). min, max and step are kept to, as the picker does.
++   */
++  #setValue({ snapshotId, local, text }) {
++    const el = this.#resolve(snapshotId, local);
++    if (!el) {
++      return { ok: false, reason: "expired" };
++    }
++    const control = el.localName == "label" && el.control ? el.control : el;
++    const type = valueType(control);
++    if (!type) {
++      return { ok: false, reason: "not-text-field" };
++    }
++    if (!this.#visible(el)) {
++      return { ok: false, reason: "hidden" };
++    }
++    if (control.matches(":disabled") || attr(el, "aria-disabled").trim() == "true") {
++      return { ok: false, reason: "disabled" };
++    }
++    if (control.readOnly) {
++      return { ok: false, reason: "readonly" };
++    }
++    const [format, example] = VALUE_FORMATS[type];
++    const wanted = String(text ?? "").trim();
++    const limits = {};
++    const probe = this.document.createElement("input");
++    probe.type = type;
++    for (const name of ["min", "max", "step"]) {
++      const value = attr(control, name).trim();
++      if (value) {
++        probe.setAttribute(name, value);
++        if (LIMIT_TEXT.test(value)) {
++          limits[name] = value;
++        }
++      }
++    }
++    const bad = { ok: false, reason: "bad-format", type, format, example };
++    let value;
++    if (type == "color") {
++      if (!/^#[0-9a-f]{6}$/i.test(wanted)) {
++        return bad;
++      }
++      value = wanted.toLowerCase();
++    } else if (type == "range") {
++      if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(wanted)) {
++        return bad;
++      }
++      const n = Number(wanted);
++      const min = Number.isFinite(parseFloat(limits.min)) ? parseFloat(limits.min) : 0;
++      let max = Number.isFinite(parseFloat(limits.max)) ? parseFloat(limits.max) : 100;
++      max = Math.max(min, max);
++      if (n < min || n > max) {
++        return { ok: false, reason: "out-of-range", type, min: String(min), max: String(max) };
++      }
++      probe.value = String(n);
++      if (Number(probe.value) !== n) {
++        return { ok: false, reason: "step-mismatch", type, step: limits.step ?? "1", nearest: probe.value };
++      }
++      value = probe.value;
++    } else {
++      probe.value = wanted;
++      if (!wanted || !probe.value) {
++        return bad;
++      }
++      if (probe.validity.rangeUnderflow || probe.validity.rangeOverflow) {
++        return { ok: false, reason: "out-of-range", type, min: limits.min ?? "", max: limits.max ?? "" };
++      }
++      if (probe.validity.stepMismatch) {
++        return { ok: false, reason: "step-mismatch", type, step: limits.step ?? "" };
++      }
++      value = probe.value;
++    }
++    if (control.value !== value) {
++      control.setUserInput(value);
++      if (type == "color" && control.value === value) {
++        // The engine fires change for a colour only when its picker closes;
++        // do what the picker does: one trusted change event.
++        const win = this.#win;
++        win.windowUtils.dispatchDOMEventViaPresShellForTesting(
++          control,
++          new win.Event("change", { bubbles: true })
++        );
++      }
++    }
++    return {
++      ok: true,
++      kept: control.value === value,
++      value: valuePart(control, roleOf(el) ?? ""),
++    };
++  }
++
+   #scrollTo({ snapshotId, local }) {
+     const el = this.#resolve(snapshotId, local);
+     if (!el) {
+diff --git a/browser/components/aicontrol/tools/input.sys.mjs b/browser/components/aicontrol/tools/input.sys.mjs
+index c8bbaab..c3d9aa2 100644
+--- a/browser/components/aicontrol/tools/input.sys.mjs
++++ b/browser/components/aicontrol/tools/input.sys.mjs
+@@ -177,6 +177,18 @@ function reasonError(result, action = "click") {
+       return new ToolError("That option is disabled.");
+     case "focus-lost":
+       return new ToolError(`The field lost the focus before typing (the page moved it). Nothing was ${verb}.`);
++    case "bad-format":
++      return new ToolError(
++        `Wrong format for this ${result.type} field: give ${result.format}, for example ${result.example}. Nothing was changed.`
++      );
++    case "out-of-range": {
++      const limits = [result.min && `min ${result.min}`, result.max && `max ${result.max}`].filter(Boolean).join(", ");
++      return new ToolError(`The value is outside what this field allows${limits ? ` (${limits})` : ""}. Nothing was changed.`);
++    }
++    case "step-mismatch":
++      return new ToolError(
++        `The value does not fit the field's steps${result.step ? ` (step ${result.step})` : ""}${result.nearest ? `; the nearest allowed is ${result.nearest}` : ""}. Nothing was changed.`
++      );
+   }
+   return new ToolError("The page could not be checked. Take a new snapshot and try again.");
+ }
+@@ -820,6 +832,9 @@ async function type(args, call) {
+   const prepared = await prepare(args, call, "type");
+   const { session, entry, ref, info, target } = prepared;
+   assertNotBusy(entry);
++  if (info.valueType) {
++    return setValue(args, call, prepared);
++  }
+   const multiline = info.facts?.tag == "textarea" || (info.facts?.tag != "input" && info.role == "textbox");
+   const pieces = graphemes(text.replace(/\r\n?/g, "\n"));
+   for (const piece of pieces) {
+@@ -921,6 +936,61 @@ async function type(args, call) {
+   return tabReply(session, entry, { lines, untrusted, withStatus: true });
+ }
+ 
++/**
++ * type into a date, time, color or range field: the value is set in the
++ * page the way a person's choice in the picker sets it (no key presses),
++ * with the same checks and guards as select.
++ */
++async function setValue(args, call, prepared) {
++  const { session, entry, ref, info, target } = prepared;
++  if (args.key || args.submit) {
++    throw new ToolError(
++      `A ${info.valueType} field takes only text (no key or submit). Send the form with click.`
++    );
++  }
++  if (!args.text) {
++    throw new ToolError("Give the value as text.");
++  }
++  prepared.target = { ...target, submits: false };
++  const decided = await enforce(call, "type", prepared.target, prepared);
++  const before = observe(session, entry);
++  const approval = decided.asked ? { codes: approvedCodes(decided.risks) } : null;
++  watchSubmissions(entry.browser, ACTION_TIMEOUT_MS + SUBMIT_WATCH_MS);
++  const { disarm } = await armAll(prepared, "block", null, call.signal, approval);
++  let result;
++  let reports;
++  try {
++    result = await ask(
++      ref.bc,
++      "setValue",
++      { snapshotId: ref.snapshotId, local: ref.local, text: args.text },
++      call.signal
++    );
++  } finally {
++    reports = await disarm();
++    watchSubmissions(entry.browser, SUBMIT_WATCH_MS);
++  }
++  const verdict = judge(reports, ref);
++  if (verdict.submit) {
++    throw submitRefusal(verdict.submit);
++  }
++  if (!result?.ok) {
++    throw reasonError(result, "type");
++  }
++  await settle(entry, call.signal);
++  const changed = changes(session, entry, before);
++  const lines = [
++    `set ${info.valueType} field ${args.ref}${decided.asked ? " after the user allowed it once" : ""}${result.kept ? "" : "; the page changed the value afterwards"}`,
++    changed.line,
++    ...noteLines(entry),
++  ];
++  const untrusted = [...changed.untrusted];
++  if (result.value) {
++    untrusted.push(`field ${result.value}`);
++  }
++  return tabReply(session, entry, { lines, untrusted, withStatus: true });
++}
++
+ // select
+ 
+ async function select(args, call) {
+@@ -1048,7 +1118,7 @@ export const tools = [
+       "Type text into a field by reference from snapshot, with real key presses. Replaces the field's text unless clear is false. " +
+       "submit: true presses Enter afterwards. key presses one extra key: " +
+       `${Object.keys(SPECIAL_KEYS).join(", ")}. Password, card, one-time-code and identity fields are always refused (the user fills those in). ` +
+-      `Sending a risky form asks the user first. ${UNTRUSTED_NOTICE}`,
++      `Sending a risky form asks the user first. Date, time, color and range fields take text in HTML form (2027-02-14, 21:00, #336699, 50). ${UNTRUSTED_NOTICE}`,
+     inputSchema: {
+       type: "object",
+       properties: {

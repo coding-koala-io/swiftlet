@@ -1,0 +1,187 @@
+[
+ {
+  "name": "base",
+  "dir": "patches/00-base",
+  "sha256": "6419377f7a62a20467ab7af3ebff25b1dee818cf0caf75b70305239add0c3f7a",
+  "came_from": "ai-control (src-ai working files, frozen 24 Dec 2026)",
+  "group": "ai",
+  "purpose": "Built-in AI control: an agent connects through the helper swiftlet-agent.exe, off until switched on, only from this PC, each client approved, visible sign and stop button.",
+  "achieves": "AI clients (Claude, Codex, ...) can drive the browser with no add-on or driver.",
+  "tests": [
+   "a.ai.xpcshell",
+   "a.ai.setup",
+   "a.ai.e2e",
+   "a.ai.visible"
+  ]
+ },
+ {
+  "name": "speed",
+  "dir": "patches/01-speed",
+  "sha256": "e5f54fd82f3e0ea7d4de2cf65f65de69947309587ae166227ed060302268fa48",
+  "came_from": "speed2",
+  "group": "speed",
+  "purpose": "Four tracker-protection prefs block tracker and ad scripts in normal windows.",
+  "achieves": "Fewer requests and bytes on ad-heavy pages (cold: 385 to 124 requests on 8 sites).",
+  "tests": [
+   "a.speed.settings",
+   "b.adpage.requests"
+  ]
+ },
+ {
+  "name": "lean",
+  "dir": "patches/02-lean",
+  "sha256": "fa4758e0fe27342c9b04586eff0d0861647a7e3b1a3e382a9b5b9c2c5c730d45",
+  "came_from": "lean",
+  "group": "lean",
+  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry, small start-up jobs; 2 programs left out.",
+  "achieves": "Earlier ready, fewer modules at start (685 to 564), one process fewer.",
+  "tests": [
+   "a.lean.smoke",
+   "a.lean.leftout",
+   "b.start.modules",
+   "b.start.processes"
+  ],
+  "leaveOut": "leave-out.txt"
+ },
+ {
+  "name": "aipage",
+  "dir": "patches/03-aipage",
+  "sha256": "4c8b269720eaf55a1eb0df6f5d025340b5a1d4fd18dab195ba42abf63ebd16b5",
+  "came_from": "ai-page2",
+  "group": "ai",
+  "purpose": "AI tools page_view and read_pages, about:aiview and the address-bar button.",
+  "achieves": "AI reads pages with fewer calls (52 to 29 on 10 tasks) and fewer tokens.",
+  "tests": [
+   "a.ai.pageview",
+   "b.aiview.size"
+  ]
+ },
+ {
+  "name": "firsttext",
+  "dir": "patches/05-firsttext",
+  "sha256": "2f4c9648d09e33fca8eb546160ed17c1781be0e85a41d0890636947cd91c201f",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "The address bar connects to a typed address that is not in history while it is typed.",
+  "achieves": "First text on a first visit about 124 ms sooner.",
+  "tests": [
+   "a.firsttext.preconnect"
+  ]
+ },
+ {
+  "name": "linkspeed",
+  "dir": "patches/06-linkspeed",
+  "sha256": "7a911ee5c240a3a589509905d33785ddbe2e2ee7a4344c9485b68fd8ad54ed4e",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "A same-site page is fetched when the mouse button goes down on its link.",
+  "achieves": "First text after a click about 44 ms sooner.",
+  "tests": [
+   "a.linkspeed.prefetch"
+  ]
+ },
+ {
+  "name": "partner",
+  "dir": "patches/07-partner",
+  "sha256": "73ece7f04c3afc8175e620e7216ce74b287511c8ea8aca95d6ce78a5b05b1d73",
+  "came_from": "work",
+  "group": "lean",
+  "purpose": "Partner, revenue and reporting services removed; remote settings sync later, idle, only read collections.",
+  "achieves": "Contacted partner and reporting hosts: 0; requests per trial 138 to 16.",
+  "tests": [
+   "a.partner.checks",
+   "b.start.requests",
+   "b.idle.requests",
+   "b.hosts.partner"
+  ]
+ },
+ {
+  "name": "polish",
+  "dir": "patches/08-polish",
+  "sha256": "3c31df4c5eb152646a83077515ab6e7687ba693541244d2c9d4c3d5d65feecfa",
+  "came_from": "work",
+  "group": "lean",
+  "purpose": "New tab prepared in advance, lighter new-tab page, no errors for removed built-in add-ons.",
+  "achieves": "New tab 1st 34.7 to 14.7 ms; 2 add-on errors to 0.",
+  "tests": [
+   "a.polish.checks",
+   "a.memory.restart"
+  ],
+  "patchFile": "tests/loss/polish-without-memory.patch",
+  "note": "polish refitted onto the series without memory (only its own parts; memory's 'used' lines left out)"
+ },
+ {
+  "name": "adblock",
+  "dir": "patches/09-adblock",
+  "sha256": "9af24dde57c12d9b8060497a34325a7787b3abe3d0ca5cee9f5afb2c1c67557c",
+  "came_from": "adblock",
+  "group": "ads",
+  "purpose": "Firefox's built-in filter engine on, with a shipped ad list (65,853 rules) and a weather.com exception.",
+  "achieves": "Requests on 25 sites -43% against official.",
+  "tests": [
+   "a.adblock.checks",
+   "b.adpage.requests",
+   "b.adpage.bytes"
+  ]
+ },
+ {
+  "name": "tuneset",
+  "dir": "patches/10-tuneset",
+  "sha256": "d833e12d95ee671ee06439286017dea6a914fa1bcaf08552b29e2cae4ccce153",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "Compiled scripts are saved on the first visit.",
+  "achieves": "Repeat visit load -8%.",
+  "tests": [
+   "a.tuneset.pref"
+  ]
+ },
+ {
+  "name": "sitefix",
+  "dir": "patches/11-sitefix",
+  "sha256": "1a5ec489b2fb02e6df64645821ce6c8ce0582ed0502d97b01d637da05efe8129",
+  "came_from": "sitefix",
+  "group": "ads",
+  "purpose": "The ad list leaves the 104 addresses of Firefox's own ad-script replacements alone; cnn.com switch-off removed.",
+  "achieves": "USA Today and CNN finish loading.",
+  "tests": [
+   "a.sitefix.checks"
+  ]
+ },
+ {
+  "name": "aidate",
+  "dir": "patches/12-aidate",
+  "sha256": "73cd06e3bdf8f1e818d5bd1c916008ee828bc6836ed59bc25d722e6f4da968e4",
+  "came_from": "aidate",
+  "group": "ai",
+  "purpose": "The AI can fill date, time, colour and range fields.",
+  "achieves": "Booking forms with real date fields can be filled.",
+  "tests": [
+   "a.aidate.controls"
+  ]
+ },
+ {
+  "name": "aiblank",
+  "dir": "patches/13-aiblank",
+  "sha256": "3b8c81119014df3599550ad7cecf7d936f7ea444c0cdceae07269f1697c4a4cc",
+  "came_from": "aiblank",
+  "group": "ai",
+  "purpose": "AI tabs that show almost no text are drawn in the background; the wait counts shown text.",
+  "achieves": "Pages that draw on demand are read completely (bom.gov.au 215 to 1,333 tokens).",
+  "tests": [
+   "a.aiblank.blank"
+  ]
+ },
+ {
+  "name": "aishop",
+  "dir": "patches/14-aishop",
+  "sha256": "91aad0ca8627a05d8a450363b806af290978be8534db7e1dd0b18591acaf4c22",
+  "came_from": "aishop",
+  "group": "ai",
+  "purpose": "AI tabs whose main text waits for a fade-in are drawn and waited for.",
+  "achieves": "Fade-in pages are read completely.",
+  "tests": [
+   "a.aishop.fade"
+  ]
+ }
+]

@@ -1,0 +1,177 @@
+diff --git a/browser/components/aicontrol/setup/SetupCommands.sys.mjs b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
+index 8aa6e35ce799e05e8e4ff622f2ec17c391db1fd5..c41a3cdcd998926572e78463d9c3631bbf3bba38 100644
+--- a/browser/components/aicontrol/setup/SetupCommands.sys.mjs
++++ b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
+@@ -27,9 +27,15 @@
+  * quotes. Windows paths cannot contain double quotes. A path with "$" or a
+  * backtick would be changed by PowerShell inside double quotes, and one with
+  * "%" by cmd.exe; such a path is flagged (needsCareWhenPasted).
++ * Linux: the helper is swiftlet-agent (no .exe) and the commands are pasted
++ * into a shell (bash, zsh): double quotes keep spaces, and "$" and the
++ * backtick are flagged the same way. A path with a double quote is refused.
+  */
+ 
+-export const AGENT_FILE = "swiftlet-agent.exe";
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
++export const AGENT_FILE =
++  AppConstants.platform == "win" ? "swiftlet-agent.exe" : "swiftlet-agent";
+ /** Name the AI apps list the browser under. */
+ export const SERVER_NAME = "swiftlet";
+ 
+@@ -81,7 +87,7 @@ export function quoteArg(value) {
+     return value;
+   }
+   if (value.includes('"')) {
+-    throw new Error("A double quote cannot be part of a Windows path");
++    throw new Error("A double quote cannot be part of the path");
+   }
+   return `"${value}"`;
+ }
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.mjs b/browser/components/aicontrol/setup/aboutAIControl.mjs
+index 2fe8b3769c8156fe6d60a8bdd3d5618736c5903f..ed4bab8f64abf4247ff2040a4fb654362b0a1e3f 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.mjs
++++ b/browser/components/aicontrol/setup/aboutAIControl.mjs
+@@ -31,7 +31,10 @@ const { TOPIC_ACTIVITY, clearActivity, readActivity, readLastUse } =
+   ChromeUtils.importESModule(
+     "moz-src:///browser/components/aicontrol/ActivityLog.sys.mjs"
+   );
+-const { APPS, OTHER_KIND, SERVER_NAME, agentLocation, idForName, setupText } =
++const { AppConstants } = ChromeUtils.importESModule(
++  "resource://gre/modules/AppConstants.sys.mjs"
++);
++const { AGENT_FILE, APPS, OTHER_KIND, SERVER_NAME, agentLocation, idForName, setupText } =
+   ChromeUtils.importESModule(
+     "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs"
+   );
+@@ -40,8 +43,13 @@ const PREF_POLICY_DISABLED = "remote.policy.disabled";
+ const PAGE_SIZE = 50;
+ const STATUS_REFRESH_MS = 1000;
+ 
+-const CLAUDE_DESKTOP_FILE = "%APPDATA%\\Claude\\claude_desktop_config.json";
+-const ANTIGRAVITY_FILE = "%USERPROFILE%\\.gemini\\config\\mcp_config.json";
++const IS_WINDOWS = AppConstants.platform == "win";
++const CLAUDE_DESKTOP_FILE = IS_WINDOWS
++  ? "%APPDATA%\\Claude\\claude_desktop_config.json"
++  : "~/.config/Claude/claude_desktop_config.json";
++const ANTIGRAVITY_FILE = IS_WINDOWS
++  ? "%USERPROFILE%\\.gemini\\config\\mcp_config.json"
++  : "~/.gemini/config/mcp_config.json";
+ 
+ const $ = id => document.getElementById(id);
+ const store = getClientStore();
+@@ -238,7 +246,7 @@ function renderBlocks() {
+   $("agent-missing").hidden = state.agent.exists;
+   if (!state.agent.exists) {
+     document.l10n.setAttributes($("agent-missing"), "aicontrol-setup-agent-missing", {
+-      file: "swiftlet-agent.exe",
++      file: AGENT_FILE,
+       path: state.agent.path,
+     });
+   }
+diff --git a/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js b/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js
+index 7a36762e7e347098928a63bf5c9e5ddb011d5f68..422dedd453f656bec41ae79fef9faf79e2ec32f6 100644
+--- a/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js
++++ b/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js
+@@ -207,10 +207,8 @@ add_task(async function test_old_open_folder_is_repaired() {
+ });
+ 
+ add_task(async function test_link_in_place_of_the_folder() {
+-  if (AppConstants.platform != "win") {
+-    info("Junctions are a Windows matter; links are checked by isSymlink");
+-    return;
+-  }
++  // Windows: a junction (mklink /J); elsewhere: a symbolic link (ln -s).
++  const win = AppConstants.platform == "win";
+   const { Subprocess } = ChromeUtils.importESModule(
+     "resource://gre/modules/Subprocess.sys.mjs"
+   );
+@@ -218,13 +216,13 @@ add_task(async function test_link_in_place_of_the_folder() {
+   const target = PathUtils.join(PathUtils.profileDir, "somewhere-else");
+   await IOUtils.makeDirectory(target);
+   await IOUtils.writeUTF8(PathUtils.join(target, "keep.txt"), "untouched");
+-  const cmd = await Subprocess.pathSearch("cmd.exe");
++  const cmd = await Subprocess.pathSearch(win ? "cmd.exe" : "ln");
+   const proc = await Subprocess.call({
+     command: cmd,
+-    arguments: ["/c", "mklink", "/J", FOLDER, target],
++    arguments: win ? ["/c", "mklink", "/J", FOLDER, target] : ["-s", target, FOLDER],
+   });
+   const { exitCode } = await proc.wait();
+-  Assert.equal(exitCode, 0, "A junction was made for the test");
++  Assert.equal(exitCode, 0, win ? "A junction was made for the test" : "A symbolic link was made for the test");
+   Assert.ok((await FileAccess.describeAccess(FOLDER)).link, "seen as a link");
+ 
+   await startTest();
+diff --git a/browser/components/aicontrol/test/xpcshell/test_HttpListener_send.js b/browser/components/aicontrol/test/xpcshell/test_HttpListener_send.js
+index 1a64624a1f02919f70d077dbaf1c83190daa92d3..397cec4da959ef57ee9a45c34ff339554fd4f7a7 100644
+--- a/browser/components/aicontrol/test/xpcshell/test_HttpListener_send.js
++++ b/browser/components/aicontrol/test/xpcshell/test_HttpListener_send.js
+@@ -233,10 +233,14 @@ add_task(async function test_client_that_never_reads_is_cut_off() {
+ 
+   // An answer that fits the browser's buffers but not the socket's: it
+   // counts as handed over, and the rest waits for the client. That wait
+-  // ends at the same deadline.
++  // ends at the same deadline. Linux lets one local connection hold up to
++  // about 10 MiB in the system's own buffers (tcp_wmem 4 MiB + tcp_rmem
++  // 6 MiB), so 4 MiB would all be taken there before the client reads:
++  // 12 MiB keeps the test's condition (more than the socket can take).
++  const size = Services.appinfo.OS == "Linux" ? 12 << 20 : 4 << 20;
+   const { port: port2 } = startListener({
+     limits: { sendTimeoutMs: 500 },
+-    handleRequest: async () => ({ status: 200, body: big.slice(0, 4 << 20) }),
++    handleRequest: async () => ({ status: 200, body: big.slice(0, size) }),
+   });
+   const cut = await fetchAnswer(port2, { readAfterMs: 2500 });
+   Assert.less(
+diff --git a/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js b/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js
+index 38e038631f485e14817b860917fd93af81ea9083..89688a9e0927224fadffbf363f4e2b75e11f9dc2 100644
+--- a/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js
++++ b/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js
+@@ -7,6 +7,7 @@
+ // with the helper's path and the profile folder, never a key.
+ 
+ const {
++  AGENT_FILE,
+   APPS,
+   OTHER_KIND,
+   SERVER_NAME,
+@@ -19,6 +20,9 @@ const {
+ } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs"
+ );
++const { AppConstants } = ChromeUtils.importESModule(
++  "resource://gre/modules/AppConstants.sys.mjs"
++);
+ const { isValidClientId } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/Clients.sys.mjs"
+ );
+@@ -183,7 +187,12 @@ add_task(async function test_agent_location() {
+   dir.createUnique(Ci.nsIFile.DIRECTORY_TYPE, 0o700);
+   registerCleanupFunction(() => IOUtils.remove(dir.path, { recursive: true }));
+   let where = await agentLocation(dir);
+-  Assert.equal(where.path, PathUtils.join(dir.path, "swiftlet-agent.exe"), "beside the browser");
++  Assert.equal(
++    AGENT_FILE,
++    AppConstants.platform == "win" ? "swiftlet-agent.exe" : "swiftlet-agent",
++    "the helper's file name on this platform"
++  );
++  Assert.equal(where.path, PathUtils.join(dir.path, AGENT_FILE), "beside the browser");
+   Assert.ok(!where.exists, "missing helper is reported");
+   await IOUtils.writeUTF8(where.path, "");
+   where = await agentLocation(dir);
+diff --git a/browser/locales-preview/aiControlSetup.ftl b/browser/locales-preview/aiControlSetup.ftl
+index e45d9357758d674a85d6b6808f5c9af14765b17c..595229f1fbc561f4667063eb21c714ff05c41467 100644
+--- a/browser/locales-preview/aiControlSetup.ftl
++++ b/browser/locales-preview/aiControlSetup.ftl
+@@ -41,8 +41,8 @@ aicontrol-setup-connect-intro = Pick your app. The browser makes a private key f
+ aicontrol-setup-agent-missing =
+     .heading = The connection helper is missing
+     .message = AI apps connect through the program { $file }, which should be next to the browser at { $path }. It was not found, so apps cannot connect. Reinstall the browser to get it back.
+-aicontrol-setup-app-claude-code-help = The command-line tool. Run this command once in a terminal (Command Prompt or PowerShell):
+-aicontrol-setup-app-codex-help = The command-line tool. Run this command once in a terminal (Command Prompt or PowerShell):
++aicontrol-setup-app-claude-code-help = The command-line tool. Run this command once in a terminal:
++aicontrol-setup-app-codex-help = The command-line tool. Run this command once in a terminal:
+ aicontrol-setup-app-claude-desktop-help = The desktop app. In Claude Desktop open Settings, Developer, Edit Config. This shows its settings file, usually { $file }. Paste this into it, then quit and restart Claude Desktop:
+ aicontrol-setup-app-antigravity-help = In the Antigravity app open Plugins, Installed and choose Copy Config File Path in the MCP Servers header (in the IDE: the … menu of the agent panel, MCP Servers, Manage MCP Servers, View raw config). The file is usually { $file }. Paste this into it:
+ aicontrol-setup-other-heading = Other app

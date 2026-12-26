@@ -1,0 +1,21 @@
+diff --git a/browser/components/urlbar/UrlbarParentController.sys.mjs b/browser/components/urlbar/UrlbarParentController.sys.mjs
+--- a/browser/components/urlbar/UrlbarParentController.sys.mjs
++++ b/browser/components/urlbar/UrlbarParentController.sys.mjs
+@@ -997,9 +997,15 @@
+                 this.browserWindow
+               );
+             }
+-          } else if (result.autofill) {
++          } else if (
++            result.autofill ||
++            result.type == lazy.UrlbarShared.RESULT_TYPE.URL
++          ) {
++            // Also pre-warm the connection for a typed or pasted address that
++            // is not in history (heuristic URL result): otherwise its name
++            // lookup, connection and TLS set-up all start only after Enter.
+             const { url } = lazy.UrlbarUtils.getUrlFromResult(result);
+-            if (!url) {
++            if (!url || !/^https?:/.test(url)) {
+               return;
+             }
+ 

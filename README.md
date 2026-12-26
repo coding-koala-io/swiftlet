@@ -1,0 +1,247 @@
+# Swiftlet
+
+**Based on Mozilla Firefox source code. Not made by, affiliated with or endorsed by Mozilla.**
+"Firefox" is Mozilla's trademark and is used here only to say what Swiftlet is built from.
+
+**Version 0.1.0, an early version.** 0.1.0 needs Firefox 162.0.2. Expect rough edges; please
+report problems (see "Report a problem" below).
+
+Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and less processor
+time, blocks ads, and has a built-in AI control that an AI app on your own computer can use, but
+only when you turn it on.
+
+Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
+`swiftlet-0.1.0-windows-x64.zip`, `swiftlet-0.1.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+
+## What it is, and what it is not
+
+- **It is** your own copy of the official Firefox, changed on your own PC. The installer takes
+  the Firefox you already have, makes a copy, and applies our changes to the JavaScript, CSS and
+  settings inside that copy. Mozilla's program files stay byte for byte as Mozilla made them.
+  This download holds no Mozilla program.
+- **It is not** a separate engine or a fork compiled from source. Pages render exactly as in
+  Firefox of the same version.
+- It lives in its own folder with its own profile. Your normal Firefox and its profile are never
+  touched.
+- What changes (details in `patches/README.md`):
+  - tabs you have not used for a while go to sleep;
+  - fewer background jobs and no partner or reporting services at start;
+  - an ad list, made on your PC from public lists;
+  - the AI control (off until you turn it on);
+  - its own name and icon.
+
+## Measured numbers
+
+These come from our own test runs against official Firefox 162.0.2 on the same PC. Settings:
+alternating pairs, a new temporary profile for each run, local and public test sites. Ratios are
+"official divided by Swiftlet", so above 1 means Swiftlet uses less or is faster. The 95 % range is
+in brackets.
+
+Windows, with visible windows (Windows 11, 25 Dec 2026):
+
+| measure | result |
+|---|---|
+| start with a used profile: memory | 1.30x less [1.29, 1.31] |
+| start with a used profile: processor time | 1.36x less [1.31, 1.41] |
+| start with a used profile: start-up jobs done | 1.15x sooner [1.11, 1.19] |
+| start: window painted, start page shown | no difference shown |
+| first visit to a set of public sites: processor time | 1.35x less [1.12, 1.62] |
+| first visit to a set of public sites: memory | 1.22x less [1.14, 1.29] |
+| first visit to a set of public sites: requests | 84 fewer [32, 137] |
+| 10 news tabs, 3 minutes later: memory | 2.53x less [1.61, 3.98] (tabs asleep) |
+| 30 news tabs, 3 minutes later: memory | 5.52x less [4.93, 6.18] (tabs asleep) |
+| new tab opens | 2.29x faster [1.33, 3.95] |
+| idle for 15 minutes after start: processor time | 34 % less [27, 40] (headless run) |
+| idle for 15 minutes: internet requests | 0 (official: 5) (headless run) |
+| tab switch | 1 to 3 ms slower in our first runs; no difference shown in a later one (12 pairs, 1.06x [0.95, 1.17]) |
+
+Linux (x86_64, headless and Xvfb in WSL, 26 Dec 2026):
+
+| measure | result |
+|---|---|
+| 10 tabs, after 12 minutes: memory (USS) | 1.73x to 1.80x less (3 pairs) |
+| 30 tabs, after 12 minutes: memory (USS) | 3.00x to 3.06x less (3 pairs) |
+| first window painted, each browser with its own used profile | 1.18x sooner [1.17, 1.19] |
+
+The memory savings come mostly from sleeping tabs. A sleeping tab reloads when you show it again.
+In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for public sites.
+
+## What you need
+
+- **Windows 10 or 11, 64-bit**, or **Linux x86_64**.
+- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.1.0 needs
+  Firefox 162.0.2. Each release says its Firefox version in its release notes and in
+  `CHANGELOG.md`; the file name holds only Swiftlet's own version.
+  - Windows: the normal installed Firefox (`C:\Program Files\Mozilla Firefox`).
+  - Linux: Mozilla's `firefox-<version>.tar.xz` from mozilla.org, unpacked. A Firefox from your
+    distribution's packages is a different build and is not supported.
+  If you have another version, the installer stops and tells you so in one sentence.
+- **Python 3.12 or newer.** Swiftlet uses it to build itself and to update.
+  - Windows: from python.org ("Install for this user" is enough).
+  - Linux: `python3` from your distribution's packages.
+  If Python is missing, the installer says so in one sentence. Swiftlet does not include or
+  download Python.
+- **The internet, once, at install.** The installer downloads the public ad lists (EasyList and
+  the uBlock filters). Each update downloads them again.
+
+## Check the download
+
+`SHA256SUMS` (on the Releases page) holds the SHA-256 of each release file. Put it in the same
+folder as the file you downloaded, then:
+
+- Windows (PowerShell): `Get-FileHash .\swiftlet-0.1.0-windows-x64.zip -Algorithm SHA256`
+  and compare the result with the line for that file in `SHA256SUMS` (the case of the letters
+  does not matter).
+- Linux: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK` for your file.
+
+## Install on Windows
+
+1. Unpack `swiftlet-<version>-windows-x64.zip` into any folder.
+2. Open your own PowerShell window: Start menu, type "PowerShell", open Windows PowerShell.
+   (Do not run it from inside an app installed from the Microsoft Store: Windows then hides the
+   Start menu shortcut.)
+3. Run this (put in the folder you unpacked to):
+
+       powershell -NoProfile -ExecutionPolicy Bypass -File "<unpacked folder>\install.ps1"
+
+4. Wait about two minutes. It checks your Firefox and Python, downloads the ad lists, builds
+   Swiftlet, and starts it once without a window to check it.
+
+Swiftlet now has:
+
+- the browser in `%LOCALAPPDATA%\Swiftlet` (you can run it but not change it; only the update
+  changes it);
+- your profile (bookmarks, history, settings, passwords) in `%LOCALAPPDATA%\Swiftlet profile`.
+  Only you, SYSTEM and Administrators can open it;
+- a "Swiftlet" shortcut on your desktop and in your Start menu.
+
+No administrator rights, no registry changes, and it is not made your default browser.
+Options: `-Target "<folder>"` for another folder, `-Firefox "<folder>"` if Firefox is elsewhere,
+`-Python "<folder of python.exe>"`, `-NoShortcuts`. `-Help` lists them all. Installing again
+keeps your profile.
+
+**Windows may warn** that the scripts or `swiftlet-agent.exe` (the AI helper) are from an
+unknown publisher. They are not signed. Mozilla's own files keep Mozilla's signature.
+
+## Install on Linux
+
+1. Unpack Mozilla's Firefox: `tar -xJf firefox-<version>.tar.xz` (gives a folder `firefox`).
+2. Unpack Swiftlet: `tar -xJf swiftlet-<version>-linux-x86_64.tar.xz`.
+3. Run:
+
+       swiftlet-<version>-linux-x86_64/install.sh --official firefox
+
+4. Wait about two minutes. It checks the Firefox version and Python, downloads the ad lists,
+   builds Swiftlet and starts it once without a window to check it.
+
+Swiftlet is now in `~/.local/opt/swiftlet`, with its profile in `~/.local/share/swiftlet/profile`,
+a start command `~/.local/bin/swiftlet`, and a "Swiftlet" entry in your desktop's menu. No root.
+Options: `--prefix`, `--profile`, `--python` (`--help` lists them).
+
+## Update
+
+Swiftlet does not update itself. Mozilla's updates for your normal Firefox do not reach it.
+
+- **Ad list and a new Firefox of the same version line:** close Swiftlet, then
+  - Windows: double-click `Swiftlet update.cmd` in `%LOCALAPPDATA%\Swiftlet`;
+  - Linux: `~/.local/opt/swiftlet/update.sh` (add `--official <folder>` for a newly unpacked
+    Firefox).
+  It downloads the ad lists again (at most once in 20 hours; the old list stays if a download
+  fails). It rebuilds Swiftlet if Firefox or the list is new. If our changes do not fit the new
+  Firefox, the old Swiftlet stays, and one sentence says what to do.
+- **A new Firefox version:** each Swiftlet release is made for one Firefox version. When Mozilla
+  releases a new one, wait for the Swiftlet release made for it, then install that one over the
+  old one. Your profile stays. Security fixes arrive only this way, so check for new releases.
+
+## Uninstall
+
+- Windows, from your own PowerShell window:
+
+      powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Swiftlet\uninstall.ps1"
+
+- Linux: `~/.local/opt/swiftlet/uninstall.sh`
+
+This removes the browser, the shortcuts or menu entry, and keeps your profile. Add
+`-RemoveProfile` (Windows) or `--remove-profile` (Linux) to delete the profile too. This cannot
+be undone. Swiftlet must be closed first.
+
+## Connect an AI app
+
+1. In Swiftlet, click the "AI control" button in the toolbar, or open `about:ai-control`.
+2. Turn AI control on and pick your app. The page shows the exact command or settings block,
+   with your folders filled in. Copy it from there. It never contains a key.
+3. With the default folders it looks like this:
+   - Claude Code, Windows:
+
+         claude mcp add --transport stdio --scope user swiftlet -- "%LOCALAPPDATA%\Swiftlet\firefox\swiftlet-agent.exe" --client claude-code --profile "%LOCALAPPDATA%\Swiftlet profile"
+
+   - Codex, Windows:
+
+         codex mcp add swiftlet -- "%LOCALAPPDATA%\Swiftlet\firefox\swiftlet-agent.exe" --client codex --profile "%LOCALAPPDATA%\Swiftlet profile"
+
+   - On Linux the helper is `~/.local/opt/swiftlet/firefox/swiftlet-agent` and the profile
+     `~/.local/share/swiftlet/profile`.
+4. Restart the AI app. Each new app must be approved once in Swiftlet.
+
+While the AI is connected, Swiftlet shows a visible sign and a stop button. Before paying or
+sending anything, the AI must ask you. The AI cannot open addresses on your own PC (localhost and
+the like) unless you list them in the hidden setting `browser.aicontrol.allowedLocalAddresses`
+(about:config, for example `127.0.0.1:3000,localhost:3000`).
+
+Tested: Claude Code controlling Swiftlet through this helper, started with a temporary connection.
+Not tested with the real apps: the `claude mcp add` command itself, Codex, and other apps (only
+the helper with a test client).
+
+## What it still contacts
+
+Swiftlet keeps Firefox's protections and some of its services. From the settings in the built
+copy and our network tests (in a 15-minute idle test with one local page and a used profile it
+made no internet request we could see; official Firefox made 5):
+
+- **Google Safe Browsing**, to warn about dangerous sites and downloads, through the key built
+  into Mozilla's Firefox (`safebrowsing.googleapis.com`, `sb-ssl.google.com`). It stays on.
+- **Crash reports to Mozilla**, only if Firefox's crash window appears and you choose to send
+  one. Swiftlet does not change the crash program, and does not ask about unsent reports.
+- **The add-ons site** (`addons.mozilla.org` and its update check) when you look for, install
+  or update add-ons, and Firefox's add-on block list.
+- **Mozilla account and sync** (`accounts.firefox.com`), only if you sign in.
+- **DRM**: when a site needs protected video, Firefox's plug-in check (`aus5.mozilla.org`) and
+  the Widevine download from Google (Windows; DRM is off on Linux).
+- **Mozilla's settings server** for the security lists Firefox keeps up to date (for example
+  the add-on block list), from 2 minutes after start, at an idle moment.
+- **The ad lists**, from their publishers, at install and at each update.
+
+Turned off: telemetry upload, studies and experiments, partner and sponsored suggestions,
+region lookup, captive-portal and connectivity checks, and Firefox's own app update (Swiftlet
+updates by hand, see Update).
+
+## Limits
+
+- **Not made by, affiliated with or endorsed by Mozilla.**
+- **No automatic updates.** You update by hand (see Update). Until you install the Swiftlet
+  release for a new Firefox version, you do not get that version's security fixes.
+- **Unsigned programs.** The scripts and the AI helper are not signed, so Windows may warn.
+- **Video on Linux:** H.264 video (most video sites) plays only if your system has the ffmpeg
+  libraries. Swiftlet does not fetch Mozilla's OpenH264 plug-in by itself. DRM video (some
+  streaming sites) is off on Linux, as in official Firefox of the same build.
+- **Windows: Task Manager and file Properties still say Firefox**, because Mozilla's program
+  files are not changed. Shortcuts carry Swiftlet's icon.
+- **Tabs sleep.** A sleeping tab reloads when shown; a form you had half filled in may be lost if
+  the site does not keep it.
+
+## Report a problem
+
+- A bug: open an issue on GitHub (the "Bug report" form asks for what is needed).
+- A security problem: see `SECURITY.md` (use "Report a vulnerability" on the project's
+  Security tab on GitHub; not a public issue).
+
+## For developers
+
+This folder is the source project. `CONTRIBUTING.md` says how to build and test it, `UPDATE.md`
+how to move it to a new Firefox version, `THIRD-PARTY.md` lists the parts made by others, and
+`SECURITY.md` says how to report a security problem, `RELEASING.md` how a release is made.
+
+## Licence
+
+Mozilla Public License 2.0 (`LICENSE`). Parts made by others keep their own licences
+(`THIRD-PARTY.md`).

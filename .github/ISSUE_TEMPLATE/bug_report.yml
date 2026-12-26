@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in Swiftlet does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem? Do not open an issue: use "Report a vulnerability" on the Security tab.
+        Does the same happen in official Firefox of the same version? Then it belongs to Mozilla.
+  - type: input
+    id: version
+    attributes:
+      label: Swiftlet and Firefox version
+      placeholder: "Swiftlet 0.1.0, Firefox 162.0.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: ["Windows 11", "Windows 10", "Linux (say which below)"]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: The steps to see it. For an install problem, the installer's last lines.
+    validations:
+      required: true

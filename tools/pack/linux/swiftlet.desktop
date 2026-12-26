@@ -1,0 +1,22 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Swiftlet
+GenericName=Web Browser
+Comment=Fast, light web browser built on Mozilla Firefox
+Exec="@LAUNCHER@" %u
+Icon=swiftlet
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=swiftlet
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec="@LAUNCHER@" --new-window %u
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec="@LAUNCHER@" --private-window %u

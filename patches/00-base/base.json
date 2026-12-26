@@ -1,0 +1,525 @@
+{
+ "head": "240969af5975604545e2a230c17bcb3868808f45",
+ "files": {
+  "browser/app/profile/firefox.js": {
+   "status": "M",
+   "sha256": "ceaf978268a15c16839aabc5a7320d3104c9b9357a51d5b133d1090285c77f2a"
+  },
+  "browser/base/content/nsContextMenu.sys.mjs": {
+   "status": "M",
+   "sha256": "2c5de0fd3a13beda81970deae4862d0bc6e1b416df8ec91d3cb0e78a10d003db"
+  },
+  "browser/base/content/test/browser-performance/browser_startup.js": {
+   "status": "M",
+   "sha256": "88daf073fe2ba6821b3343cce48563113c3ae0da1769ee5b0e96c37a0711b781"
+  },
+  "browser/components/BrowserGlue.sys.mjs": {
+   "status": "M",
+   "sha256": "851f3fbf1e3be38db57f08d4192eab5c8e55d36fa6b35b18de49d0a140968834"
+  },
+  "browser/components/customizableui/CustomizableUI.sys.mjs": {
+   "status": "M",
+   "sha256": "5817bec5fccce35d4a6fa203b3efa36d43bbf9c4e018a7020268b40713896c88"
+  },
+  "browser/components/customizableui/CustomizableWidgets.sys.mjs": {
+   "status": "M",
+   "sha256": "c040e34e4e8de53d7f187bbaf37ddaed6ebb1e07a5fd16901f789106e6e42e6e"
+  },
+  "browser/components/enterprisepolicies/Policies.sys.mjs": {
+   "status": "M",
+   "sha256": "db66770a8f7c35929ffcc0eb539b5d3e25398eb610de28b44123e4b386288a7f"
+  },
+  "browser/components/moz.build": {
+   "status": "M",
+   "sha256": "3c0ddbb0b4304b5533a3f1045384913b9bca2cf6a47c02cc13b5e3043f58f82f"
+  },
+  "browser/locales/jar.mn": {
+   "status": "M",
+   "sha256": "78f9c3f429bfb92e55ca166ea6fa5f941aeb2264fbf52304d1cd8cc91faa294e"
+  },
+  "toolkit/components/formautofill/FormAutofillParent.sys.mjs": {
+   "status": "M",
+   "sha256": "2a58453e5b5f140da22a63a6895aa87e4dae4b1707fae22d2808d32ade2196dd"
+  },
+  "toolkit/components/passwordmgr/LoginHelper.sys.mjs": {
+   "status": "M",
+   "sha256": "378f1a7f89dff14a889dbadd1f574a718c8682055888ce07859075fba043adc5"
+  },
+  "toolkit/components/passwordmgr/LoginManagerAuthPrompter.sys.mjs": {
+   "status": "M",
+   "sha256": "d8d8acca2efdd147f6ae16c77306d906f68098d54039cf08b8d78d6ef39f0d69"
+  },
+  "toolkit/components/passwordmgr/LoginManagerParent.sys.mjs": {
+   "status": "M",
+   "sha256": "3a689ce0b3afb3e4cc592448f9541592c840d0eb5a01e3348099453005910001"
+  },
+  "toolkit/components/satchel/FormHistoryParent.sys.mjs": {
+   "status": "M",
+   "sha256": "5c8ae626a4a26ffb883066403559ba59cee9a44ae2fc4a823b170c63959b73d8"
+  },
+  "toolkit/mozapps/handling/ContentDispatchChooser.sys.mjs": {
+   "status": "M",
+   "sha256": "149b49e19cb32a3b651eed7b0a27dc34e5e83af817aa6cc3b249db6f99f8b497"
+  },
+  "browser/components/aicontrol/AIControl.sys.mjs": {
+   "status": "??",
+   "sha256": "5e42147fa185a2486c23e92c63f8ebd552ff1adcd7d768c1596c9b93760deded"
+  },
+  "browser/components/aicontrol/ActivityLog.sys.mjs": {
+   "status": "??",
+   "sha256": "68cb2ae0d42996dd3c45c570ed312f8432649ff6965f1d1703cf71c068f95b47"
+  },
+  "browser/components/aicontrol/ApprovalPrompt.sys.mjs": {
+   "status": "??",
+   "sha256": "b53307b997ee50ff2aea6b7787963572044178fe31b2fc243dca4a2015c02d15"
+  },
+  "browser/components/aicontrol/Clients.sys.mjs": {
+   "status": "??",
+   "sha256": "9c5f807eaa7140036aa8ce5e798dc3642c368bc539f4b0de7227a46289197571"
+  },
+  "browser/components/aicontrol/ConfirmPrompt.sys.mjs": {
+   "status": "??",
+   "sha256": "a978ba40c72266a33fa72e96cc2e173d7e80eedfc87f662c82719caaf25e9cd2"
+  },
+  "browser/components/aicontrol/FileAccess.sys.mjs": {
+   "status": "??",
+   "sha256": "4ff41458408312c9189ff8e82bedd5fa2c9fffeff86add8128f2636364988e9a"
+  },
+  "browser/components/aicontrol/Guard.sys.mjs": {
+   "status": "??",
+   "sha256": "79fbbd4c6d4f9019fe021c175d4ddcad091f5e4db8de06abb6aa270350f97fa6"
+  },
+  "browser/components/aicontrol/HttpGuard.sys.mjs": {
+   "status": "??",
+   "sha256": "ede82572c8533c3cfbe505677828734810345a1497be00da9051d1e50d9af55d"
+  },
+  "browser/components/aicontrol/HttpListener.sys.mjs": {
+   "status": "??",
+   "sha256": "58888e8fd1276dd4e13eb9311bae57665684a045b186edfa23aa4dcd07c4355a"
+  },
+  "browser/components/aicontrol/MCPServer.sys.mjs": {
+   "status": "??",
+   "sha256": "b22ad9d5244f8a35b67e6a95e4ff78be7f6809d75eb57a0dcb4685e345749335"
+  },
+  "browser/components/aicontrol/ToolRegistry.sys.mjs": {
+   "status": "??",
+   "sha256": "50ccd57173f11c24c7672d50cb63f86da292f4a5a36e317ee7e44f54ac0d9ec0"
+  },
+  "browser/components/aicontrol/actors/AIControlPageChild.sys.mjs": {
+   "status": "??",
+   "sha256": "d520cbd9a57b8893bd2925be3f00e1f42931155301562bd6cca5608c5bf80f0a"
+  },
+  "browser/components/aicontrol/actors/AIControlPageParent.sys.mjs": {
+   "status": "??",
+   "sha256": "c6bde86c460db8df29a3b3c9c839eb1d2e0fa4d3739507d979baef2b81f382ad"
+  },
+  "browser/components/aicontrol/jar.mn": {
+   "status": "??",
+   "sha256": "a082a4a9a269f47a39f648e6544104f4a313ba9dfd0404b8a87f7d90e8c3c7d7"
+  },
+  "browser/components/aicontrol/moz.build": {
+   "status": "??",
+   "sha256": "5bd7086bd1de37970e44231d95f72998cee6e30d0b68b3ad0e75865c1a0bb286"
+  },
+  "browser/components/aicontrol/setup/AboutAIControl.sys.mjs": {
+   "status": "??",
+   "sha256": "ff0ed9f64d105af9ecaae59000d0cb1f03da61a220e5ecb775e42432755f6b30"
+  },
+  "browser/components/aicontrol/setup/SetupCommands.sys.mjs": {
+   "status": "??",
+   "sha256": "244d373592d5b304b24d20a174cd20f6d51d09e427843c1d675a42904b400890"
+  },
+  "browser/components/aicontrol/setup/aboutAIControl.css": {
+   "status": "??",
+   "sha256": "ca3e7d6696836a80d74126727675735e83e65af567f1576c174b258b7e20f626"
+  },
+  "browser/components/aicontrol/setup/aboutAIControl.html": {
+   "status": "??",
+   "sha256": "4abec3b1fcfd2d3abb82f9078cd2c4f558a9b476dd970a78255bffdc85177218"
+  },
+  "browser/components/aicontrol/setup/aboutAIControl.mjs": {
+   "status": "??",
+   "sha256": "5b034b696963a63c347334be380df029f7bcf68ee26ca75350d8f231df464dfb"
+  },
+  "browser/components/aicontrol/test/browser/browser.toml": {
+   "status": "??",
+   "sha256": "f7ec2f020e0e37878bf368c93fe6fdb026523f456b8d76235fcc9e4dd282e5ea"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_confirm.js": {
+   "status": "??",
+   "sha256": "b091d876990d3440f9c940fb3e950d696cf985a7b364109b0a8be27c6e590fe5"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_fix3.js": {
+   "status": "??",
+   "sha256": "3cd4953e9ecf9f19ff29703345ee4cd170400d450878a91eb53520eaae8eab2f"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_fix4.js": {
+   "status": "??",
+   "sha256": "b9d6ab21964c9ba7045fad9979794b7e86c46c8400e8864c42057f556a16bf08"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_fix4_launch.js": {
+   "status": "??",
+   "sha256": "80ab8a2726dcdd4675cd39f4f5670543d8a7cf2946aa3371baba578a790fe803"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_input_stop.js": {
+   "status": "??",
+   "sha256": "c2688750e8ef399f8e08e09c623c9aa4f7191b3f56d18516f831144968a1196b"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_page.js": {
+   "status": "??",
+   "sha256": "3110a942d8426eee63b0588e7c0008577066fa4ffd6c4e86e92747aa12ccd24b"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_saved.js": {
+   "status": "??",
+   "sha256": "fb16b215f2527c6cbe22c657775f35af2f57e8a8cca799fb082249d90a77c4f9"
+  },
+  "browser/components/aicontrol/test/browser/browser_aicontrol_tabs.js": {
+   "status": "??",
+   "sha256": "0d2b75f50345d45f67807184b1e140e7101db287402eb90a0a26107dfc9b68e9"
+  },
+  "browser/components/aicontrol/test/browser/browser_r3_attack.js": {
+   "status": "??",
+   "sha256": "4c8f1f52aca79dfc0d6e0d17bcb811d744a55fc1bf880c3c69532fb9bec0e0d5"
+  },
+  "browser/components/aicontrol/test/browser/browser_r4.js": {
+   "status": "??",
+   "sha256": "0c2e4c44950b8c24b77a08b279668bf9a58e3ecc00fd6e503ff405f38dd6c18c"
+  },
+  "browser/components/aicontrol/test/browser/browser_r4_perm.js": {
+   "status": "??",
+   "sha256": "363d3ff6de758e168ce3af1ae2369c46055f176e5519024c023b6d87be1af3ba"
+  },
+  "browser/components/aicontrol/test/browser/frame_other.html": {
+   "status": "??",
+   "sha256": "7c18b34eb8d529012bd314a4b0c1cde591f5a7a9a2882025a9348ac637729dd1"
+  },
+  "browser/components/aicontrol/test/browser/head.js": {
+   "status": "??",
+   "sha256": "57d28ee1c2b4142c190b0303ade4b6d3720937816e2a914217da5e76aa1819d2"
+  },
+  "browser/components/aicontrol/test/browser/hostile.sjs": {
+   "status": "??",
+   "sha256": "1026a1dfeebd294a46527782c5ef791d9f3abd393cf2468488432e17d2defb50"
+  },
+  "browser/components/aicontrol/test/browser/page_address.html": {
+   "status": "??",
+   "sha256": "57111c7d9ed6a41f40a1f99fd02829f62880e2c464a583efe03d09eaf60a9be9"
+  },
+  "browser/components/aicontrol/test/browser/page_address_plain.html": {
+   "status": "??",
+   "sha256": "52e2790bab4cb513a77c4d5eb55d4441f7502f49037b0894cfc59d2456568b0e"
+  },
+  "browser/components/aicontrol/test/browser/page_checkout.html": {
+   "status": "??",
+   "sha256": "d1baece3e67f0bec45e768ec3fa7d0fd423c25a38e170f94d1461ab80033170c"
+  },
+  "browser/components/aicontrol/test/browser/page_click.html": {
+   "status": "??",
+   "sha256": "a79fc2a36829658b03deab4f368ba48b24d1e7b80ace71e31bfb77e57c9ee7bf"
+  },
+  "browser/components/aicontrol/test/browser/page_confirm.html": {
+   "status": "??",
+   "sha256": "7e5ff5803a1d276c6c0cf9312996dcca366795c25bf59115bef16bd6e86b2a87"
+  },
+  "browser/components/aicontrol/test/browser/page_confirm_frames.html": {
+   "status": "??",
+   "sha256": "86f29e40c38c827e55d091da7ce52311616c37d173de345ee1e9e5d6312c6d67"
+  },
+  "browser/components/aicontrol/test/browser/page_download.html": {
+   "status": "??",
+   "sha256": "acb624620550ba5f149da2309b2dcf2c66d802a58fbd2fdf84512c736dcbabd2"
+  },
+  "browser/components/aicontrol/test/browser/page_fix3.html": {
+   "status": "??",
+   "sha256": "159ee8e8d7d0cdd98893aee8df9e621f17b40606883cc2a20c445317f47d8879"
+  },
+  "browser/components/aicontrol/test/browser/page_fix3_login.html": {
+   "status": "??",
+   "sha256": "7a5109a093948de0988b4912166e247d1a3144891221d2c257e25a362fdda98d"
+  },
+  "browser/components/aicontrol/test/browser/page_forms.html": {
+   "status": "??",
+   "sha256": "f7bb636259fe3df3721233c62c8bddabd949aa73cca13b160a24eba8f671a488"
+  },
+  "browser/components/aicontrol/test/browser/page_geo.html": {
+   "status": "??",
+   "sha256": "7b6d1a9f22a34b138185ea7384ba0f750565fb620d4afbe3995d11314e486f29"
+  },
+  "browser/components/aicontrol/test/browser/page_huge.html": {
+   "status": "??",
+   "sha256": "f6636bf8cf12c93943ba356303726edd877525ea5f83ff85b7ad37dba11ea536"
+  },
+  "browser/components/aicontrol/test/browser/page_links.html": {
+   "status": "??",
+   "sha256": "8eb725d0849270d92a71567ad6c6dba370cc924ba872d186cf897d1377ea1a2c"
+  },
+  "browser/components/aicontrol/test/browser/page_r3.html": {
+   "status": "??",
+   "sha256": "b67aa12b416f163bdc32fd3d1c7093d35f91c7760083d08cff26b8c57e498a05"
+  },
+  "browser/components/aicontrol/test/browser/page_risky.html": {
+   "status": "??",
+   "sha256": "92074eac50dadb39d75220223b710fadad1d918685a25d6f26f7af092b72c9a3"
+  },
+  "browser/components/aicontrol/test/browser/page_saved.html": {
+   "status": "??",
+   "sha256": "0f098328846b4ed9961c5a9dea3343a88f3081a09ad39efc1e0529bef6708bc5"
+  },
+  "browser/components/aicontrol/test/browser/page_slow.html": {
+   "status": "??",
+   "sha256": "b8fd4a8a877113fd7272cc47d5155a31b19aa958fe159075421f9c6fa308358f"
+  },
+  "browser/components/aicontrol/test/browser/page_snapshot.html": {
+   "status": "??",
+   "sha256": "9013ddaf2ec8ab2e87f8982e27eb4e80b4b8146e9ff73188da6ddef8dff132b1"
+  },
+  "browser/components/aicontrol/test/browser/page_spa.html": {
+   "status": "??",
+   "sha256": "a4157d28885dc8e09cd204e0477e6fcb798491e8e77f7ead12dc8327de9c964b"
+  },
+  "browser/components/aicontrol/test/browser/page_steps.html": {
+   "status": "??",
+   "sha256": "bc08aedab7bb7a6960dba64050884807050dcb96cedc76df673c672bdc6b181b"
+  },
+  "browser/components/aicontrol/test/browser/page_type.html": {
+   "status": "??",
+   "sha256": "a88e9c15766d441f274e1a8d60aebca6e912f73eb23a21638888200b6657addd"
+  },
+  "browser/components/aicontrol/test/browser/page_user.html": {
+   "status": "??",
+   "sha256": "2dc15ce0efbfc718705497ecbb2f0ba6f203c2b96bb84db7871eef3df6a7855a"
+  },
+  "browser/components/aicontrol/test/browser/results.html": {
+   "status": "??",
+   "sha256": "f36589e1ab7c581c6479b62189c0cca2cb94e72c73442c0cdf02d80c2922853b"
+  },
+  "browser/components/aicontrol/test/browser_setup/browser.toml": {
+   "status": "??",
+   "sha256": "ca45e4b4f017df06da75df906a67538d711b4dd56038e988506eb5574903f3b8"
+  },
+  "browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js": {
+   "status": "??",
+   "sha256": "e483535b4123c174dabaa303047bc1e52f28db6d9655e531d1a8a12884b6dd02"
+  },
+  "browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_security.js": {
+   "status": "??",
+   "sha256": "15c4d6d6c482572c5d5115720eb43cc9491c807060d0f374a0e896992b001091"
+  },
+  "browser/components/aicontrol/test/browser_setup/head.js": {
+   "status": "??",
+   "sha256": "bf17125de7ccb7545d4c505a4a30cc4318f347cba8d74e235c1e647160e19625"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser.toml": {
+   "status": "??",
+   "sha256": "afb296dbb0b42e7e01fd3af1a7bc339ca50ef5e7527518de3ce12423a7b38997"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_mcp.js": {
+   "status": "??",
+   "sha256": "41c55482c18556c31a6d355f0dba2aa9ad124141a7b489264e1d351c5a29f9e6"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_session.js": {
+   "status": "??",
+   "sha256": "072e30f10ca6213b9436711f519f293c6da9699b54ba95789294aa79e0a6ba1f"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_states.js": {
+   "status": "??",
+   "sha256": "e455a40d7b3589e0a3a80beea058b6d384a1cbf3265341c78429ae4b4e9d33dc"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_stop.js": {
+   "status": "??",
+   "sha256": "f643ff56cf4bbb0bb3e4f6403f51a30c36aa2685ca24feaaf42c809541179b3a"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_windows.js": {
+   "status": "??",
+   "sha256": "885d327bafd19ca453284b05092e27734538e32efef330c0743e5ee14850dde9"
+  },
+  "browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_wins.js": {
+   "status": "??",
+   "sha256": "d0bf929e690085b3177ed625755154ada4ec1a2848c4eeb140cc2509601ea9a3"
+  },
+  "browser/components/aicontrol/test/browser_ui/cases.sjs": {
+   "status": "??",
+   "sha256": "75d2c92d58418b5b14869b6ea58eb592363686ce25fa148914eb4448b191fd9d"
+  },
+  "browser/components/aicontrol/test/browser_ui/head.js": {
+   "status": "??",
+   "sha256": "ec5ebe5775b6e3a2fbbb61ba313d077b123fc89394629cd869a501b35ef843c2"
+  },
+  "browser/components/aicontrol/test/xpcshell/head.js": {
+   "status": "??",
+   "sha256": "29a43f13e74bf25e2904c25cbae116b6e0bdda040e85932e71cdfad23b851850"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js": {
+   "status": "??",
+   "sha256": "40c1011b14c35f1542580539f82ff499d4ddf5015e1d0c7ff4ffd449b26274e3"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_ActivityLog.js": {
+   "status": "??",
+   "sha256": "8718e6dcd3707369f1bbbd3c1f6d73a980464daccf365fc41b5c17afcce72516"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_ActivityLog_lastUse.js": {
+   "status": "??",
+   "sha256": "775f78b064d16f557512a23ba02603937a5d40ddc51b316a5d8bf080bb11cb98"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_AgentAuth.js": {
+   "status": "??",
+   "sha256": "d68763eeaed88694086ed18e46da62c17dca3eb01bd78d48c5d57ddcf80bbae7"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_Approval.js": {
+   "status": "??",
+   "sha256": "8a468269f421da4ffb83c176239c26734ce87a705ca14b5755a78bb780078f75"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_Clients.js": {
+   "status": "??",
+   "sha256": "dde1bdd4ede323b7cbcd5dacba91e8c805ce4db2cf366a06d1f199f61949e4e5"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_HttpGuard.js": {
+   "status": "??",
+   "sha256": "89602f9fc6c2ee2f3cee82544bc244abdcfd6af0033fa0610830b89f79c07674"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_HttpListener_limits.js": {
+   "status": "??",
+   "sha256": "7348c668242662f26c7dd37d68df510395ce352f6a9134ea04d22b85f5f47765"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_HttpListener_send.js": {
+   "status": "??",
+   "sha256": "e990ef90e944f848ee2de3cf32275b0f5c16cdc6f3b7c44be6a51ab959fbf1aa"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_MCPServer.js": {
+   "status": "??",
+   "sha256": "fde653fec7b3db64e2f7a34f284ec1bd3170496f3693ab1ce3635279502433a0"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_SetupCommands.js": {
+   "status": "??",
+   "sha256": "fd51e3714de06ffeced07237429706ee4d763a1fd8efc095fd137e4f1f95267b"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_ToolRegistry.js": {
+   "status": "??",
+   "sha256": "4ac3d8eb451a9293c2154c71ff0fa457e1afd6bdd8e00022d1c29b6138c3e8bd"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_fix3.js": {
+   "status": "??",
+   "sha256": "a20092983c004e52a18138e69676b9d407d10b3d95168692c63ea25082f7403e"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_fix4.js": {
+   "status": "??",
+   "sha256": "3727b7522a6c796d4831dc96e50fc06895369cb2f1422f7acba4294476251014"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_tools_ActionPolicy.js": {
+   "status": "??",
+   "sha256": "743787210e46b78111473cd567247beaffaa51371b9c82c4a199cc245860f1a7"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_tools_WebAddress.js": {
+   "status": "??",
+   "sha256": "81ccafa40eb8239f058364d94e1bea80ef9ce0803e567c271e5fbe45ba270066"
+  },
+  "browser/components/aicontrol/test/xpcshell/test_tools_WebText.js": {
+   "status": "??",
+   "sha256": "f8616d4f71951b44e88bc2e6e6512c4c1f656ec3e1e3875bfecd9b4f0b80a0b7"
+  },
+  "browser/components/aicontrol/test/xpcshell/xpcshell.toml": {
+   "status": "??",
+   "sha256": "129430f8fb052f15071f56f7a7227b44490e59f374a81973688575cf0ab81af2"
+  },
+  "browser/components/aicontrol/tools/ActionPolicy.sys.mjs": {
+   "status": "??",
+   "sha256": "952cf3626e1291fda77972ba500ef2cd518c1ba4067e98dd5e7366172b2d6ff5"
+  },
+  "browser/components/aicontrol/tools/AgentSession.sys.mjs": {
+   "status": "??",
+   "sha256": "dfd403b83dc3f4d69b040bb78d9d4be4a830adb91d96ba38a34953ff920b1e39"
+  },
+  "browser/components/aicontrol/tools/Loading.sys.mjs": {
+   "status": "??",
+   "sha256": "70db14ff8de5c6ef05b0cc34f4a2b4ceb155c6300abce6f6cb80f4d1cb7dd5fe"
+  },
+  "browser/components/aicontrol/tools/PageActor.sys.mjs": {
+   "status": "??",
+   "sha256": "0bf91864b704e9921aaad8a43ccec086919a1697d637dd78b4a54408273af605"
+  },
+  "browser/components/aicontrol/tools/TabReport.sys.mjs": {
+   "status": "??",
+   "sha256": "ff3fd6daa4641d92d3e65fdefcd6492d9033116312e058e5a61db3de33a7e125"
+  },
+  "browser/components/aicontrol/tools/WebAddress.sys.mjs": {
+   "status": "??",
+   "sha256": "72f00d7aaaf80f297d496203123cb040c9a75bd694890d74bbb893430b17fe97"
+  },
+  "browser/components/aicontrol/tools/WebText.sys.mjs": {
+   "status": "??",
+   "sha256": "ff6457fef54664e91e9808467d27f1ebe6d19dd62c1fca4809c502f4402a4325"
+  },
+  "browser/components/aicontrol/tools/input.sys.mjs": {
+   "status": "??",
+   "sha256": "1f15ff65eb7c6f1365a96bae686f31fcc38ad53dbde7caef1870b5ab562a270c"
+  },
+  "browser/components/aicontrol/tools/navigate.sys.mjs": {
+   "status": "??",
+   "sha256": "917d8fc7a77f7d303b703e6abb8572ee84bf2287a950fbc1fd1710ad1dccaa20"
+  },
+  "browser/components/aicontrol/tools/screenshot.sys.mjs": {
+   "status": "??",
+   "sha256": "8951b437eaa76dd630b2b02d938a5bc05cbe377fdf5718eba09eddf3d92db622"
+  },
+  "browser/components/aicontrol/tools/snapshot.sys.mjs": {
+   "status": "??",
+   "sha256": "aa97cc49d7d6d5debec4532e5a809a3473d2718472933512aa9ce8b12d913025"
+  },
+  "browser/components/aicontrol/tools/tabs.sys.mjs": {
+   "status": "??",
+   "sha256": "4455c62b59bd37ecf78ad985e4f17eeab2af5890d5511ac1fcc9b969ec51df8f"
+  },
+  "browser/components/aicontrol/tools/waitFor.sys.mjs": {
+   "status": "??",
+   "sha256": "8ed62431d72cd2db862a145219cb3fe018b07e5bfe59ed2478c75121e3938123"
+  },
+  "browser/components/aicontrol/ui/AIControlUI.sys.mjs": {
+   "status": "??",
+   "sha256": "bf065d24a40ccfc261e1a6467dbffac03315e2eab07f5ba30391bf33f08b12e2"
+  },
+  "browser/components/aicontrol/ui/StopSwitch.sys.mjs": {
+   "status": "??",
+   "sha256": "6640b34a0434e234d7f216344d9568bea870a5f9ec7faa6535e80aab8c588e24"
+  },
+  "browser/components/aicontrol/ui/ai-control-active.svg": {
+   "status": "??",
+   "sha256": "5d8717babf86cf4b4db663cb073df63887f86c644b52235808b2090b09918cc6"
+  },
+  "browser/components/aicontrol/ui/ai-control-off.svg": {
+   "status": "??",
+   "sha256": "0080459098f79f79b4b48587916d80505f233e64af1f5653c2facabaaed0f2ed"
+  },
+  "browser/components/aicontrol/ui/ai-control-on.svg": {
+   "status": "??",
+   "sha256": "a888119dcc466f570d6df20c3ffc0dbd8de87c1eda2240612c47e92a4779eaef"
+  },
+  "browser/components/aicontrol/ui/ai-control-paused.svg": {
+   "status": "??",
+   "sha256": "a9d22594bbc1fe1321071933c8805ea7634e033ced778698ba19db27f280d0f5"
+  },
+  "browser/components/aicontrol/ui/ai-control-tab.svg": {
+   "status": "??",
+   "sha256": "da4d32f90bd85b9d55a967a1219fea3f0ea074c712e5a0c0ae239f5871e521aa"
+  },
+  "browser/components/aicontrol/ui/aicontrol-ui.css": {
+   "status": "??",
+   "sha256": "f06cc27ee3c7b3a0f8d6cd8706a8de494d09d2e4810039853ae99a063bcd6ea8"
+  },
+  "browser/locales-preview/aiControlApproval.ftl": {
+   "status": "??",
+   "sha256": "6fc244ebb7db77768afbb77ddf2d48b87e88163a7ea66e0e2be1b2aa38e442d2"
+  },
+  "browser/locales-preview/aiControlConfirm.ftl": {
+   "status": "??",
+   "sha256": "5ba45e4ed66e897189f9657185e90fea5ca625231ef35baf7fd301b2a9508f3a"
+  },
+  "browser/locales-preview/aiControlSetup.ftl": {
+   "status": "??",
+   "sha256": "ba4bd518cc16c283663c993bc7496418577fecc446685dd39f1504fc6e5a65ca"
+  },
+  "browser/locales-preview/aiControlUI.ftl": {
+   "status": "??",
+   "sha256": "ff8dacea266c5007f64db572cdd9b329d8fb40966b5b83461844b40b7d06655b"
+  }
+ }
+}

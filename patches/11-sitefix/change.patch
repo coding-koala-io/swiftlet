@@ -1,0 +1,13 @@
+diff --git a/browser/components/protections/adfilter-list.txt b/browser/components/protections/adfilter-list.txt
+--- a/browser/components/protections/adfilter-list.txt
++++ b/browser/components/protections/adfilter-list.txt
+@@ -10,3 +10,9 @@
+ !   uBlock filters, uBlock filters - Unbreak, uBlock filters - Quick fixes
+ !                       https://github.com/uBlockOrigin/uAssets  GPL-3.0
+ ! Plus our own exceptions (adfilter.extra.txt). uBlock 'redirect' rules are left out.
++! sitefix: addresses that Firefox's built-in SmartBlock shims (webcompat add-on,
++! browser/extensions/webcompat/data/shims.js) watch with a blocking webRequest listener are
++! left to Firefox's own tracking protection, which blocks or shims them as in Strict mode.
++! When this filter engine cancels such a request, the request never finishes and the page's
++! load event never fires (seen on USA Today and CNN). Replaces the old cnn.com switch-off.
++! Made by sitefix tools/shim_exceptions.js; rebuild when shims.js changes.

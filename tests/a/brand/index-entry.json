@@ -1,0 +1,40 @@
+{
+ "about": "Test entries for the brand change. tools/ff.py add-change brand ... --tests-index tests/a/brand/index-entry.json appends them to tests/index.json in the same step (not before: without the brand change in the series they fail by design).",
+ "tests": [
+  {
+   "id": "a.brand.files",
+   "kind": "a",
+   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID)",
+   "change": "brand",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/brand/check_brand.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "official 162.0.2 and the build without brand: 23 of 37 fail (trial 25 Dec 2026, tests/a/brand/README.md)",
+   "browser": false
+  },
+  {
+   "id": "a.brand.shortcuts",
+   "kind": "a",
+   "achievement": "A first start writes no shortcut into the user's Start menu: no automatic pin request (it writes Firefox.lnk), no '<name> Private Browsing.lnk', no automatic set-default request (decisions checked with the build's default prefs, side effects replaced by recording fakes; 5 checks)",
+   "change": "brand",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/brand/test_shortcuts.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "build without the brand change (15 changes, 25 Dec 2026): 5 of 5 fail, exit 5 (the private-shortcut decision called createShortcut on the fake)"
+  }
+ ]
+}

@@ -1,0 +1,726 @@
+[
+ {
+  "name": "base",
+  "dir": "patches/00-base",
+  "sha256": "6419377f7a62a20467ab7af3ebff25b1dee818cf0caf75b70305239add0c3f7a",
+  "came_from": "ai-control (src-ai working files, frozen 24 Dec 2026)",
+  "group": "ai",
+  "purpose": "Built-in AI control: an agent connects through the helper swiftlet-agent.exe, off until switched on, only from this PC, each client approved, visible sign and stop button.",
+  "achieves": "AI clients (Claude, Codex, ...) can drive the browser with no add-on or driver.",
+  "tests": [
+   "a.ai.xpcshell",
+   "a.ai.setup",
+   "a.ai.e2e",
+   "a.ai.visible"
+  ]
+ },
+ {
+  "name": "speed",
+  "dir": "patches/01-speed",
+  "sha256": "e5f54fd82f3e0ea7d4de2cf65f65de69947309587ae166227ed060302268fa48",
+  "came_from": "speed2",
+  "group": "speed",
+  "purpose": "Four tracker-protection prefs block tracker and ad scripts in normal windows.",
+  "achieves": "Fewer requests and bytes on ad-heavy pages (cold: 385 to 124 requests on 8 sites).",
+  "tests": [
+   "a.speed.settings",
+   "b.budgets: adpage.requests, adpage.adRequests"
+  ]
+ },
+ {
+  "name": "lean",
+  "dir": "patches/02-lean",
+  "sha256": "fa4758e0fe27342c9b04586eff0d0861647a7e3b1a3e382a9b5b9c2c5c730d45",
+  "came_from": "lean",
+  "group": "lean",
+  "purpose": "Background parts removed: experiments, default-browser queries, Mozilla new tab, messaging, telemetry, small start-up jobs; 2 programs left out.",
+  "achieves": "Earlier ready, fewer modules at start (685 to 564), one process fewer.",
+  "tests": [
+   "a.lean.smoke",
+   "a.build.files",
+   "b.budgets: start.modules45",
+   "b.budgets: start.processes45"
+  ],
+  "leaveOut": "leave-out.txt"
+ },
+ {
+  "name": "aipage",
+  "dir": "patches/03-aipage",
+  "sha256": "4c8b269720eaf55a1eb0df6f5d025340b5a1d4fd18dab195ba42abf63ebd16b5",
+  "came_from": "ai-page2",
+  "group": "ai",
+  "purpose": "AI tools page_view and read_pages, about:aiview and the address-bar button.",
+  "achieves": "AI reads pages with fewer calls (52 to 29 on 10 tasks) and fewer tokens.",
+  "tests": [
+   "a.ai.pageview",
+   "b.aiview"
+  ]
+ },
+ {
+  "name": "memory",
+  "dir": "patches/04-memory",
+  "sha256": "153b7fd5342a52f164ddd7c751adf8b9f7971d4748b0a0f0769e8c180ee91c8b",
+  "came_from": "leftover",
+  "group": "memory",
+  "purpose": "Tab sleeping: unused tabs are put to sleep and memory is given back; one spare process instead of three after a mass sleep.",
+  "achieves": "10 news tabs, 9 unused: 1694 to 723 MiB.",
+  "tests": [
+   "a.memory.tabsleep",
+   "b.budgets: tabs10/tabs30 memory_mib and asleep"
+  ],
+  "history": [
+   {
+    "edit": "2026-12-25",
+    "what": "test only: browser_tabsleep_rules.js skips the picture-in-picture rule when headless (official crashes there too, seen in our crash check); product files unchanged"
+   },
+   {
+    "refit": "2026-12-25 18:39",
+    "upstream": "upstream/source",
+    "what": "fix3: no separate time for tabs opened in the background and never looked at (browser.tabs.sleep.unseenAfterSeconds, 2 hours, removed): they follow afterSeconds, manyTabsAfterSeconds and lowMemoryAfterSeconds like every tab; tests: browser_tabsleep_time.js has two new tasks that fail with the old rule"
+   },
+   {
+    "refit": "2026-12-25 22:57",
+    "upstream": "upstream/source",
+    "what": "fix3: dom.memory.memory_pressure_on_background 2 (a page process that goes to the background gives memory back at once; 10 pairs with 15 awake heavy tabs: 165-214 MiB less, nothing measured slower, fix3 work); test: browser_tabsleep_basic.js background_page_process_gives_memory_back"
+   },
+   {
+    "refit": "2026-12-25 23:22",
+    "upstream": "upstream/source",
+    "what": "fix3: the new basic.js task listens with a frame script (the test rig has no SpecialPowers); product files unchanged"
+   }
+  ]
+ },
+ {
+  "name": "firsttext",
+  "dir": "patches/05-firsttext",
+  "sha256": "2f4c9648d09e33fca8eb546160ed17c1781be0e85a41d0890636947cd91c201f",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "The address bar connects to a typed address that is not in history while it is typed.",
+  "achieves": "First text on a first visit about 124 ms sooner.",
+  "tests": [
+   "a.firsttext.preconnect"
+  ]
+ },
+ {
+  "name": "linkspeed",
+  "dir": "patches/06-linkspeed",
+  "sha256": "7a911ee5c240a3a589509905d33785ddbe2e2ee7a4344c9485b68fd8ad54ed4e",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "A same-site page is fetched when the mouse button goes down on its link.",
+  "achieves": "First text after a click about 44 ms sooner.",
+  "tests": [
+   "a.linkspeed.prefetch"
+  ]
+ },
+ {
+  "name": "partner",
+  "dir": "patches/07-partner",
+  "sha256": "4d5feb156657205147c90b6268750bedf23d5e3fa01242cd79af2fa888ae6f08",
+  "came_from": "work",
+  "group": "lean",
+  "purpose": "Partner, revenue and reporting services removed; remote settings sync later, idle, only read collections.",
+  "achieves": "Contacted partner and reporting hosts: 0; requests per trial 138 to 16.",
+  "tests": [
+   "a.partner.checks",
+   "b.budgets: start.requests45",
+   "b.budgets: idle.requests45to165",
+   "b.budgets: hosts.partner"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-25 02:40",
+    "upstream": "upstream/source"
+   }
+  ]
+ },
+ {
+  "name": "polish",
+  "dir": "patches/08-polish",
+  "sha256": "d8810341ae5d4b288e57a044219dc105bbbfa491d60f30ab3a4b053eb4417a68",
+  "came_from": "work",
+  "group": "lean",
+  "purpose": "New tab prepared in advance, lighter new-tab page, no errors for removed built-in add-ons.",
+  "achieves": "New tab 1st 34.7 to 14.7 ms; 2 add-on errors to 0.",
+  "tests": [
+   "a.polish.checks",
+   "a.memory.restart"
+  ]
+ },
+ {
+  "name": "adblock",
+  "dir": "patches/09-adblock",
+  "sha256": "5ee9a9a2070b31a085b98a7b0a21415fd7712205d6147f33e5b167e98661e866",
+  "came_from": "adblock",
+  "group": "ads",
+  "purpose": "Firefox's built-in filter engine on, with an ad list made from public lists at install time (65,956 rules on 24 Dec 2026) and a weather.com exception.",
+  "achieves": "Requests on 25 sites -43% against official.",
+  "tests": [
+   "a.adblock.checks",
+   "b.budgets: adpage.requests, adpage.adRequests",
+   "b.budgets: adpage.bytes",
+   "a.build.files"
+  ]
+ },
+ {
+  "name": "tuneset",
+  "dir": "patches/10-tuneset",
+  "sha256": "1934ab8824b3d6e0b332863384aec9b764292adf42a2ef5d386de285c3fa24b3",
+  "came_from": "work",
+  "group": "speed",
+  "purpose": "Compiled scripts are saved on the first visit.",
+  "achieves": "Repeat visit load -8%.",
+  "tests": [
+   "a.tuneset.pref"
+  ]
+ },
+ {
+  "name": "sitefix",
+  "dir": "patches/11-sitefix",
+  "sha256": "f1ed2b318e3c7d3c15567e88f5120d89b3e859f918dee44829857190a0338c38",
+  "came_from": "sitefix",
+  "group": "ads",
+  "purpose": "The ad list leaves the 104 addresses of Firefox's own ad-script replacements alone; cnn.com switch-off removed.",
+  "achieves": "USA Today and CNN finish loading.",
+  "tests": [
+   "a.sitefix.checks",
+   "a.build.files"
+  ]
+ },
+ {
+  "name": "aidate",
+  "dir": "patches/12-aidate",
+  "sha256": "73cd06e3bdf8f1e818d5bd1c916008ee828bc6836ed59bc25d722e6f4da968e4",
+  "came_from": "aidate",
+  "group": "ai",
+  "purpose": "The AI can fill date, time, colour and range fields.",
+  "achieves": "Booking forms with real date fields can be filled.",
+  "tests": [
+   "a.aidate.controls"
+  ]
+ },
+ {
+  "name": "aiblank",
+  "dir": "patches/13-aiblank",
+  "sha256": "3b8c81119014df3599550ad7cecf7d936f7ea444c0cdceae07269f1697c4a4cc",
+  "came_from": "aiblank",
+  "group": "ai",
+  "purpose": "AI tabs that show almost no text are drawn in the background; the wait counts shown text.",
+  "achieves": "Pages that draw on demand are read completely (bom.gov.au 215 to 1,333 tokens).",
+  "tests": [
+   "a.aiblank.blank"
+  ]
+ },
+ {
+  "name": "aishop",
+  "dir": "patches/14-aishop",
+  "sha256": "91aad0ca8627a05d8a450363b806af290978be8534db7e1dd0b18591acaf4c22",
+  "came_from": "aishop",
+  "group": "ai",
+  "purpose": "AI tabs whose main text waits for a fade-in are drawn and waited for.",
+  "achieves": "Fade-in pages are read completely.",
+  "tests": [
+   "a.aishop.fade"
+  ]
+ },
+ {
+  "name": "aigaps",
+  "dir": "patches/15-aigaps",
+  "sha256": "81b9e282ac52eb4c724676f126a3bee8b7f852580756188fb4047443ae7894d0",
+  "came_from": "aigaps work (25 Dec 2026)",
+  "group": "ai",
+  "purpose": "AI tabs that hold text back until drawn (see-through content shown in the first frame, many small fade-ins, gradient placeholders) are drawn and waited for; placeholders get a note.",
+  "achieves": "ebay main grid read (657 to 7,481 tokens), espn read_pages complete; ordinary pages unchanged (+7 ms a page).",
+  "tests": [
+   "a.aigaps.held"
+  ]
+ },
+ {
+  "name": "brand",
+  "dir": "patches/16-brand",
+  "sha256": "51088d7297e39c9f2b1c9faecda8ed6824a1ce6a56913f83366a5815b00b5b55",
+  "came_from": "brand work (25 Dec 2026)",
+  "group": "brand",
+  "purpose": "Own name Swiftlet and bird icon (brand/brand.json, made by the brand tool): window titles, about dialog, menus, pictures, one taskbar button for every window; no automatic first-start pin or set-default request and no private-browsing shortcut, so nothing is written into the user's Start menu.",
+  "achieves": "The browser shows its own name and icon and credits Mozilla Firefox; Mozilla's program files stay byte-identical (signature valid); a first start writes no Start-menu shortcut.",
+  "tests": [
+   "a.brand.files",
+   "a.brand.shortcuts"
+  ],
+  "files": [
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-amo-fox-paint.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-amo-fox-paint.svg",
+    "sha256": "2db4baf8e28d64bb8fbd36522200c8aae619695c20e44dad94720dfdbf63116c"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-backup-fox-in-box.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-backup-fox-in-box.svg",
+    "sha256": "43efcb9731313f4282515b79efdce52fbb40cc25be9f7d4de4c75436999d245c"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-backup-fox-outside-box.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-backup-fox-outside-box.svg",
+    "sha256": "0dd50da228c732df2b3099700ec60568ba38c93ad70b0d4be64e2605041e5fc5"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-fxa-fox-mirror.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-fxa-fox-mirror.svg",
+    "sha256": "06011a95c7457604a07301b500a0b986a5e6b24646b1ac3bcaaefe8363f0058f"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-gratitude-fox-rock.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-gratitude-fox-rock.svg",
+    "sha256": "ec9a3bc7a4bc0e164a930f1ca7ee41abcc97029b787edb34651a50be91bbb5ea"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-import-fox-house.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-import-fox-house.svg",
+    "sha256": "a812fd5e4a649b9bb93889ed4e553ae9745ffdf8d72032ff939841aed2f6542d"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-migration-fox-juggle.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-migration-fox-juggle.svg",
+    "sha256": "b4835d2bdaddef62ea0d026408e805bd774ae60010d566d2752967b1d56c566e"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-set-default-fox-heart.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-set-default-fox-heart.svg",
+    "sha256": "98e03453f230e631915b82532d1373dbe7e2269b020b69f62d4d38ec2aae96ed"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/fox-doodle-backup-restore.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/fox-doodle-backup-restore.svg",
+    "sha256": "8414b872ce27a9ac1f5982c94b48645c3628849dd2f5171d4b9a76cd7d55e0e3"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/fox-doodle-tail.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/fox-doodle-tail.png",
+    "sha256": "53bfc17280560613fc90b6f747fa30186402b479b3447ec320863ab8b13244e5"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/fox-doodle-waving-static.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/fox-doodle-waving-static.png",
+    "sha256": "c3661e9d16f4460401085c1ab43c701d1f9cf68e410f9ac30f89e9c00b8d7f17"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/fox-doodle-waving.gif",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/fox-doodle-waving.gif",
+    "sha256": "179df41e283f0e8356e5a50eb680d1d7e410edb1755b011aec4e5509a39dfbf7"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/kit-sit-look-up.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/kit-sit-look-up.svg",
+    "sha256": "07f857372bc6ffa4fb526a6853a16fbdb6670ab1ec10215901a728ae31b48afd"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-logo-private.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-logo-private.png",
+    "sha256": "7fc2f9d28b7f45d0a2c8e7676a6c7ee9fbad56edacaca6584385cff12df16856"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-logo-private@2x.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-logo-private@2x.png",
+    "sha256": "a4ee7268f00ea324c9eb06aa12645b7935247dc214cd8f5f5fae878886fa539a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-logo.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-logo.png",
+    "sha256": "7fc2f9d28b7f45d0a2c8e7676a6c7ee9fbad56edacaca6584385cff12df16856"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-logo@2x.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-logo@2x.png",
+    "sha256": "a4ee7268f00ea324c9eb06aa12645b7935247dc214cd8f5f5fae878886fa539a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about.png",
+    "sha256": "25034efeb06abf870073730909b5ef96f1644807683f8e1e722b7514e52830d1"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/icon128.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/icon128.png",
+    "sha256": "516bf98c8bc6605ffc14ccd13e305365a2ad022f213d0508399e37abd0552c05"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/icon16.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/icon16.png",
+    "sha256": "e4b22c81fc5f0378290f9589629b1ff777c2aa656bbf668ff6e0b5387b826cc4"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/icon32.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/icon32.png",
+    "sha256": "0c2f76a0b64e942da7aaf28299ba8200c565d3054c594fd8e00437de1c7ce1d3"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/icon48.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/icon48.png",
+    "sha256": "82c6360b68331d7ef5392e28b480ef7f67ca592c4971a67983f9b71d3b99cebe"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/icon64.png",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/icon64.png",
+    "sha256": "80805367d5ab611a5666e18318c7cc3a1de9d62216cbb072d9accfeb325b56a5"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/aiwindow/assets/kit-meditating.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/aiwindow/assets/kit-meditating.svg",
+    "sha256": "b921070b5437071265c1de560a96aa3627bb086b4a3fe8111659720819fbeeff"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-box-on-cloud.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-box-on-cloud.svg",
+    "sha256": "9a8aee9f3c0adea846578f782feb6b099148f418c4a4e10655b058f2131813e3"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-checkmark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-checkmark.svg",
+    "sha256": "4fb7fc275bf978b9da382c81ec04cb7e2df2195bb9864be4c1f593ffac473ec6"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-devices.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-devices.svg",
+    "sha256": "67a5623548dd031548ba1267dd5f5e44d63b79100b9426873414315d60caaa9f"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-locked-box.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-locked-box.svg",
+    "sha256": "62aa0d3c7f8e5fc7adcfed6093b477fe82b0d15c7b02cfb2bcd9d6a4aa6be612"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-mobile.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-mobile.svg",
+    "sha256": "d6e93335547115eac22049687675693a1363b7cfbd5ef5f62d6452534e8194d4"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/fox-with-profiles.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/fox-with-profiles.svg",
+    "sha256": "7d12af22c85a4bb70d2f1ec29a0b39b8f22330f329e77f49b2e8337350b8f60b"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/kit-checkmark-flipped.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/kit-checkmark-flipped.svg",
+    "sha256": "4f06d27c53c694b5e37a5198eda2a2b547aa961b4bfa7859dd413ab1ef0f1c93"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/kit-checkmark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/kit-checkmark.svg",
+    "sha256": "7617e18fc2365c2a62d51b28197e0cffe0dfe628aedd27f4f5e28b4fe2f3accb"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/kit-peek-bottom.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/kit-peek-bottom.svg",
+    "sha256": "ebaeae54a70e776d58408c7b2309bad4c7f5f4a9cfaad7e22d8b0b1497aab146"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/kit-peek.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/kit-peek.svg",
+    "sha256": "8eb3b822909df8f6ae2e14cb0a8eaea1bc7c836c45b6435509f3493a9a1914a8"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/asrouter/assets/smiling-fox-icon.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/asrouter/assets/smiling-fox-icon.svg",
+    "sha256": "00e14b290eb27650c8c68a5324e545d07417b70155a35d18280ff4a5830c07ee"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/controlcenter/assets/fox-concern.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/controlcenter/assets/fox-concern.svg",
+    "sha256": "2b2c828a5f785c1745a6285836c868f75fc30d1855f48ce80c90e9d6c86064e0"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/kit-signed-out.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/kit-signed-out.svg",
+    "sha256": "141ca7c0192f4b9c14613cf362e1c1c0f583f4e20abee7f6c1d94aad1e6709ee"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/firefox.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/firefox.svg",
+    "sha256": "703d67427859a1f1d38dc3e971b2c727c36c2ac524dc16859face89848c7211d"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/share-firefox.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/share-firefox.svg",
+    "sha256": "201577fdca35b5361d596c3f82859c48333507d44aa57709e51adac8efe9502a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/profiles/assets/kit-profiles-dark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/profiles/assets/kit-profiles-dark.svg",
+    "sha256": "ac06a5b2c2a1a5626c0fe082dd40d7ea704d7ef7fdedb1fa24f8c7024fc3671a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/profiles/assets/kit-profiles-light.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/profiles/assets/kit-profiles-light.svg",
+    "sha256": "ac06a5b2c2a1a5626c0fe082dd40d7ea704d7ef7fdedb1fa24f8c7024fc3671a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/fxa/avatar-fox-circle.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/fxa/avatar-fox-circle.svg",
+    "sha256": "201577fdca35b5361d596c3f82859c48333507d44aa57709e51adac8efe9502a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/fxa/avatar-fox.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/fxa/avatar-fox.svg",
+    "sha256": "201577fdca35b5361d596c3f82859c48333507d44aa57709e51adac8efe9502a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/preferences/fox-ai.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/preferences/fox-ai.svg",
+    "sha256": "f5e20fa150448a8657300d7cda15589cd49e7d99c8773b97f7fbbd87f03fa675"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/privatebrowsing/fox-tail.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/privatebrowsing/fox-tail.svg",
+    "sha256": "e79f2edc1252bec5ba477bedfc10c071416045c6621275e9d68627ca88e4ddcb"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/privatebrowsing/kit-pbw.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/privatebrowsing/kit-pbw.svg",
+    "sha256": "721391c36d003245788416c21415b64c15d7aee42a9dcbdbb2d6079e88841df0"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/firefox.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/firefox.svg",
+    "sha256": "aab68c54fb1af0e3f3af90799ff9b069a90419d8e8a5d4981f9269b17aaef986"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/foxy.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/foxy.svg",
+    "sha256": "745d4d9b29acb9b31b0d3c2abacc1fc2b0c46e832060b3947bdd7eab933ce12e"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-history-import.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-history-import.svg",
+    "sha256": "865d8c7eb1c09d2710b2263c32f308c6a23cc42c25e337749ab0017a9f81f222"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-page-history.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-page-history.svg",
+    "sha256": "81fa163ac3a997980f8ff4ad333a7b2f56c8d7498ef516302ccea713adc0b1ed"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-pinned-tabs-promo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-pinned-tabs-promo.svg",
+    "sha256": "b3ea8fa2a28b2b656773eb204794446925e8f4f3c3aef3832cdf04401c3b2b94"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-qr-tabs-devices-empty.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-qr-tabs-devices-empty.svg",
+    "sha256": "189c1c7bce58e52a2f11d03d3df287a80a7883f939f70fc0d6c18d8ca003e7d2"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-tabs-devices-error.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-tabs-devices-error.svg",
+    "sha256": "2c3591ff2abbf4a469665a08bae6e27c859b55729adc43c9633de7192d8f45b0"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/sidebar/kit-tabs-devices.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/sidebar/kit-tabs-devices.svg",
+    "sha256": "2c3591ff2abbf4a469665a08bae6e27c859b55729adc43c9633de7192d8f45b0"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/window-firefox.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/window-firefox.svg",
+    "sha256": "b919892c54a360d365c5f7006ef78e003988539ca22e807dd0a0c4659bf8afd8"
+   },
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window.ico",
+    "file": "files/loose/browser/chrome/icons/default/brand-window.ico",
+    "sha256": "31eeb0ba727608a25fbe0c2a9d0b24b93ace9589e8be6af44eff72481d3eda23",
+    "platforms": [
+     "win"
+    ]
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/content/global/megalist/icons/cpm-fox-illustration.svg",
+    "file": "files/omni.ja/chrome/toolkit/content/global/megalist/icons/cpm-fox-illustration.svg",
+    "sha256": "21d38822f222d1746ed6b316a60aefd8e503132e46250ec1e55b7874cf2db337"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-concerned.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-concerned.svg",
+    "sha256": "5f7cdd3858ef51df3f975006b0f3013dbeb720f57ed5a7c3ab1ec6542eabea57"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-confetti.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-confetti.svg",
+    "sha256": "1491f454739f18f8a1f0fe6aeb08ccfeeae2528f678c241bf2a15d0701428f09"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-happy.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-happy.svg",
+    "sha256": "5f7cdd3858ef51df3f975006b0f3013dbeb720f57ed5a7c3ab1ec6542eabea57"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-holding-lock.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-holding-lock.svg",
+    "sha256": "b4d8181c19410bc68e6a4fcae6a7546eb80420e629e77e0e1379d63283db38c4"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-in-circle.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-in-circle.svg",
+    "sha256": "6c67eda9fb27d66dc96f27f27904f5a6cf2d5fab2300b4a5f6f7ed80c787069f"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/global/illustrations/kit-sympathetic.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/global/illustrations/kit-sympathetic.svg",
+    "sha256": "a17453fa989d79dcf3148c90e576bfb176302963f6d75e315e03ad7f345f209c"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/mozapps/extensions/kit-addons.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/mozapps/extensions/kit-addons.svg",
+    "sha256": "898b9e618b5043164babdc075cff504e83073acc616299a76bbf95acbf02f866"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/skin/classic/mozapps/extensions/kit-themes.svg",
+    "file": "files/omni.ja/chrome/toolkit/skin/classic/mozapps/extensions/kit-themes.svg",
+    "sha256": "51ad8044ed0c229198669cb39313602374e7e3c11ecb0c2b3c91bbd288371041"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-logo.svg",
+    "sha256": "3834f618af1679cf806a094f1849863161d64533feca6a4ff56d07925b462b86"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/about-wordmark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/about-wordmark.svg",
+    "sha256": "7538f49964dbde82bd716cd81a58cfde14b4ee02c40fa5001756d0962538912a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/branding/firefox-wordmark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/branding/firefox-wordmark.svg",
+    "sha256": "e1df8ed9618c9fe463561ffaf929e54f25843b6e2860462b1844086e0d1c96f6"
+   }
+  ],
+  "history": [
+   {
+    "edit": "2026-12-25",
+    "what": "about dialog and Settings update text: 'To update, close Swiftlet and run Swiftlet update.' instead of 'Updates disabled by your organization' (update-off policy kept); Settings top notice 'Some settings are fixed in Swiftlet (for example, updates are turned off).' instead of 'Your browser is being managed by your organization.'; made by make_brand.py"
+   }
+  ]
+ },
+ {
+  "name": "linux",
+  "dir": "patches/17-linux",
+  "sha256": "a2c804d8c4017d5d7c50fe2f41c01ec8d94a43453b72632834f546b9374366a0",
+  "came_from": "Linux work (25 Dec 2026, part 1)",
+  "group": "linux",
+  "platforms": [
+   "linux"
+  ],
+  "purpose": "Linux only: the AI setup page names the helper swiftlet-agent (no .exe), the Linux settings files of Claude Desktop and Antigravity and a plain terminal; the main windows get the brand's window icon (GTK reads browser/chrome/icons/default/brand-window<size>.png; Windows uses brand-window.ico).",
+  "achieves": "AI apps on Linux get a command that starts the helper that is really there; the window shows Swiftlet's bird instead of Mozilla's logo.",
+  "tests": [
+   "a.ai.xpcshell (test_SetupCommands: helper file name per platform)",
+   "linux/test_install.sh"
+  ],
+  "files": [
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window16.png",
+    "file": "files/loose/browser/chrome/icons/default/brand-window16.png",
+    "sha256": "e4b22c81fc5f0378290f9589629b1ff777c2aa656bbf668ff6e0b5387b826cc4"
+   },
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window32.png",
+    "file": "files/loose/browser/chrome/icons/default/brand-window32.png",
+    "sha256": "0c2f76a0b64e942da7aaf28299ba8200c565d3054c594fd8e00437de1c7ce1d3"
+   },
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window48.png",
+    "file": "files/loose/browser/chrome/icons/default/brand-window48.png",
+    "sha256": "82c6360b68331d7ef5392e28b480ef7f67ca592c4971a67983f9b71d3b99cebe"
+   },
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window64.png",
+    "file": "files/loose/browser/chrome/icons/default/brand-window64.png",
+    "sha256": "80805367d5ab611a5666e18318c7cc3a1de9d62216cbb072d9accfeb325b56a5"
+   },
+   {
+    "to": "loose",
+    "path": "browser/chrome/icons/default/brand-window128.png",
+    "file": "files/loose/browser/chrome/icons/default/brand-window128.png",
+    "sha256": "516bf98c8bc6605ffc14ccd13e305365a2ad022f213d0508399e37abd0552c05"
+   }
+  ],
+  "history": [
+   {
+    "refit": "2026-12-25 23:18",
+    "upstream": "upstream/source (Linux copy)",
+    "what": "tests only: test_AIControl_lifecycle.js checks a symbolic link in place of the folder on Linux (was: returned without a check, Windows junction only); test_HttpListener_send.js uses 12 MiB on Linux for the answer that does not fit the socket (Linux takes about 10 MiB per local connection into its own buffers, so 4 MiB never stayed waiting); product files unchanged"
+   }
+  ]
+ }
+]
