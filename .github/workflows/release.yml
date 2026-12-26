@@ -184,7 +184,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/un pack"
           cd "$RUNNER_TEMP/un pack"
           if [ "${{ matrix.platform }}" = win ]; then
-            unzip -q "$GITHUB_WORKSPACE/built/dist/${{ matrix.file }}"
+            python -I -m zipfile -e "$GITHUB_WORKSPACE/built/dist/${{ matrix.file }}" .   # no unzip there
           else
             tar -xJf "$GITHUB_WORKSPACE/built/dist/${{ matrix.file }}"
           fi

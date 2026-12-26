@@ -30,7 +30,8 @@ import runner  # noqa: E402  (ports() and judge(); no Windows code runs on impor
 for k in ("DISPLAY", "WAYLAND_DISPLAY"):
     os.environ.pop(k, None)
 HOME = pathlib.Path.home()
-NODE = str(HOME / ".mozbuild/node/bin/node")
+# Mozilla's build tools' Node if this PC has them, else the one on PATH (GitHub's machines)
+NODE = next((str(p) for p in [HOME / ".mozbuild/node/bin/node"] if p.exists()), None) or shutil.which("node")
 SKIP = {  # test id -> reason it cannot run on Linux
     "a.polish.checks": "its local test pages are made by tests/c/compare/tools/pages.py with Pillow (PIL) and the "
                        "Windows fonts georgia/segoeui/verdana; the test Linux has neither (Pillow = Ubuntu package "
@@ -304,6 +305,9 @@ def main(args):
         os.environ["FFP_RIG_PART"] = opt(args, "--rig-part")
     ff = pathlib.Path(opt(args, "--firefox")).resolve()
     tree = pathlib.Path(opt(args, "--tree")).resolve()
+    if not NODE:
+        print("need Node.js: no node on PATH")
+        return 1
     official = opt(args, "--official", str(HOME / "swiftlet/official/firefox"))
     work = pathlib.Path(opt(args, "--work", str(HOME / "swiftlet/p2/work"))).resolve()
     if not (ff / "firefox").exists() or not (tree / "browser").exists():
@@ -326,7 +330,7 @@ def main(args):
                # WSL (16 GB in all); 4 GB is enough there. FFP_SLOTS: the tests' own turn
                # tool is never called here (the whole run is one turn taken from Windows)
                FFP_MIN_FREE_GB="4", FFP_SLOTS=str(HERE),
-               PATH=f"{HOME / '.mozbuild/node/bin'}:{os.environ.get('PATH', '')}")
+               PATH=f"{pathlib.Path(NODE).parent}:{os.environ.get('PATH', '')}")
     if site:
         env["PYTHONPATH"] = str(site[0])
     py = sys.executable
