@@ -8,10 +8,12 @@
 
 DIR: Windows: the installed Firefox (or the files of Mozilla's installer); Linux: the unpacked
 firefox folder. Every file upstream.json lists ("official" on Windows, "officialLinux" on Linux)
-must be there with that SHA-256. Exceptions, Windows only: installation_telemetry.json (written
-by Mozilla's installer at install time) and distribution/policies.json (not Mozilla's program;
-Swiftlet's build writes its own) may be missing or differ; files under uninstall/ (written by
-the installer) are not counted as extra. Any other missing, changed or extra file fails.
+must be there with that SHA-256. Exceptions, Windows only: installation_telemetry.json and
+update_telemetry.json (written on the PC, not in Mozilla's installer) and
+distribution/policies.json (not Mozilla's program; Swiftlet's build writes its own) may be
+missing or differ; Mozilla's updater, its maintenance service and the installer's leftovers are
+not counted as extra (LEFT_OUT: Swiftlet's build never copies them, tools/pack/make_base.py).
+Any other missing, changed or extra file fails.
 --archive checks the download itself against officialLinux.download (size and SHA-256).
 Exit 0 = the same Firefox, 1 = not.
 """
@@ -21,7 +23,11 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MADE_AT_INSTALL = {"installation_telemetry.json", "distribution/policies.json"}
+MADE_AT_INSTALL = {"installation_telemetry.json", "update_telemetry.json",
+                   "distribution/policies.json"}
+# LEAVE_OUT of tools/pack/make_base.py for Windows; upstream.json does not list these files
+LEFT_OUT = ("updater.exe", "updater.ini", "maintenanceservice.exe",
+            "maintenanceservice_installer.exe", "uninstall", "tobedeleted", "install.log")
 
 
 def sha(p):
@@ -58,7 +64,8 @@ def main():
             bad.append(f"missing  {rel}")
         elif sha(have[rel]) != h:
             bad.append(f"changed  {rel}")
-    extra = sorted(r for r in have if r not in rec["files"] and not (plat == "win" and r.startswith("uninstall/")))
+    extra = sorted(r for r in have if r not in rec["files"]
+                   and not (plat == "win" and r.split("/")[0] in LEFT_OUT))
     bad += [f"extra    {r}" for r in extra]
     for b in bad:
         print(b)
