@@ -182,7 +182,7 @@ index e7eaaa60b51bfadb3d8b21437dfdca4000e2ffe3..76c26de2bab684aff226ffd07d7ac0d3
        for (let task of idleTasks) {
 diff --git a/browser/components/aicontrol/AIControl.sys.mjs b/browser/components/aicontrol/AIControl.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..99174b5113fe4213208e1623ac594d1a48d67466
+index 0000000000000000000000000000000000000000..05c372974a7a19dbc61e06e4a206b6b8c1d5a6bd
 --- /dev/null
 +++ b/browser/components/aicontrol/AIControl.sys.mjs
 @@ -0,0 +1,483 @@
@@ -2133,7 +2133,7 @@ index 0000000000000000000000000000000000000000..05d14d00e7ffa3a0fd45190183d812f5
 +}
 diff --git a/browser/components/aicontrol/Clients.sys.mjs b/browser/components/aicontrol/Clients.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f18f437738e56b669bd897f546b2fc5d4605a082
+index 0000000000000000000000000000000000000000..b4605f3a227ff2a6c81766ecdd1d3f22be25157d
 --- /dev/null
 +++ b/browser/components/aicontrol/Clients.sys.mjs
 @@ -0,0 +1,1172 @@
@@ -3757,10 +3757,10 @@ index 0000000000000000000000000000000000000000..fd079752577aebcf3b48b2c779d81e2e
 +}
 diff --git a/browser/components/aicontrol/FileAccess.sys.mjs b/browser/components/aicontrol/FileAccess.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7215d5a7d162cc23b6535e5c845b3806e5b57a9
+index 0000000000000000000000000000000000000000..f3c2062cc383230ef2b2f2df69defd61676c9b00
 --- /dev/null
 +++ b/browser/components/aicontrol/FileAccess.sys.mjs
-@@ -0,0 +1,757 @@
+@@ -0,0 +1,772 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -4251,6 +4251,7 @@ index 0000000000000000000000000000000000000000..d7215d5a7d162cc23b6535e5c845b380
 +    );
 +
 +  let userSid = null;
++  let userInSddl = null;
 +
 +  function currentUserSid() {
 +    if (userSid) {
@@ -4298,12 +4299,22 @@ index 0000000000000000000000000000000000000000..d7215d5a7d162cc23b6535e5c845b380
 +    return userSid;
 +  }
 +
++  // The current user as Windows writes them in an access list. Usually the
++  // SID, but this computer's built-in Administrator account is written "LA".
++  function currentUserInSddl() {
++    userInSddl ??= withDescriptor(`O:${currentUserSid()}`, descriptor =>
++      descriptorText(descriptor, OWNER_SECURITY_INFORMATION).slice(2)
++    );
++    return userInSddl;
++  }
++
 +  // Who may own an item or appear in its access list: the current user,
 +  // SYSTEM and Administrators (also written as their SIDs), and OWNER
 +  // RIGHTS, which stands for the owner (itself checked).
 +  function isOurs(sid) {
 +    return (
 +      sid == currentUserSid() ||
++      sid == currentUserInSddl() ||
 +      sid == "SY" ||
 +      sid == "S-1-5-18" ||
 +      sid == "BA" ||
@@ -4417,6 +4428,28 @@ index 0000000000000000000000000000000000000000..d7215d5a7d162cc23b6535e5c845b380
 +    }
 +  }
 +
++  function descriptorText(descriptor, which) {
++    const text = new LPWSTR();
++    if (
++      !ConvertSecurityDescriptorToStringSecurityDescriptorW(
++        descriptor,
++        SDDL_REVISION_1,
++        which,
++        text.address(),
++        null
++      )
++    ) {
++      throw new Error(
++        `Could not convert the access list (${ctypes.winLastError})`
++      );
++    }
++    try {
++      return text.readString();
++    } finally {
++      LocalFree(ctypes.cast(text, PVOID));
++    }
++  }
++
 +  function readSecurity(path) {
 +    const descriptor = new PVOID();
 +    const which = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
@@ -4434,25 +4467,7 @@ index 0000000000000000000000000000000000000000..d7215d5a7d162cc23b6535e5c845b380
 +      throw new Error(`Could not read the access list (${error})`);
 +    }
 +    try {
-+      const text = new LPWSTR();
-+      if (
-+        !ConvertSecurityDescriptorToStringSecurityDescriptorW(
-+          descriptor,
-+          SDDL_REVISION_1,
-+          which,
-+          text.address(),
-+          null
-+        )
-+      ) {
-+        throw new Error(
-+          `Could not convert the access list (${ctypes.winLastError})`
-+        );
-+      }
-+      try {
-+        return text.readString();
-+      } finally {
-+        LocalFree(ctypes.cast(text, PVOID));
-+      }
++      return descriptorText(descriptor, which);
 +    } finally {
 +      LocalFree(descriptor);
 +    }
@@ -4640,7 +4655,7 @@ index 0000000000000000000000000000000000000000..01cbcf5a2665b1148cdd2e3e8ce930ed
 +}
 diff --git a/browser/components/aicontrol/HttpGuard.sys.mjs b/browser/components/aicontrol/HttpGuard.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..74de4fcb2f486aa69fd9ce73f5f040e39427dfd6
+index 0000000000000000000000000000000000000000..c906765bbce89ceef79d63b7aa107aa4a53d050b
 --- /dev/null
 +++ b/browser/components/aicontrol/HttpGuard.sys.mjs
 @@ -0,0 +1,561 @@
@@ -5207,7 +5222,7 @@ index 0000000000000000000000000000000000000000..74de4fcb2f486aa69fd9ce73f5f040e3
 +}
 diff --git a/browser/components/aicontrol/HttpListener.sys.mjs b/browser/components/aicontrol/HttpListener.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..db52bdc6649b7859a64384082facd14dfb7248c8
+index 0000000000000000000000000000000000000000..4d211ef5a89197d9a293b85cfe7b0021fe3e26ee
 --- /dev/null
 +++ b/browser/components/aicontrol/HttpListener.sys.mjs
 @@ -0,0 +1,1168 @@
@@ -6381,7 +6396,7 @@ index 0000000000000000000000000000000000000000..db52bdc6649b7859a64384082facd14d
 +}
 diff --git a/browser/components/aicontrol/MCPServer.sys.mjs b/browser/components/aicontrol/MCPServer.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b17aba66ffc56dc490ea022125282551bd941433
+index 0000000000000000000000000000000000000000..18495d9ce970d02da4e5ffffad6c8ab960c5159c
 --- /dev/null
 +++ b/browser/components/aicontrol/MCPServer.sys.mjs
 @@ -0,0 +1,633 @@
@@ -10114,7 +10129,7 @@ index 0000000000000000000000000000000000000000..8ff30c018e0d4df344e326fe4330daca
 +}
 diff --git a/browser/components/aicontrol/setup/SetupCommands.sys.mjs b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8aa6e35ce799e05e8e4ff622f2ec17c391db1fd5
+index 0000000000000000000000000000000000000000..1f4d3b9c3ebba88d002d7848362481ca3528d1c3
 --- /dev/null
 +++ b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
 @@ -0,0 +1,197 @@
@@ -10826,7 +10841,7 @@ index 0000000000000000000000000000000000000000..a315814e3a11736fb4e649b92d1837d5
 +</html>
 diff --git a/browser/components/aicontrol/setup/aboutAIControl.mjs b/browser/components/aicontrol/setup/aboutAIControl.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..2fe8b3769c8156fe6d60a8bdd3d5618736c5903f
+index 0000000000000000000000000000000000000000..0d2861feb3e1c5859c665a2bb828c09f8602abd5
 --- /dev/null
 +++ b/browser/components/aicontrol/setup/aboutAIControl.mjs
 @@ -0,0 +1,792 @@
@@ -17118,7 +17133,7 @@ index 0000000000000000000000000000000000000000..b389a0b53c528e34942fa8eca0f6e842
 +["browser_aicontrol_setup_security.js"]
 diff --git a/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js b/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..0b8e5bb8b2cb7e99bf8ab3aae6541cf885334ed7
+index 0000000000000000000000000000000000000000..7e761c1e16851f31ad18bcc0b1c66fe390d193fc
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js
 @@ -0,0 +1,492 @@
@@ -20323,7 +20338,7 @@ index 0000000000000000000000000000000000000000..6197fd60c4420cd95b245d8164fd41cd
 +}
 diff --git a/browser/components/aicontrol/test/xpcshell/head.js b/browser/components/aicontrol/test/xpcshell/head.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..46570b89aeb2c849891613f4203c288e2c398473
+index 0000000000000000000000000000000000000000..c055367a5b1ef03044d14768b2b0935fdd898464
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/head.js
 @@ -0,0 +1,829 @@
@@ -21158,7 +21173,7 @@ index 0000000000000000000000000000000000000000..46570b89aeb2c849891613f4203c288e
 +}
 diff --git a/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js b/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a36762e7e347098928a63bf5c9e5ddb011d5f68
+index 0000000000000000000000000000000000000000..0c4884b5f0bbe97975616363fbea29fe43645c03
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_AIControl_lifecycle.js
 @@ -0,0 +1,445 @@
@@ -22354,7 +22369,7 @@ index 0000000000000000000000000000000000000000..bca4f5bc577084cde29fb8085e66b095
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_AgentAuth.js b/browser/components/aicontrol/test/xpcshell/test_AgentAuth.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..f0a13d0f4821ae133743acf23e53db601563fd9e
+index 0000000000000000000000000000000000000000..94050341f7920f8bb57a9b4badb46ec8906beb14
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_AgentAuth.js
 @@ -0,0 +1,730 @@
@@ -23837,7 +23852,7 @@ index 0000000000000000000000000000000000000000..21d913c8d2706707f408f1dddaaad253
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_HttpGuard.js b/browser/components/aicontrol/test/xpcshell/test_HttpGuard.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..75127eb5850c2e1b2732bb108ade30deaac62bdc
+index 0000000000000000000000000000000000000000..6da9f90601e19d8a6ad477d31c8cf1894a6ff9ab
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_HttpGuard.js
 @@ -0,0 +1,147 @@
@@ -24612,7 +24627,7 @@ index 0000000000000000000000000000000000000000..1a64624a1f02919f70d077dbaf1c8319
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_MCPServer.js b/browser/components/aicontrol/test/xpcshell/test_MCPServer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..04f776c7fda3a4de94903c324e3fa3b889be2d70
+index 0000000000000000000000000000000000000000..c803f6747c01bfcefb3ee809f83117b4fc7cd364
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_MCPServer.js
 @@ -0,0 +1,494 @@
@@ -25112,7 +25127,7 @@ index 0000000000000000000000000000000000000000..04f776c7fda3a4de94903c324e3fa3b8
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js b/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..38e038631f485e14817b860917fd93af81ea9083
+index 0000000000000000000000000000000000000000..0429ddddd6de75946bb53c202ca82405f84e38d7
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_SetupCommands.js
 @@ -0,0 +1,198 @@

@@ -85,7 +85,7 @@ def wait_for(slug, branch, sha):
     """Prints each job as it ends; returns the run when it is over."""
     end, run, seen = time.time() + WAIT_MINUTES * 60, None, set()
     while time.time() < end:
-        time.sleep(15 if run is None else 60)
+        time.sleep(15 if run is None else 90)   # GitHub answers 60 questions an hour
         if run is None:
             got = api(f"{slug}/actions/workflows/release.yml/runs?branch={branch}&head_sha={sha}")
             if not got or not got["workflow_runs"]:

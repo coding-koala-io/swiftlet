@@ -718,6 +718,7 @@ def cmd_refit():
             print(f"saved the variant to {dest} (sha256 {sha(diff)}); the series is unchanged")
             return
         patch.write_bytes(diff)
+        s = json.loads((ROOT / "patches/series.json").read_text(encoding="utf-8"))   # both platforms' changes
         for x in s:
             if x["name"] == name:
                 x["sha256"] = sha(diff)
