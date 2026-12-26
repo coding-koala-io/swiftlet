@@ -48,8 +48,8 @@ Windows, with visible windows (Windows 11, 25 Dec 2026):
 | first visit to a set of public sites: processor time | 1.35x less [1.12, 1.62] |
 | first visit to a set of public sites: memory | 1.22x less [1.14, 1.29] |
 | first visit to a set of public sites: requests | 84 fewer [32, 137] |
-| 10 news tabs, 3 minutes later: memory | 2.53x less [1.61, 3.98] (tabs asleep) |
-| 30 news tabs, 3 minutes later: memory | 5.52x less [4.93, 6.18] (tabs asleep) |
+| 10 news tabs, after 12 minutes at normal settings: memory | 2.78x to 2.80x less (9 of 10 tabs asleep; 3 pairs, headless, 26 Dec 2026) |
+| 30 news tabs, once 29 of them sleep: memory | 5.52x less [4.93, 6.18] (sleep time shortened for this test) |
 | new tab opens | 2.29x faster [1.33, 3.95] |
 | idle for 15 minutes after start: processor time | 34 % less [27, 40] (headless run) |
 | idle for 15 minutes: internet requests | 0 (official: 5) (headless run) |
@@ -59,11 +59,13 @@ Linux (x86_64, headless and Xvfb in WSL, 26 Dec 2026):
 
 | measure | result |
 |---|---|
-| 10 tabs, after 12 minutes: memory (USS) | 1.73x to 1.80x less (3 pairs) |
+| 10 tabs, after 12 minutes: memory (USS) | 1.73x to 1.89x less (6 pairs) |
 | 30 tabs, after 12 minutes: memory (USS) | 3.00x to 3.06x less (3 pairs) |
 | first window painted, each browser with its own used profile | 1.18x sooner [1.17, 1.19] |
 
-The memory savings come mostly from sleeping tabs. A sleeping tab reloads when you show it again.
+The memory savings come mostly from sleeping tabs. An unused tab goes to sleep after about 10
+minutes, sooner with many tabs or little free memory; before that the saving is much smaller (10
+news tabs, 9 minutes on Windows: 1.13x less). A sleeping tab reloads when you show it again.
 In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for public sites.
 
 ## What you need
@@ -198,6 +200,8 @@ Swiftlet keeps Firefox's protections and some of its services. From the settings
 copy and our network tests (in a 15-minute idle test with one local page and a used profile it
 made no internet request we could see; official Firefox made 5):
 
+- **Your search engine** (Google unless you change it), when you search and while you type in the
+  address bar, as in official Firefox.
 - **Google Safe Browsing**, to warn about dangerous sites and downloads, through the key built
   into Mozilla's Firefox (`safebrowsing.googleapis.com`, `sb-ssl.google.com`). It stays on.
 - **Crash reports to Mozilla**, only if Firefox's crash window appears and you send one (in

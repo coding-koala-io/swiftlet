@@ -576,7 +576,12 @@ fn browser_then_squatter(client: &'static str, crash: bool) -> (u16, Arc<Mutex<O
         let Ok((mut c, _)) = l.accept() else { return };
         let Some(r) = read_req(&mut c) else { return };
         drop(l); // the browser stops listening (AI control turned off)
-        let s2 = TcpListener::bind(("127.0.0.1", port)).expect("squatter takes the port");
+        // Another test may be starting a child process right now: until its exec the child
+        // holds a copy of every open socket, this listener too, so the port can stay taken
+        // for a moment after drop(l).
+        let s2 = (0..300)
+            .find_map(|_| TcpListener::bind(("127.0.0.1", port)).map_err(|_| std::thread::sleep(Duration::from_millis(10))).ok())
+            .expect("squatter takes the port");
         *sq.lock().unwrap() = Some(hostile_on(s2, "garbage", 0));
         let _ = answer_hello(&mut c, &r, port, &sha(TOKEN.as_bytes()), client, !crash);
         std::thread::sleep(Duration::from_millis(50));

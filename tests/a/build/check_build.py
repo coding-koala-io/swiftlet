@@ -63,7 +63,8 @@ hj = json.loads(pathlib.Path(os.environ.get("SWIFTLET_HELPER_PIN") or ROOT / "he
 pin = hj["linux"]["sha256"] if LINUX else hj["sha256"]
 hx = ff / ("swiftlet-agent" if LINUX else "swiftlet-agent.exe")
 if LINUX:
-    check("helper can be run (mode 755)", hx.exists() and (hx.stat().st_mode & 0o777) == 0o755, oct(hx.stat().st_mode) if hx.exists() else "missing")
+    # 755 in a build; 555 once install.sh has made the program folder read-only (on purpose)
+    check("helper can be run (mode 755, or 555 when installed)", hx.exists() and (hx.stat().st_mode & 0o777) in (0o755, 0o555), oct(hx.stat().st_mode) if hx.exists() else "missing")
 check("helper is the pinned build", hx.exists() and hashlib.sha256(hx.read_bytes()).hexdigest() == pin)
 check("no test loader in the product", not (ff / "defaults/pref/autoconfig.js").exists() and not (ff / "aicontrol-rig.cfg").exists())
 lst = "moz-src/browser/components/protections/adfilter-list.txt"

@@ -6,8 +6,8 @@ Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64): 0.1.0 needs Fir
 
 - Swiftlet is built on your PC from your own official Firefox; the download holds no Mozilla
   program, no Mozilla logo and no ad list.
-- Tabs you have not used for a while sleep (Windows: 10 news tabs use 2.53x less memory after
-  3 minutes in our test).
+- Tabs you have not used for a while sleep (Windows: 10 news tabs use about 2.8x less
+  memory after 12 minutes in our test).
 - Fewer background jobs at start and when idle; no partner, push, region or plug-in checks at
   start.
 - Ad blocking with Firefox's own filter engine, from a list made at install time from EasyList
