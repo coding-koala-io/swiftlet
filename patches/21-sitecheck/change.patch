@@ -1,0 +1,1804 @@
+diff --git a/browser/components/aicontrol/AIControl.sys.mjs b/browser/components/aicontrol/AIControl.sys.mjs
+index 8ae04ad..16a5bdf 100644
+--- a/browser/components/aicontrol/AIControl.sys.mjs
++++ b/browser/components/aicontrol/AIControl.sys.mjs
+@@ -64,6 +64,7 @@ const TOOL_MODULES = [
+   "moz-src:///browser/components/aicontrol/tools/input.sys.mjs",
+   "moz-src:///browser/components/aicontrol/tools/waitFor.sys.mjs",
+   "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs",
++  "moz-src:///browser/components/aicontrol/tools/checkSite.sys.mjs",
+ ];
+ 
+ /**
+diff --git a/browser/components/aicontrol/jar.mn b/browser/components/aicontrol/jar.mn
+index 4092f7f..416ec76 100644
+--- a/browser/components/aicontrol/jar.mn
++++ b/browser/components/aicontrol/jar.mn
+@@ -14,3 +14,5 @@ browser.jar:
+     content/browser/aicontrol/setup/aboutAIControl.css   (setup/aboutAIControl.css)
+     content/browser/aicontrol/setup/aboutAIView.html     (setup/aboutAIView.html)
+     content/browser/aicontrol/setup/aboutAIView.mjs      (setup/aboutAIView.mjs)
++    content/browser/aicontrol/setup/aboutSiteCheck.html  (setup/aboutSiteCheck.html)
++    content/browser/aicontrol/setup/aboutSiteCheck.mjs   (setup/aboutSiteCheck.mjs)
+diff --git a/browser/components/aicontrol/moz.build b/browser/components/aicontrol/moz.build
+index a0378fa..1fb4840 100644
+--- a/browser/components/aicontrol/moz.build
++++ b/browser/components/aicontrol/moz.build
+@@ -18,10 +18,15 @@ MOZ_SRC_FILES += [
+     "setup/AboutAIControl.sys.mjs",
+     "setup/ConnectApps.sys.mjs",
+     "setup/SetupCommands.sys.mjs",
++    "sitecheck/Rules.sys.mjs",
++    "sitecheck/SiteCheck.sys.mjs",
++    "sitecheck/SiteCheckPageChild.sys.mjs",
++    "sitecheck/Technology.sys.mjs",
+     "ToolRegistry.sys.mjs",
+     "tools/ActionPolicy.sys.mjs",
+     "tools/AgentSession.sys.mjs",
+     "tools/Loading.sys.mjs",
++    "tools/checkSite.sys.mjs",
+     "tools/input.sys.mjs",
+     "tools/navigate.sys.mjs",
+     "tools/PageActor.sys.mjs",
+diff --git a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+index 61f45db..9df97d9 100644
+--- a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
++++ b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+@@ -78,6 +78,8 @@ export function registerAboutAIControl() {
+   }
+   registrar.registerFactory(CLASS_ID, "about:ai-control", CONTRACT, Factory);
+   registerAboutAIView(registrar);
++  registerAboutSiteCheck(registrar);
++  watchCheckItem();
+   watchViewButton();
+   return true;
+ }
+@@ -147,3 +149,60 @@ function watchViewButton() {
+   }
+   Services.obs.addObserver(win => addViewButton(win), "browser-delayed-startup-finished");
+ }
++
++// about:sitecheck: the report of "Check this site" (sitecheck/), same flags as
++// about:ai-control.
++const CHECK_PAGE_URL = "chrome://browser/content/aicontrol/setup/aboutSiteCheck.html";
++const CHECK_CLASS_ID = Components.ID("{14767e7d-3185-43ce-a2f1-9430bcc611b1}");
++const AboutSiteCheckModule = {
++  ...AboutAIViewModule,
++  getChromeURI: () => Services.io.newURI(CHECK_PAGE_URL),
++  newChannel(uri, loadInfo) {
++    const channel = Services.io.newChannelFromURIWithLoadInfo(Services.io.newURI(CHECK_PAGE_URL), loadInfo);
++    channel.originalURI = uri;
++    return channel;
++  },
++};
++
++function registerAboutSiteCheck(registrar) {
++  if (registrar.isCIDRegistered(CHECK_CLASS_ID)) {
++    return;
++  }
++  registrar.registerFactory(CHECK_CLASS_ID, "about:sitecheck", "@mozilla.org/network/protocol/about;1?what=sitecheck", {
++    QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
++    createInstance: iid => AboutSiteCheckModule.QueryInterface(iid),
++  });
++}
++
++// "Check this site" in the main menu, put there when the menu opens for the
++// first time in a window. The check is loaded on the first click.
++const CHECK_ITEM_ID = "appMenu-check-site-button";
++
++function addCheckItem(win) {
++  const popup = win.document.getElementById("appMenu-popup");
++  popup?.addEventListener("popupshowing", event => {
++    const view = event.target == popup && win.PanelUI?.mainView;
++    if (!view) {
++      return;
++    }
++    let item = view.querySelector(`#${CHECK_ITEM_ID}`);
++    if (!item) {
++      item = win.document.createXULElement("toolbarbutton");
++      item.id = CHECK_ITEM_ID;
++      item.className = "subviewbutton";
++      item.setAttribute("label", "Check this site");
++      item.addEventListener("command", () =>
++        ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs").checkFromMenu(win)
++      );
++      view.querySelector("#appMenu-find-button2")?.after(item);
++    }
++    item.toggleAttribute("disabled", !/^https?$/.test(win.gBrowser.selectedBrowser.currentURI.scheme));
++  });
++}
++
++function watchCheckItem() {
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    addCheckItem(win);
++  }
++  Services.obs.addObserver(win => addCheckItem(win), "browser-delayed-startup-finished");
++}
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.html b/browser/components/aicontrol/setup/aboutSiteCheck.html
+new file mode 100644
+index 0000000..243a299
+--- /dev/null
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.html
+@@ -0,0 +1,60 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++
++<!doctype html>
++<html lang="en">
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome:; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++    />
++    <meta name="color-scheme" content="light dark" />
++    <meta name="viewport" content="width=device-width" />
++    <title>Site check</title>
++    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <style>
++      body { max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.5; }
++      h1 { font-size: 1.5rem; margin: 0; }
++      h2 { font-size: 1.1rem; margin: 2.25rem 0 0.25rem; }
++      #address { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
++      #state { margin: 1rem 0; }
++      .quiet { color: color-mix(in srgb, currentColor 72%, transparent); }
++      #actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
++      #actions button, #lookup { margin: 0; }
++      ul { list-style: none; margin: 0; padding: 0; }
++      .finding { padding: 0.75rem 0; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++      .finding p { margin: 0; }
++      .name { font-weight: 600; }
++      .examples { margin-top: 0.25rem; font-size: 0.9em; }
++      .examples li { overflow-wrap: anywhere; }
++      details { margin-top: 2.25rem; }
++      summary { font-size: 1.1rem; font-weight: 600; cursor: pointer; padding-bottom: 0.25rem; }
++      #built { margin-top: 0.5rem; }
++      #lookupBox { margin-top: 1rem; }
++    </style>
++    <script type="module" src="chrome://browser/content/aicontrol/setup/aboutSiteCheck.mjs"></script>
++  </head>
++  <body>
++    <main>
++      <h1>Site check</h1>
++      <p id="address" class="quiet"></p>
++      <p id="state" role="status">Checking the page and its server…</p>
++      <p id="note" hidden></p>
++      <div id="actions" hidden>
++        <button id="copy">Copy report</button>
++        <button id="again">Check again</button>
++      </div>
++      <div id="found"></div>
++      <section id="tech" hidden>
++        <h2>Built with</h2>
++        <p id="built"></p>
++        <div id="lookupBox">
++          <button id="lookup">Look up known security holes</button>
++          <p id="lookupText" class="quiet">Sends only the library names and versions above to osv.dev, a public list run by Google.</p>
++        </div>
++      </section>
++    </main>
++  </body>
++</html>
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.mjs b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+new file mode 100644
+index 0000000..244e007
+--- /dev/null
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+@@ -0,0 +1,130 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * about:sitecheck?id=N: the report of "Check this site" for a person. The
++ * report is kept in sitecheck/SiteCheck.sys.mjs; page text is put on screen
++ * with textContent only.
++ */
++
++const { again, lookUpHoles, reportOf, reportText } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs"
++);
++const { AREAS } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/sitecheck/Rules.sys.mjs"
++);
++
++const $ = id => document.getElementById(id);
++const id = new URLSearchParams(location.search).get("id");
++let report = null;
++
++function element(tag, className, text) {
++  const el = document.createElement(tag);
++  if (className) {
++    el.className = className;
++  }
++  if (text !== undefined) {
++    el.textContent = text;
++  }
++  return el;
++}
++
++function findingList(findings) {
++  const list = element("ul");
++  for (const f of findings) {
++    const row = element("li", "finding");
++    row.dataset.id = f.id;
++    const head = element("p");
++    head.append(element("span", "name", f.title), element("span", "quiet", ` · ${AREAS[f.area]}`));
++    row.append(head);
++    if (f.fix) {
++      row.append(element("p", "", f.fix));
++    }
++    if (f.examples.length) {
++      const examples = element("ul", "examples quiet");
++      examples.append(...f.examples.map(e => element("li", "", e)));
++      row.append(examples);
++    }
++    list.append(row);
++  }
++  return list;
++}
++
++function show() {
++  const level = name => report.findings.filter(f => f.level == name);
++  $("address").textContent = report.url;
++  document.title = `Site check: ${new URL(report.url).host}`;
++  const [broken, fix] = [level("broken").length, level("fix").length];
++  $("state").textContent = broken || fix
++    ? `${broken} broken, ${fix} to improve, ${level("fine").length} fine.`
++    : "Nothing to fix was found. That does not prove the site is safe.";
++  $("note").textContent = report.note;
++  $("note").hidden = !report.note;
++  $("actions").hidden = false;
++  const found = $("found");
++  found.textContent = "";
++  for (const [name, title] of [["broken", "Broken"], ["fix", "Should fix"]]) {
++    if (level(name).length) {
++      found.append(element("h2", "", title), findingList(level(name)));
++    }
++  }
++  for (const [name, title] of [["info", "Good to know"], ["fine", "Fine"]]) {
++    if (level(name).length) {
++      const box = element("details");
++      box.append(element("summary", "", `${title} (${level(name).length})`), findingList(level(name)));
++      found.append(box);
++    }
++  }
++  const { libraries, others } = report.technology;
++  $("tech").hidden = !libraries.length && !others.length;
++  $("built").textContent = [
++    ...libraries.map(l => `${l.name} ${l.version}`),
++    ...others.map(o => `${o.name}${o.version ? ` ${o.version}` : ""} (${o.kind})`),
++  ].join(", ");
++  $("lookupBox").hidden = !libraries.length;
++}
++
++async function render() {
++  report = null;
++  $("state").textContent = "Checking the page and its server…";
++  const promise = reportOf(id);
++  if (!promise) {
++    $("state").textContent = "This report is no longer kept. Open the page and choose “Check this site” in the menu.";
++    return;
++  }
++  try {
++    report = await promise;
++    show();
++  } catch (e) {
++    $("state").textContent = `The page could not be checked: ${e.message}`;
++  }
++}
++
++$("copy").addEventListener("click", async () => {
++  await navigator.clipboard.writeText(reportText(report));
++  $("copy").textContent = "Copied";
++});
++
++$("again").addEventListener("click", () => {
++  if (again(id)) {
++    $("copy").textContent = "Copy report";
++    $("lookup").disabled = false;
++    render();
++  } else {
++    $("state").textContent = "The page is no longer open. This is the earlier report.";
++  }
++});
++
++$("lookup").addEventListener("click", async () => {
++  $("lookup").disabled = true;
++  await lookUpHoles(report);
++  show();
++  const { asked, failed, found } = report.holes;
++  $("lookupText").textContent = failed == asked
++    ? "osv.dev did not answer. Try again later."
++    : `Asked about ${asked} librar${asked == 1 ? "y" : "ies"}: ${found ? `${found} with known holes, listed at the top` : "no known holes"}${failed ? `; ${failed} without an answer` : ""}.`;
++  $("lookup").disabled = !failed;
++});
++
++render();
+diff --git a/browser/components/aicontrol/sitecheck/Rules.sys.mjs b/browser/components/aicontrol/sitecheck/Rules.sys.mjs
+new file mode 100644
+index 0000000..61657d6
+--- /dev/null
++++ b/browser/components/aicontrol/sitecheck/Rules.sys.mjs
+@@ -0,0 +1,463 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The rules of "Check this site": facts in, findings out. No network, no
++ * page, no browser parts, so every rule can be tested on its own.
++ *
++ * A finding: {id, area, level, title, fix, examples}. title and fix are our
++ * own words and never hold page text; page text is only in examples.
++ * There is no score: a score would be our own opinion.
++ */
++
++export const LEVELS = ["broken", "fix", "info", "fine"];
++export const AREAS = {
++  search: "Search engines",
++  ai: "AI search",
++  access: "Accessibility",
++  security: "Security",
++  speed: "Speed",
++};
++
++/** Who reads a site for whom. search: shown in search results or answers. */
++export const READERS = [
++  { name: "Googlebot", owner: "Google Search", use: "search" },
++  { name: "Bingbot", owner: "Bing", use: "search" },
++  { name: "OAI-SearchBot", owner: "ChatGPT search", use: "ai" },
++  { name: "ChatGPT-User", owner: "ChatGPT, when a person asks", use: "ai" },
++  { name: "Claude-SearchBot", owner: "Claude search", use: "ai" },
++  { name: "Claude-User", owner: "Claude, when a person asks", use: "ai" },
++  { name: "PerplexityBot", owner: "Perplexity", use: "ai" },
++  { name: "GPTBot", owner: "OpenAI training", use: "training" },
++  { name: "ClaudeBot", owner: "Anthropic training", use: "training" },
++  { name: "Google-Extended", owner: "Google AI training", use: "training" },
++  { name: "CCBot", owner: "Common Crawl", use: "training" },
++];
++
++/** robots.txt as groups of {agents, rules}, and its sitemaps (RFC 9309). */
++export function parseRobots(text) {
++  const groups = [];
++  const sitemaps = [];
++  let group = null;
++  let open = false;
++  for (const raw of String(text ?? "").slice(0, 500000).split(/\r\n|\r|\n/)) {
++    const m = /^\s*([a-z-]+)\s*:\s*(.*?)\s*$/i.exec(raw.replace(/#.*/, ""));
++    if (!m) {
++      continue;
++    }
++    const key = m[1].toLowerCase();
++    if (key == "user-agent") {
++      if (!open) {
++        group = { agents: [], rules: [] };
++        groups.push(group);
++        open = true;
++      }
++      group.agents.push(m[2].toLowerCase());
++    } else if (key == "allow" || key == "disallow") {
++      open = false;
++      if (group && m[2]) {
++        group.rules.push({ allow: key == "allow", path: m[2] });
++      }
++    } else if (key == "sitemap") {
++      sitemaps.push(m[2]);
++    }
++  }
++  return { groups, sitemaps };
++}
++
++/** Whether a rule path (with * and a final $) matches; linear, no RegExp. */
++export function robotsMatch(rule, path) {
++  const anchored = rule.endsWith("$");
++  const parts = (anchored ? rule.slice(0, -1) : rule).split("*");
++  if (!path.startsWith(parts[0])) {
++    return false;
++  }
++  let at = parts[0].length;
++  for (let i = 1; i < parts.length; i++) {
++    if (anchored && i == parts.length - 1) {
++      return path.length - parts[i].length >= at && path.endsWith(parts[i]);
++    }
++    const found = path.indexOf(parts[i], at);
++    if (found < 0) {
++      return false;
++    }
++    at = found + parts[i].length;
++  }
++  return !anchored || at == path.length;
++}
++
++/** May this reader fetch this path? The longest matching rule decides. */
++export function robotsAllows(robots, agent, path) {
++  const name = agent.toLowerCase();
++  let groups = robots.groups.filter(g => g.agents.includes(name));
++  if (!groups.length) {
++    groups = robots.groups.filter(g => g.agents.includes("*"));
++  }
++  let best = null;
++  for (const rule of groups.flatMap(g => g.rules)) {
++    if (!robotsMatch(rule.path, path)) {
++      continue;
++    }
++    if (!best || rule.path.length > best.path.length || (rule.path.length == best.path.length && rule.allow)) {
++      best = rule;
++    }
++  }
++  return !best || best.allow;
++}
++
++/** The share of the shown words that the plain page does not hold, 0 to 1. */
++export function scriptOnlyShare(shown, plain) {
++  const words = text => new Set(String(text ?? "").toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
++  const a = words(shown);
++  if (a.size < 5) {
++    return null;
++  }
++  const b = words(plain);
++  let missing = 0;
++  for (const w of a) {
++    missing += !b.has(w);
++  }
++  return missing / a.size;
++}
++
++/** Set-Cookie lines without their values. */
++export function cookieFacts(lines) {
++  return (lines ?? []).slice(0, 50).map(line => {
++    const [first, ...rest] = String(line).split(";");
++    const flags = new Map(rest.map(p => {
++      const [k, v = ""] = p.split("=");
++      return [k.trim().toLowerCase(), v.trim().toLowerCase()];
++    }));
++    return {
++      name: first.split("=")[0].trim().slice(0, 80),
++      secure: flags.has("secure"),
++      httpOnly: flags.has("httponly"),
++      sameSite: flags.get("samesite") ?? "",
++    };
++  });
++}
++
++/** A Content-Security-Policy as directive -> sources (the first one counts). */
++export function parseCSP(text) {
++  const out = new Map();
++  for (const part of String(text ?? "").split(";")) {
++    const [name, ...sources] = part.trim().split(/\s+/);
++    if (name && !out.has(name.toLowerCase())) {
++      out.set(name.toLowerCase(), sources);
++    }
++  }
++  return out;
++}
++
++const SESSION_NAME = /sess|sid|auth|token|login|jwt/i;
++const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
++const DAY = 86400000;
++
++function searchRules({ page, server, robots, path }, add) {
++  if (server.status >= 400) {
++    add("status", "search", "broken", `The server answers with error ${Number(server.status)}`, "Let the address answer with 200, or send visitors to the right page.");
++  }
++  const orders = `${page.robots ?? ""}, ${server.headers["x-robots-tag"] ?? ""}`.toLowerCase();
++  if (/\b(noindex|none)\b/.test(orders)) {
++    add("noindex", "search", "broken", "The page tells search engines not to list it", "Remove noindex, unless the page should stay out of search results.");
++  }
++  if (/\bnosnippet\b|max-snippet\s*:\s*0\b/.test(orders)) {
++    add("nosnippet", "ai", "fix", "The page forbids quotes from its text", "Remove nosnippet if search results and AI answers may quote the page.");
++  }
++  if (robots.found) {
++    const shut = READERS.filter(r => r.use == "search" && !robotsAllows(robots, r.name, path));
++    if (shut.length) {
++      add("robots-search", "search", "broken", `robots.txt keeps out ${shut.map(r => r.owner).join(" and ")}`, "Remove the rule that blocks this page, unless it should stay out of search results.");
++    } else {
++      add("robots-search", "search", "fine", "Google and Bing may read the page");
++    }
++  } else if (!robots.failed) {
++    add("robots-search", "search", "fine", "No robots.txt, so every search engine may read the page");
++  }
++  if (!page.title?.trim()) {
++    add("title", "search", "broken", "The page has no title", "Add a <title> of about 30 to 60 characters that says what the page is.");
++  } else if (page.title.length > 70) {
++    add("title", "search", "info", `The title is long (${page.title.length} characters)`, "Search results cut titles at about 60 characters: put the important words first.", [page.title]);
++  } else {
++    add("title", "search", "fine", "The page has a title");
++  }
++  if (!page.description?.trim()) {
++    add("description", "search", "fix", "There is no description for search results", 'Add <meta name="description"> with one or two sentences about the page.');
++  } else {
++    add("description", "search", "fine", "The page has a description");
++  }
++  if (!page.h1.length) {
++    add("h1", "search", "fix", "There is no main heading", "Give the page one <h1> that names its subject.");
++  }
++  if (!page.viewport) {
++    add("viewport", "search", "fix", "The page is not set up for phones", 'Add <meta name="viewport" content="width=device-width, initial-scale=1">.');
++  }
++  if (page.canonical === null) {
++    add("canonical", "search", "info", "No main address is named", 'If the page can be reached at more than one address, add <link rel="canonical">.');
++  } else if (page.canonicalElsewhere) {
++    add("canonical", "search", "fix", "The page names another address as its main one", "Search engines will list that address instead. Check that this is meant.", [page.canonical]);
++  }
++  if (page.deadLinks) {
++    add("dead-links", "search", "fix", `${page.deadLinks} link${page.deadLinks == 1 ? " has" : "s have"} no address`, "Give each link a real address in href; readers without JavaScript cannot follow the others.", page.deadExamples);
++  }
++  if (page.structured.broken) {
++    add("structured", "search", "fix", `${page.structured.broken} block${page.structured.broken == 1 ? "" : "s"} of structured data cannot be read`, "Correct the JSON in the application/ld+json scripts.");
++  } else if (page.structured.count) {
++    add("structured", "search", "fine", "The structured data can be read", "", page.structured.types);
++  } else {
++    add("structured", "search", "info", "No structured data", "Useful for products, recipes, events and articles. Not required, for AI search either.");
++  }
++  if (!page.shareTitle || !page.shareImage) {
++    add("share", "search", "info", "No own title and picture for shared links", "Add og:title and og:image if people share the page.");
++  }
++  if (!server.sitemap) {
++    add("sitemap", "search", "info", "No sitemap found", "Helpful for large sites: list the pages in sitemap.xml and name it in robots.txt.");
++  }
++}
++
++function aiRules({ page, server, robots, path }, add) {
++  const share = server.readable ? scriptOnlyShare(page.text, server.text) : null;
++  if (share !== null) {
++    const percent = Math.round(share * 100);
++    if (share >= 0.5) {
++      add("script-only", "ai", "broken", `${percent}% of the words only appear with JavaScript`, "Most AI readers do not run JavaScript. Send the main text in the page itself (server rendering or static pages).");
++    } else if (share >= 0.15) {
++      add("script-only", "ai", "fix", `${percent}% of the words only appear with JavaScript`, "Check that the important text is in the page before scripts run.");
++    } else {
++      add("script-only", "ai", "fine", "The text is there without JavaScript");
++    }
++  }
++  if (robots.found) {
++    const shut = READERS.filter(r => r.use == "ai" && !robotsAllows(robots, r.name, path));
++    if (shut.length) {
++      add("robots-ai", "ai", "fix", `robots.txt keeps out ${shut.length} AI search reader${shut.length == 1 ? "" : "s"}: ${shut.map(r => `${r.name} (${r.owner})`).join(", ")}`, "Allow them if the site should appear in those AI answers.");
++    } else {
++      add("robots-ai", "ai", "fine", "robots.txt lets the AI search readers in");
++    }
++    const training = READERS.filter(r => r.use == "training" && !robotsAllows(robots, r.name, path));
++    add("robots-training", "ai", "info", training.length ? `Kept out of AI training: ${training.map(r => r.name).join(", ")}` : "AI training readers may read the page", "Your choice. It does not decide whether AI search shows the site.");
++  }
++  if (server.llms) {
++    add("llms", "ai", "info", "There is an llms.txt", "Google says it ignores this file; it does no harm.");
++  }
++}
++
++function accessRules({ page }, add) {
++  const got = page.access ?? {};
++  if (!Array.isArray(got.violations)) {
++    add("access", "access", "info", got.failed == "time" ? "The page is too large to check accessibility in 15 seconds" : "Accessibility could not be checked on this page");
++    return;
++  }
++  // moderate and minor: mostly good practice, not a barrier
++  const level = { critical: "broken", serious: "fix", moderate: "info", minor: "info" };
++  for (const v of got.violations.slice(0, 60)) {
++    const id = /^[a-z0-9-]{1,60}$/.test(v.id) ? v.id : "rule";
++    const count = Number(v.count) || 1;
++    const [what, how] = ACCESS_WORDS[id] ?? [`Rule ${id} is not met`, `See dequeuniversity.com/rules/axe/4.10/${id}.`];
++    add(`access-${id}`, "access", level[v.impact] ?? "info", `${what} (${count} place${count == 1 ? "" : "s"})`, how, [ACCESS_WORDS[id] ? "" : v.help, ...(v.nodes ?? [])]);
++  }
++  if (!got.violations.length) {
++    add("access", "access", "fine", "No accessibility fault found by the automatic check", "", []);
++  }
++}
++
++/** axe-core rule -> [what is wrong, how to put it right]. */
++const ACCESS_WORDS = {
++  "image-alt": ["Pictures without a text for blind people", 'Add alt="what the picture shows", or alt="" when it is only decoration.'],
++  label: ["Form fields without a label", "Put a <label> on each field, or an aria-label."],
++  "color-contrast": ["Text that is hard to read against its background", "Make the text darker or the background lighter: contrast 4.5 to 1, large text 3 to 1."],
++  "html-has-lang": ["The page does not say its language", 'Add the language, for example <html lang="en">.'],
++  "link-name": ["Links without a readable name", "Give each link a text, or an aria-label if it is only a picture."],
++  "button-name": ["Buttons without a readable name", "Give each button a text, or an aria-label if it is only a picture."],
++  "select-name": ["Choice lists without a label", "Put a <label> on each list, or an aria-label."],
++  "document-title": ["The page has no title", "Add a <title>."],
++  "heading-order": ["Headings skip a level", "Go down one level at a time: h1, h2, h3."],
++  "landmark-one-main": ["The main part of the page is not marked", "Put the main content in <main>."],
++  region: ["Text outside the marked parts of the page", "Put it in <header>, <nav>, <main> or <footer>."],
++  "meta-viewport": ["Zooming is switched off", "Remove user-scalable=no and maximum-scale from the viewport line."],
++  "page-has-heading-one": ["There is no main heading", "Give the page one <h1>."],
++  "duplicate-id-aria": ["The same id is used twice where it matters", "Use each id once."],
++  "frame-title": ["Frames without a title", "Add title= to each frame, saying what it shows."],
++  list: ["Lists built wrongly", "Only <li> may stand directly in <ul> and <ol>."],
++  listitem: ["List items outside a list", "Put each <li> in a <ul> or <ol>."],
++  tabindex: ["The keyboard order is forced", "Use only tabindex 0 or -1."],
++};
++
++function securityRules({ page, server, secure, local, now }, add) {
++  const h = server.headers;
++  if (!secure && !local) {
++    add("https", "security", "broken", page.passwordField ? "A password is asked for on a page without encryption" : "The page is not encrypted (http)", "Serve the site over https and send http visitors there.");
++  }
++  if (secure && server.httpAnswer == "stays") {
++    add("https-redirect", "security", "fix", "The http address does not lead to https", "Redirect every http address to https.");
++  } else if (secure && server.httpAnswer == "moves") {
++    add("https-redirect", "security", "fine", "http leads to https");
++  }
++  if (server.certificateEnds) {
++    const days = Math.floor((server.certificateEnds - now) / DAY);
++    if (days < 14) {
++      add("certificate", "security", days < 3 ? "broken" : "fix", `The certificate ends in ${days} day${days == 1 ? "" : "s"}`, "Renew it, and let it renew by itself.");
++    } else {
++      add("certificate", "security", "fine", `The certificate is good for ${days} more days`);
++    }
++  }
++  if (server.answered) {
++    const csp = parseCSP([h["content-security-policy"], page.metaCSP].filter(Boolean).join(";"));
++    if (!csp.size) {
++      add("csp", "security", "fix", "No Content-Security-Policy", "Add this header: it limits what an injected script can do. Start with Content-Security-Policy-Report-Only.");
++    } else {
++      const scripts = csp.get("script-src") ?? csp.get("default-src");
++      const guarded = scripts?.some(s => /^'(nonce-|sha\d+-|strict-dynamic)/i.test(s));
++      if (!scripts || scripts.some(s => /^(\*|https?:|data:)$/i.test(s)) || (scripts.some(s => /^'unsafe-inline'$/i.test(s)) && !guarded)) {
++        add("csp", "security", "fix", "The Content-Security-Policy still lets injected scripts run", "Name the allowed script sources, and use nonces or hashes instead of 'unsafe-inline'.");
++      } else {
++        add("csp", "security", "fine", "The Content-Security-Policy limits scripts");
++      }
++    }
++    if (!parseCSP(h["content-security-policy"]).has("frame-ancestors") && !/^\s*(deny|sameorigin)\s*$/i.test(h["x-frame-options"] ?? "")) {
++      add("framing", "security", "fix", "Other sites can put the page in a frame", "Add frame-ancestors 'self' to the Content-Security-Policy, or X-Frame-Options: SAMEORIGIN.");
++    } else {
++      add("framing", "security", "fine", "Other sites cannot put the page in a frame");
++    }
++    if (secure && !local) {
++      const age = Number(/max-age\s*=\s*"?(\d+)/i.exec(h["strict-transport-security"] ?? "")?.[1] ?? 0);
++      if (!age) {
++        add("hsts", "security", "fix", "Browsers are not told to always use https", "Add Strict-Transport-Security: max-age=31536000.");
++      } else if (age < 15552000) {
++        add("hsts", "security", "info", `Always-https is only set for ${Math.round(age / 86400)} days`, "Raise max-age to 31536000 (one year).");
++      } else {
++        add("hsts", "security", "fine", "Browsers always use https here");
++      }
++    }
++    if (!/^\s*nosniff/i.test(h["x-content-type-options"] ?? "")) {
++      add("nosniff", "security", "fix", "Browsers may guess file types", "Add X-Content-Type-Options: nosniff.");
++    }
++    if (!h["referrer-policy"]) {
++      add("referrer", "security", "info", "No Referrer-Policy", "Browsers use a careful default. Set strict-origin-when-cross-origin to be sure.");
++    }
++    const told = ["server", "x-powered-by", "x-aspnet-version", "x-generator"].filter(n => (n == "server" ? /\d/ : /./).test(h[n] ?? ""));
++    if (told.length) {
++      add("told", "security", "info", "The server tells which software it runs", "Leave out the version, so known holes are harder to look up.", told.map(n => `${n}: ${h[n]}`));
++    }
++  }
++  const cookies = server.cookies ?? [];
++  const names = list => list.map(c => c.name);
++  const open = secure && !local ? cookies.filter(c => !c.secure) : [];
++  if (open.length) {
++    add("cookie-secure", "security", "fix", `${open.length} cookie${open.length == 1 ? "" : "s"} may travel without encryption`, "Add Secure to the cookies.", names(open));
++  }
++  const readable = cookies.filter(c => !c.httpOnly && SESSION_NAME.test(c.name) && !/csrf|xsrf/i.test(c.name));
++  if (readable.length) {
++    add("cookie-httponly", "security", "fix", `${readable.length} sign-in cookie${readable.length == 1 ? "" : "s"} can be read by scripts`, "Add HttpOnly to cookies that keep people signed in.", names(readable));
++  }
++  const lost = cookies.filter(c => c.sameSite == "none" && !c.secure);
++  if (lost.length) {
++    add("cookie-samesite", "security", "broken", `Browsers refuse ${lost.length} cookie${lost.length == 1 ? "" : "s"}: SameSite=None without Secure`, "Add Secure, or use SameSite=Lax.", names(lost));
++  }
++  if (page.insecureParts?.length) {
++    add("mixed", "security", "fix", `${page.insecureParts.length} part${page.insecureParts.length == 1 ? "" : "s"} of the page use http`, "Change these addresses to https.", page.insecureParts.slice(0, 3));
++  }
++  if (page.insecureForms) {
++    add("form-http", "security", "broken", "A form sends its data without encryption", "Change the form's address to https.");
++  }
++  const foreign = [...page.scripts, ...page.styles].filter(s => s.foreign && !s.integrity);
++  if (foreign.length) {
++    add("integrity", "security", "info", `${foreign.length} file${foreign.length == 1 ? "" : "s"} from other sites without a fingerprint`, "For files that never change, add integrity=... so a changed file is refused.", foreign.slice(0, 3).map(s => s.src));
++  }
++}
++
++function speedRules({ page, server, local }, add) {
++  const s = page.speed ?? {};
++  if (s.largest) {
++    const level = s.largest > 4000 ? "broken" : s.largest > 2500 ? "fix" : "fine";
++    add("largest", "speed", level, `The largest part was drawn after ${seconds(s.largest)} (good: up to 2.5 s)`, level == "fine" ? "" : "Send this part first: smaller, early in the page, without waiting for scripts.");
++  } else {
++    add("largest", "speed", "info", "Drawing time not measured, because the page was loaded in the background", "To measure it, load the page in the front tab and check again.");
++  }
++  if (s.firstByte > 800 && !local) {
++    add("first-byte", "speed", s.firstByte > 1800 ? "broken" : "fix", `The server took ${seconds(s.firstByte)} to begin answering (good: up to 0.8 s)`, "Keep finished pages in a cache, or answer from nearer to the visitors.");
++  }
++  if (s.bytes > 3000000) {
++    add("weight", "speed", "fix", `The page loads ${(s.bytes / 1e6).toFixed(1)} MB in ${Number(s.requests)} requests`, "Make the largest files smaller, or load them later.", (s.heavy ?? []).map(x => `${(x.bytes / 1e6).toFixed(1)} MB ${x.url}`));
++  }
++  if (server.answered && server.size > 5000 && !server.headers["content-encoding"]) {
++    add("compress", "speed", "fix", "The page is sent uncompressed", "Switch on gzip, Brotli or zstd for text files.");
++  }
++  if (page.brokenImages?.length) {
++    add("images", "speed", "fix", `${page.brokenImages.length} picture${page.brokenImages.length == 1 ? "" : "s"} did not load`, "Check the addresses. The ad blocker can also be the reason.", page.brokenImages.slice(0, 3));
++  }
++}
++
++/**
++ * @param {object} facts
++ * @param {object} facts.page What the page side read.
++ * @param {object} facts.server What the server answered to a visitor without cookies.
++ * @param {object} facts.robots parseRobots() plus {found, failed}.
++ * @returns {Array} findings, the worst first.
++ */
++export function judge(facts) {
++  const out = [];
++  const add = (id, area, level, title, fix = "", examples = []) =>
++    out.push({ id, area, level, title, fix, examples: examples.filter(Boolean).slice(0, 6).map(e => String(e).slice(0, 200)) });
++  searchRules(facts, add);
++  aiRules(facts, add);
++  accessRules(facts, add);
++  securityRules(facts, add);
++  speedRules(facts, add);
++  // axe-core reports these two as well: once is enough.
++  const seen = new Set(out.map(f => f.id));
++  const twice = { "access-document-title": "title", "access-page-has-heading-one": "h1" };
++  const areas = Object.keys(AREAS);
++  return out
++    .filter(f => !(twice[f.id] && seen.has(twice[f.id])))
++    .sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || areas.indexOf(a.area) - areas.indexOf(b.area));
++}
++
++const numbers = v => String(v).split(/[.+-]/).map(n => parseInt(n, 10) || 0);
++export function newer(a, b) {
++  const [x, y] = [numbers(a), numbers(b)];
++  for (let i = 0; i < Math.max(x.length, y.length); i++) {
++    if ((x[i] ?? 0) != (y[i] ?? 0)) {
++      return (x[i] ?? 0) > (y[i] ?? 0);
++    }
++  }
++  return false;
++}
++
++/** The answers of the public list of known holes for one library. */
++export function holesFrom(answer, library) {
++  return (Array.isArray(answer?.vulns) ? answer.vulns : []).filter(v => !v.withdrawn).slice(0, 50).map(v => {
++    const fixes = (v.affected ?? [])
++      .filter(a => a.package?.name == library.npm)
++      .flatMap(a => a.ranges ?? [])
++      .flatMap(r => r.events ?? [])
++      .map(e => e.fixed)
++      .filter(f => /^\d[\w.+-]{0,40}$/.test(f ?? "") && newer(f, library.version))
++      .sort((a, b) => (newer(a, b) ? 1 : -1));
++    const ids = [v.id, ...(v.aliases ?? [])].filter(i => /^(CVE|GHSA)-[\w-]{4,40}$/.test(i ?? ""));
++    const severity = String(v.database_specific?.severity ?? "").toLowerCase();
++    return {
++      id: ids.find(i => i.startsWith("CVE")) ?? ids[0] ?? "unnamed",
++      severity: ["low", "moderate", "high", "critical"].includes(severity) ? severity : "",
++      fixed: fixes[0] ?? "",
++      summary: String(v.summary ?? "").slice(0, 200),
++    };
++  });
++}
++
++/** One finding per library with known holes. */
++export function holeFindings(results) {
++  return results.filter(r => r.holes.length).map(({ library, holes }) => {
++    const fixes = holes.map(h => h.fixed).filter(Boolean).sort((a, b) => (newer(a, b) ? 1 : -1));
++    const best = fixes[fixes.length - 1];
++    return {
++      id: `holes-${library.npm}`,
++      area: "security",
++      level: holes.some(h => ["high", "critical"].includes(h.severity)) ? "broken" : "fix",
++      title: `${library.name} ${library.version} has ${holes.length} known security hole${holes.length == 1 ? "" : "s"}: ${holes.slice(0, 6).map(h => h.id).join(", ")}${holes.length > 6 ? " and more" : ""}`,
++      fix: best && holes.every(h => h.fixed) ? `Update to ${best} or newer.` : "Update to a version without them, or replace the library.",
++      examples: holes.slice(0, 4).map(h => `${h.id}${h.severity ? ` (${h.severity})` : ""}: ${h.summary}`),
++    };
++  });
++}
+diff --git a/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+new file mode 100644
+index 0000000..ed26ad0
+--- /dev/null
++++ b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+@@ -0,0 +1,425 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * "Check this site": one look at the open page and its server, for a person
++ * (menu, about:sitecheck) and for an AI app (tools/checkSite.sys.mjs).
++ *
++ * - Loaded on the first check, never at start.
++ * - The page is read once by a small actor (SiteCheckPageChild).
++ * - The server is asked like a visitor without cookies, at most five times:
++ *   the page, robots.txt, sitemap.xml, llms.txt, and the http address.
++ *   Nothing is attacked, tried or sent. No cookie value is kept.
++ * - Known holes are looked up only when asked for: the names and versions of
++ *   the libraries go to osv.dev, nothing else.
++ */
++
++import { NetUtil } from "resource://gre/modules/NetUtil.sys.mjs";
++import {
++  SIGN_SELECTORS,
++  VERSION_PATHS,
++  detectTechnology,
++} from "moz-src:///browser/components/aicontrol/sitecheck/Technology.sys.mjs";
++import {
++  cookieFacts,
++  holeFindings,
++  holesFrom,
++  judge,
++  parseRobots,
++} from "moz-src:///browser/components/aicontrol/sitecheck/Rules.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  checkWebAddress: "moz-src:///browser/components/aicontrol/tools/WebAddress.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const ACTOR = "SiteCheckPage";
++const PAGE_MS = 25000;
++const FETCH_MS = 10000;
++const MAX_BYTES = 3000000;
++const MAX_REDIRECTS = 5;
++const HOLES_URL = "https://api.osv.dev/v1/query";
++const PREF_HOLES_URL = "browser.aicontrol.siteCheck.holesURL";
++
++/** The page cannot be checked; the message is for the person or the AI. */
++export class SiteCheckError extends Error {}
++
++let gActor = false;
++function ensureActor() {
++  if (gActor) {
++    return;
++  }
++  ChromeUtils.registerWindowActor(ACTOR, {
++    child: { esModuleURI: "moz-src:///browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs" },
++    matches: ["http://*/*", "https://*/*"],
++    messageManagerGroups: ["browsers"],
++    // The parent only asks; answers are taken as page data (Rules, Technology).
++    safeForUntrustedWebProcess: true,
++  });
++  gActor = true;
++}
++
++function limit(promise, ms, signal, message) {
++  let timer;
++  let onAbort;
++  return Promise.race([
++    promise,
++    new Promise((_, reject) => {
++      timer = lazy.setTimeout(() => reject(new SiteCheckError(message)), ms);
++      onAbort = () => reject(signal.reason);
++      signal?.addEventListener("abort", onAbort, { once: true });
++    }),
++  ]).finally(() => {
++    lazy.clearTimeout(timer);
++    signal?.removeEventListener("abort", onAbort);
++  });
++}
++
++const siteOf = host => {
++  try {
++    return Services.eTLD.getBaseDomainFromHost(host);
++  } catch (e) {
++    return host;
++  }
++};
++
++/**
++ * One GET without cookies, cache or stored state.
++ *
++ * @param {string} url
++ * @param {object} options
++ * @param {boolean} options.careful
++ *     For an AI: redirects only inside the same site and to addresses the AI
++ *     may open itself.
++ * @param {boolean} options.stopAtRedirect
++ *     Only tell where the first redirect leads.
++ */
++function ask(url, { careful = false, stopAtRedirect = false, signal } = {}) {
++  return new Promise(resolve => {
++    const out = { answered: false, status: 0, headers: {}, cookies: [], text: "", size: 0, url, redirect: "", certificateEnds: 0 };
++    let channel;
++    let timer;
++    let settled = false;
++    const chunks = [];
++    const finish = () => {
++      if (settled) {
++        return;
++      }
++      settled = true;
++      lazy.clearTimeout(timer);
++      signal?.removeEventListener("abort", stop);
++      if (chunks.length) {
++        const bytes = Uint8Array.from(chunks.join(""), c => c.charCodeAt(0));
++        let decoder;
++        try {
++          decoder = new TextDecoder(/charset\s*=\s*"?([\w-]+)/i.exec(out.headers["content-type"] ?? "")?.[1] ?? "utf-8");
++        } catch (e) {
++          decoder = new TextDecoder();
++        }
++        out.text = decoder.decode(bytes);
++      }
++      resolve(out);
++    };
++    const stop = () => {
++      try {
++        channel?.cancel(Cr.NS_BINDING_ABORTED);
++      } catch (e) {}
++      finish();
++    };
++    try {
++      channel = NetUtil.newChannel({ uri: url, loadUsingSystemPrincipal: true }).QueryInterface(Ci.nsIHttpChannel);
++      channel.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS | Ci.nsIRequest.LOAD_BYPASS_CACHE | Ci.nsIRequest.INHIBIT_CACHING;
++      channel.loadInfo.httpsOnlyStatus |= Ci.nsILoadInfo.HTTPS_ONLY_EXEMPT;
++      channel.QueryInterface(Ci.nsIPrivateBrowsingChannel).setPrivate(true);
++      channel.setRequestHeader("Accept", "text/html,application/xhtml+xml,*/*;q=0.8", false);
++    } catch (e) {
++      finish();
++      return;
++    }
++    let redirects = 0;
++    channel.notificationCallbacks = {
++      QueryInterface: ChromeUtils.generateQI(["nsIInterfaceRequestor", "nsIChannelEventSink"]),
++      getInterface(iid) {
++        return this.QueryInterface(iid);
++      },
++      asyncOnChannelRedirect(oldChannel, newChannel, flags, callback) {
++        if (flags & Ci.nsIChannelEventSink.REDIRECT_INTERNAL && oldChannel.URI.equals(newChannel.URI)) {
++          channel = newChannel;
++          callback.onRedirectVerifyCallback(Cr.NS_OK);
++          return;
++        }
++        out.redirect ||= newChannel.URI.spec;
++        const allowed =
++          !stopAtRedirect &&
++          ++redirects <= MAX_REDIRECTS &&
++          (!careful ||
++            (siteOf(oldChannel.URI.host) == siteOf(newChannel.URI.host) && lazy.checkWebAddress(newChannel.URI).allowed));
++        channel = allowed ? newChannel : channel;
++        callback.onRedirectVerifyCallback(allowed ? Cr.NS_OK : Cr.NS_BINDING_ABORTED);
++      },
++    };
++    timer = lazy.setTimeout(stop, FETCH_MS);
++    signal?.addEventListener("abort", stop, { once: true });
++    try {
++      channel.asyncOpen({
++        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
++        onStartRequest(request) {
++          try {
++            const http = request.QueryInterface(Ci.nsIHttpChannel);
++            out.status = http.responseStatus;
++            out.url = http.URI.spec;
++            http.visitResponseHeaders((name, value) => {
++              if (name.toLowerCase() != "set-cookie") {
++                out.headers[name.toLowerCase()] = String(value).slice(0, 8000);
++              }
++            });
++            const lines = [];
++            http.visitOriginalResponseHeaders((name, value) => {
++              if (name.toLowerCase() == "set-cookie") {
++                lines.push(...String(value).split("\n"));
++              }
++            });
++            out.cookies = cookieFacts(lines);
++            const end = http.securityInfo?.serverCert?.validity?.notAfter;
++            out.certificateEnds = end ? end / 1000 : 0;
++            out.answered = true;
++          } catch (e) {}
++        },
++        onDataAvailable(request, stream, offset, count) {
++          chunks.push(NetUtil.readInputStreamToString(stream, count));
++          out.size += count;
++          if (out.size > MAX_BYTES) {
++            request.cancel(Cr.NS_BINDING_ABORTED);
++          }
++        },
++        onStopRequest: finish,
++      });
++    } catch (e) {
++      finish();
++    }
++  });
++}
++
++/** The words of an HTML text as a reader without scripts has them. */
++function plainWords(html) {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  for (const el of doc.querySelectorAll("script, style, template")) {
++    el.remove();
++  }
++  return doc.body?.textContent ?? "";
++}
++
++const isLocal = host =>
++  /^(localhost|.*\.localhost|.*\.test|127\.\d+\.\d+\.\d+|\[::1\]|10\..*|192\.168\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test(host);
++
++const isText = (r, not = /html/) => r.answered && r.status == 200 && !not.test(r.headers["content-type"] ?? "");
++
++/**
++ * Check the page a tab shows.
++ *
++ * @param {Element} browser
++ * @param {object} options
++ * @param {boolean} options.careful For an AI, see ask().
++ * @param {AbortSignal} [options.signal]
++ */
++export async function checkSite(browser, { careful = false, signal } = {}) {
++  const started = ChromeUtils.now();
++  const global = browser.browsingContext?.currentWindowGlobal;
++  const uri = global?.documentURI;
++  if (!uri || !["http", "https"].includes(uri.scheme)) {
++    throw new SiteCheckError("Only web pages (http or https) can be checked.");
++  }
++  if (careful) {
++    const verdict = lazy.checkWebAddress(uri);
++    if (!verdict.allowed) {
++      throw new SiteCheckError(verdict.message);
++    }
++  }
++  ensureActor();
++  const here = new URL(uri.specIgnoringRef);
++  here.username = here.password = "";
++  const secure = here.protocol == "https:";
++  const local = isLocal(here.hostname);
++  const at = path => new URL(path, here.origin).href;
++  const options = { careful, signal };
++  const plainHttp = secure && !local && !here.port ? here.href.replace(/^https:/, "http:") : null;
++  const [page, main, robotsFile, sitemap, llms, http] = await Promise.all([
++    limit(
++      global.getActor(ACTOR).sendQuery("collect", { paths: VERSION_PATHS, selectors: SIGN_SELECTORS }),
++      PAGE_MS,
++      signal,
++      "The page did not answer in time; it may be busy."
++    ),
++    ask(here.href, options),
++    ask(at("/robots.txt"), options),
++    ask(at("/sitemap.xml"), options),
++    ask(at("/llms.txt"), options),
++    plainHttp ? ask(plainHttp, { ...options, stopAtRedirect: true }) : null,
++  ]);
++  if (!page) {
++    throw new SiteCheckError("The page has nothing to check yet. Wait until it is loaded.");
++  }
++  // A page behind a sign-in answers differently to a visitor without cookies.
++  let other = "";
++  if (!main.answered) {
++    other = "The server did not answer a visitor without cookies, so its headers and its text without JavaScript were not checked.";
++  } else if (main.url.split("#")[0] != here.href) {
++    other = "A visitor without cookies is sent to another address (often a sign-in), so the server part of this check is about that page.";
++  } else if (main.status != 200) {
++    other = `A visitor without cookies gets answer ${main.status}, so the server part of this check is about that answer.`;
++  }
++  const foreign = list => (page[list] ?? []).forEach(s => {
++    try {
++      s.foreign = siteOf(new URL(s.src).hostname) != siteOf(here.hostname);
++    } catch (e) {
++      s.foreign = false;
++    }
++  });
++  foreign("scripts");
++  foreign("styles");
++  if (page.canonical) {
++    try {
++      const c = new URL(page.canonical);
++      page.canonicalElsewhere = c.host + c.pathname.replace(/\/$/, "") != here.host + here.pathname.replace(/\/$/, "");
++    } catch (e) {
++      page.canonicalElsewhere = true;
++    }
++  }
++  const robots = isText(robotsFile) ? parseRobots(robotsFile.text) : { groups: [], sitemaps: [] };
++  robots.found = isText(robotsFile);
++  robots.failed = !robotsFile.answered || robotsFile.status >= 500;
++  const isHTML = /html/.test(main.headers["content-type"] ?? "");
++  const facts = {
++    page,
++    robots,
++    path: here.pathname + here.search,
++    secure,
++    local,
++    now: Date.now(),
++    server: {
++      ...main,
++      text: isHTML ? plainWords(main.text) : "",
++      readable: main.answered && main.status == 200 && isHTML && !other,
++      sitemap: robots.sitemaps.length > 0 || isText(sitemap),
++      llms: isText(llms),
++      httpAnswer: !http?.answered && !http?.redirect ? "" : /^https:/.test(http.redirect) ? "moves" : http.answered ? "stays" : "",
++    },
++  };
++  const technology = detectTechnology({ page, headers: main.headers, cookieNames: main.cookies.map(c => c.name) });
++  return {
++    url: here.href,
++    title: page.title,
++    at: Date.now(),
++    ms: Math.round(ChromeUtils.now() - started),
++    note: other,
++    findings: judge(facts),
++    technology,
++    speed: page.speed,
++    holes: null,
++  };
++}
++
++/**
++ * Ask osv.dev, the public list of known holes, about the libraries of a
++ * report. Only when a person or the AI app asked for it.
++ */
++export async function lookUpHoles(report, { signal } = {}) {
++  const url = Services.prefs.getStringPref(PREF_HOLES_URL, HOLES_URL);
++  const results = await Promise.all(
++    report.technology.libraries.map(async library => {
++      const controller = new AbortController();
++      const timer = lazy.setTimeout(() => controller.abort(), FETCH_MS);
++      const onAbort = () => controller.abort();
++      signal?.addEventListener("abort", onAbort, { once: true });
++      try {
++        const response = await fetch(url, {
++          method: "POST",
++          credentials: "omit",
++          headers: { "Content-Type": "application/json" },
++          body: JSON.stringify({ package: { name: library.npm, ecosystem: "npm" }, version: library.version }),
++          signal: controller.signal,
++        });
++        return { library, holes: response.ok ? holesFrom(await response.json(), library) : [], failed: !response.ok };
++      } catch (e) {
++        return { library, holes: [], failed: true };
++      } finally {
++        lazy.clearTimeout(timer);
++        signal?.removeEventListener("abort", onAbort);
++      }
++    })
++  );
++  const findings = holeFindings(results);
++  report.findings = [...findings, ...report.findings.filter(f => !f.id.startsWith("holes-"))].sort(
++    (a, b) => (b.level == "broken") - (a.level == "broken")
++  );
++  report.holes = { asked: results.length, failed: results.filter(r => r.failed).length, found: findings.length };
++  return report;
++}
++
++/** The report as Markdown, for the clipboard. */
++export function reportText(report) {
++  const names = { broken: "Broken", fix: "Should fix", info: "Good to know", fine: "Fine" };
++  const lines = [`# Site check: ${report.url}`, "", new Date(report.at).toLocaleString()];
++  if (report.note) {
++    lines.push("", report.note);
++  }
++  for (const [level, name] of Object.entries(names)) {
++    const list = report.findings.filter(f => f.level == level);
++    if (list.length) {
++      lines.push("", `## ${name}`, "", ...list.flatMap(f => [`- ${f.title}${f.fix ? `. ${f.fix}` : ""}`, ...f.examples.map(e => `  - ${e.replace(/\s+/g, " ")}`)]));
++    }
++  }
++  const { libraries, others } = report.technology;
++  if (libraries.length || others.length) {
++    lines.push("", "## Built with", "", ...libraries.map(l => `- ${l.name} ${l.version}`), ...others.map(o => `- ${o.name}${o.version ? ` ${o.version}` : ""} (${o.kind})`));
++  }
++  return `${lines.join("\n")}\n`;
++}
++
++// ------------------------------------------------ the person's side
++
++const gReports = new Map();
++let gNext = 0;
++
++/** The menu item: check the page in front, the report opens in a new tab. */
++export function checkFromMenu(win) {
++  const browser = win.gBrowser.selectedBrowser;
++  if (!["http", "https"].includes(browser.currentURI?.scheme)) {
++    return;
++  }
++  const id = String(++gNext);
++  const entry = { browser: Cu.getWeakReference(browser), promise: null };
++  gReports.set(id, entry);
++  again(id);
++  for (const key of gReports.keys()) {
++    if (gReports.size <= 5) {
++      break;
++    }
++    gReports.delete(key);
++  }
++  win.gBrowser.selectedTab = win.gBrowser.addTab(`about:sitecheck?id=${id}`, {
++    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++    relatedToCurrent: true,
++    userContextId: 0,
++  });
++}
++
++/** Start the check of a kept report (again). */
++export function again(id) {
++  const entry = gReports.get(String(id));
++  const browser = entry?.browser.get();
++  if (!entry || !browser?.isConnected) {
++    return false;
++  }
++  entry.promise = checkSite(browser);
++  entry.promise.catch(() => {});
++  return true;
++}
++
++/** The report of about:sitecheck?id=N, a promise, or null when not kept. */
++export function reportOf(id) {
++  return gReports.get(String(id))?.promise ?? null;
++}
+diff --git a/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs b/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs
+new file mode 100644
+index 0000000..ee41f5e
+--- /dev/null
++++ b/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs
+@@ -0,0 +1,244 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * "Check this site", the page side: reads the facts the rules need, once,
++ * when asked. Loaded in a page process only for a check. The page can lie
++ * about everything here, so the parent takes each answer as page data.
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const AXE = "chrome://browser/content/aicontrol/sitecheck/axe.min.js";
++const MAX_TEXT = 300000;
++const MAX_LIST = 300;
++const AXE_MS = 15000;
++
++const cut = (value, max = 300) => String(value ?? "").slice(0, max);
++
++const within = (promise, ms, otherwise) => {
++  let timer;
++  return Promise.race([
++    promise,
++    new Promise(resolve => {
++      timer = lazy.setTimeout(() => resolve(otherwise), ms);
++    }),
++  ]).finally(() => lazy.clearTimeout(timer));
++};
++
++/** Runs in the page's own world, with its rights only; returns JSON text. */
++function readVersions(paths) {
++  const out = {};
++  for (const path of paths) {
++    try {
++      let value = window;
++      for (const key of path.split(".")) {
++        value = value[key];
++      }
++      if (typeof value == "string" && value.length < 60) {
++        out[path] = value;
++      }
++    } catch (e) {}
++  }
++  try {
++    out.lodash = typeof _.chunk == "function";
++  } catch (e) {}
++  try {
++    for (const el of document.querySelectorAll("[data-v-app]")) {
++      out.vue = String(el.__vue_app__?.version ?? "").slice(0, 60);
++      break;
++    }
++  } catch (e) {}
++  return JSON.stringify(out);
++}
++
++export class SiteCheckPageChild extends JSWindowActorChild {
++  receiveMessage({ name, data }) {
++    return name == "collect" ? this.#collect(data) : null;
++  }
++
++  async #collect({ paths, selectors }) {
++    const doc = this.document;
++    const win = this.contentWindow;
++    if (!doc || !win || !doc.documentElement) {
++      return null;
++    }
++    const meta = name => {
++      const el = doc.querySelector(`meta[name="${name}" i]`);
++      return el ? cut(el.getAttribute("content"), 1000) : null;
++    };
++    const all = (selector, max = MAX_LIST) => [...doc.querySelectorAll(selector)].slice(0, max);
++    const loaded = all("script[src]").map(s => ({ src: cut(s.src, 1000), integrity: !!s.getAttribute("integrity") }));
++    const styles = all('link[rel~="stylesheet" i][href]').map(s => ({ src: cut(s.href, 1000), integrity: !!s.getAttribute("integrity") }));
++    const canonical = doc.querySelector('link[rel~="canonical" i]');
++    const links = doc.querySelectorAll("a");
++    let deadLinks = 0;
++    const deadExamples = [];
++    for (const a of links) {
++      const href = a.getAttribute("href");
++      if (href === null ? !a.id && !a.getAttribute("name") && a.textContent.trim() : /^\s*javascript:/i.test(href)) {
++        deadLinks++;
++        if (deadExamples.length < 3) {
++          deadExamples.push(cut(a.textContent.trim(), 80));
++        }
++      }
++    }
++    const versions = this.#versions(win, paths);
++    const page = {
++      title: cut(doc.title, 500),
++      lang: cut(doc.documentElement.getAttribute("lang"), 40),
++      description: meta("description"),
++      robots: [meta("robots"), meta("googlebot")].filter(Boolean).join(", "),
++      viewport: meta("viewport"),
++      generator: cut(meta("generator"), 200),
++      metaCSP: all('meta[http-equiv="Content-Security-Policy" i]', 5).map(m => cut(m.getAttribute("content"), 4000)).join("; "),
++      canonical: canonical ? cut(canonical.href, 1000) : null,
++      shareTitle: !!doc.querySelector('meta[property="og:title"]'),
++      shareImage: !!doc.querySelector('meta[property="og:image"]'),
++      h1: all("h1", 20).map(h => cut(h.textContent.trim(), 120)),
++      structured: this.#structured(all('script[type="application/ld+json" i]', 40)),
++      text: cut(doc.body?.innerText ?? "", MAX_TEXT),
++      links: links.length,
++      deadLinks,
++      deadExamples,
++      brokenImages: all("img[src]", 2000).filter(i => i.complete && !i.naturalWidth && i.getAttribute("src")).slice(0, 20).map(i => cut(i.src, 200)),
++      scripts: loaded,
++      styles,
++      insecureParts: doc.location.protocol == "https:"
++        ? all('script[src^="http:"], link[rel~="stylesheet"][href^="http:"], img[src^="http:"], iframe[src^="http:"], video[src^="http:"], audio[src^="http:"]', 50).map(e => cut(e.getAttribute("src") ?? e.getAttribute("href"), 200))
++        : [],
++      insecureForms: doc.location.protocol == "https:" ? all("form[action]", 200).filter(f => /^http:/i.test(f.getAttribute("action"))).length : 0,
++      passwordField: !!doc.querySelector('input[type="password"]'),
++      ngVersion: cut(doc.querySelector("[ng-version]")?.getAttribute("ng-version"), 60),
++      vueVersion: cut(versions.vue, 60),
++      versions,
++      signs: selectors.map(s => {
++        try {
++          return !!s && !!doc.querySelector(s);
++        } catch (e) {
++          return false;
++        }
++      }),
++    };
++    const [speed, access] = await Promise.all([this.#speed(win), this.#access(win)]);
++    return { ...page, speed, access };
++  }
++
++  #structured(scripts) {
++    const types = new Set();
++    let broken = 0;
++    const visit = (node, depth) => {
++      if (!node || typeof node != "object" || depth > 4 || types.size > 30) {
++        return;
++      }
++      if (Array.isArray(node)) {
++        node.slice(0, 50).forEach(n => visit(n, depth + 1));
++        return;
++      }
++      for (const t of [node["@type"]].flat()) {
++        if (typeof t == "string") {
++          types.add(cut(t, 60));
++        }
++      }
++      visit(node["@graph"], depth + 1);
++    };
++    for (const s of scripts) {
++      try {
++        visit(JSON.parse(s.textContent), 0);
++      } catch (e) {
++        broken++;
++      }
++    }
++    return { count: scripts.length, broken, types: [...types] };
++  }
++
++  #versions(win, paths) {
++    let box;
++    try {
++      box = Cu.Sandbox(win, { sandboxPrototype: win, wantXrays: false, sameZoneAs: win });
++      const text = Cu.evalInSandbox(`(${readVersions})(${JSON.stringify(paths)})`, box);
++      const got = typeof text == "string" ? JSON.parse(text.slice(0, 20000)) : {};
++      return got && typeof got == "object" ? got : {};
++    } catch (e) {
++      return {};
++    } finally {
++      if (box) {
++        Cu.nukeSandbox(box);
++      }
++    }
++  }
++
++  async #speed(win) {
++    const nav = win.performance.getEntriesByType("navigation")[0];
++    const resources = win.performance.getEntriesByType("resource");
++    const out = {
++      firstByte: nav ? Math.round(nav.responseStart) : 0,
++      loaded: nav ? Math.round(nav.loadEventEnd) : 0,
++      requests: resources.length + 1,
++      bytes: 0,
++      largest: null,
++      largestTag: "",
++      heavy: [],
++    };
++    const sizes = resources.map(r => ({ url: cut(r.name, 200), bytes: r.encodedBodySize || 0 }));
++    out.bytes = sizes.reduce((sum, r) => sum + r.bytes, nav?.encodedBodySize ?? 0);
++    out.heavy = sizes.sort((a, b) => b.bytes - a.bytes).slice(0, 3).filter(r => r.bytes > 100000);
++    const entry = await within(
++      new Promise(resolve => {
++        try {
++          const watcher = new win.PerformanceObserver(list => {
++            const entries = list.getEntries();
++            watcher.disconnect();
++            resolve(entries[entries.length - 1]);
++          });
++          watcher.observe({ type: "largest-contentful-paint", buffered: true });
++        } catch (e) {
++          resolve(null);
++        }
++      }),
++      500,
++      null
++    );
++    if (entry) {
++      out.largest = Math.round(entry.startTime);
++      out.largestTag = cut(entry.element?.localName, 30);
++    }
++    return out;
++  }
++
++  /** axe-core in a sandbox of its own: the page neither sees nor changes it. */
++  async #access(win) {
++    let box;
++    try {
++      box = Cu.Sandbox([win], { sandboxPrototype: win, sameZoneAs: win, wantComponents: false });
++      Services.scriptloader.loadSubScript(AXE, box);
++      const run = Cu.evalInSandbox(
++        `(typeof axe == "object" ? axe : window.axe).run(document, {
++          iframes: false,
++          resultTypes: ["violations"],
++          runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"],
++        }).then(r => JSON.stringify({
++          passes: r.passes.length,
++          violations: r.violations.map(v => ({
++            id: v.id, impact: v.impact, help: v.help, count: v.nodes.length,
++            nodes: v.nodes.slice(0, 3).map(n => String(n.target)),
++          })),
++        }))`,
++        box
++      );
++      const text = await within(run, AXE_MS, null);
++      return text === null ? { failed: "time" } : JSON.parse(text);
++    } catch (e) {
++      return { failed: cut(e?.message ?? e, 200) };
++    } finally {
++      if (box) {
++        Cu.nukeSandbox(box);
++      }
++    }
++  }
++}
+diff --git a/browser/components/aicontrol/sitecheck/Technology.sys.mjs b/browser/components/aicontrol/sitecheck/Technology.sys.mjs
+new file mode 100644
+index 0000000..fa23a83
+--- /dev/null
++++ b/browser/components/aicontrol/sitecheck/Technology.sys.mjs
+@@ -0,0 +1,216 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * What a site is built with, for "Check this site": a short list of our own
++ * (no list of others is used). A library gives its version through a page
++ * variable or through its address; everything else is only named.
++ */
++
++/** [id, name, npm package, page variable that holds the version] */
++export const LIBRARIES = [
++  ["jquery", "jQuery", "jquery", "jQuery.fn.jquery"],
++  ["jquery-ui", "jQuery UI", "jquery-ui", "jQuery.ui.version"],
++  ["jquery-migrate", "jQuery Migrate", "jquery-migrate", "jQuery.migrateVersion"],
++  ["bootstrap", "Bootstrap", "bootstrap", "bootstrap.Tooltip.VERSION"],
++  ["bootstrap", "Bootstrap", "bootstrap", "jQuery.fn.tooltip.Constructor.VERSION"],
++  ["angularjs", "AngularJS", "angular", "angular.version.full"],
++  ["react", "React", "react", "React.version"],
++  ["next", "Next.js", "next", "next.version"],
++  ["vue", "Vue", "vue", "Vue.version"],
++  ["ember", "Ember", "ember-source", "Ember.VERSION"],
++  ["backbone", "Backbone", "backbone", "Backbone.VERSION"],
++  ["knockout", "Knockout", "knockout", "ko.version"],
++  ["handlebars", "Handlebars", "handlebars", "Handlebars.VERSION"],
++  ["moment", "Moment", "moment", "moment.version"],
++  ["axios", "axios", "axios", "axios.VERSION"],
++  ["d3", "D3", "d3", "d3.version"],
++  ["chartjs", "Chart.js", "chart.js", "Chart.version"],
++  ["highcharts", "Highcharts", "highcharts", "Highcharts.version"],
++  ["dompurify", "DOMPurify", "dompurify", "DOMPurify.version"],
++  ["ckeditor", "CKEditor 4", "ckeditor4", "CKEDITOR.version"],
++  ["gsap", "GSAP", "gsap", "gsap.version"],
++  ["alpine", "Alpine.js", "alpinejs", "Alpine.version"],
++  ["htmx", "htmx", "htmx.org", "htmx.version"],
++  ["sweetalert2", "SweetAlert2", "sweetalert2", "Swal.version"],
++  ["mathjax", "MathJax", "mathjax", "MathJax.version"],
++];
++
++/** The page variables to read, for the page side. */
++export const VERSION_PATHS = [...LIBRARIES.map(l => l[3]), "_.VERSION"];
++
++/** Names on cdnjs that differ from the npm name. */
++const CDNJS = {
++  "jqueryui": "jquery-ui",
++  "lodash.js": "lodash",
++  "underscore.js": "underscore",
++  "moment.js": "moment",
++  "twitter-bootstrap": "bootstrap",
++  "angular.js": "angular",
++  "handlebars.js": "handlebars",
++  "backbone.js": "backbone",
++  "Chart.js": "chart.js",
++  "three.js": "three",
++};
++
++const VERSION = /^\d{1,4}(\.\d{1,6}){1,3}([-.+][0-9A-Za-z.-]{1,30})?$/;
++const PACKAGE = /^(@[a-z0-9][a-z0-9._-]{0,60}\/)?[a-z0-9][a-z0-9._-]{0,80}$/;
++
++/** A version string that is only a version, else "". */
++export function cleanVersion(value) {
++  const text = String(value ?? "").trim().replace(/^v(?=\d)/, "");
++  return VERSION.test(text) ? text : "";
++}
++
++/** The library an address names, with its version, or null. */
++export function libraryFromAddress(src) {
++  let u;
++  try {
++    u = new URL(src);
++  } catch (e) {
++    return null;
++  }
++  let name;
++  let version;
++  let m;
++  const path = u.pathname;
++  if (/(^|\.)(jsdelivr\.net|unpkg\.com|esm\.sh)$/.test(u.hostname)) {
++    m = /^\/(?:npm\/)?((?:@[^/]+\/)?[^/@]+)@([^/]+)/.exec(path);
++  } else if (/^(cdnjs\.cloudflare\.com|ajax\.googleapis\.com)$/.test(u.hostname)) {
++    m = /^\/ajax\/libs\/([^/]+)\/([^/]+)\//.exec(path);
++  }
++  if (m) {
++    name = CDNJS[m[1]] ?? m[1];
++    version = m[2];
++  } else {
++    m = /\/(jquery-ui|jquery-migrate|jquery|bootstrap|angular|vue|react|lodash|underscore|moment|handlebars|axios|d3)[-.@/]v?(\d+\.\d+\.\d+)(?:[-.](?:slim|prod|min|bundle))*(?:\.js|\/)/.exec(path);
++    if (!m) {
++      return null;
++    }
++    [, name, version] = m;
++  }
++  version = cleanVersion(version);
++  return version && PACKAGE.test(name) ? { npm: name, version } : null;
++}
++
++/**
++ * Everything that only gets a name. sel: a CSS selector, src: in the address
++ * of a script or style sheet, header: [name, pattern], cookie: a cookie name.
++ */
++export const SIGNS = [
++  { name: "WordPress", kind: "site system", sel: 'link[href*="/wp-content/"], script[src*="/wp-includes/"], link[href*="/wp-includes/"]' },
++  { name: "Drupal", kind: "site system", sel: "[data-drupal-selector], script[data-drupal-selector]", header: ["x-generator", /drupal/i] },
++  { name: "Joomla", kind: "site system", sel: 'script[src*="/media/jui/"], script[src*="/media/system/js/"]' },
++  { name: "Shopify", kind: "shop system", src: /cdn\.shopify\.com/, header: ["x-shopify-stage", /./] },
++  { name: "WooCommerce", kind: "shop system", sel: 'body.woocommerce, link[href*="/plugins/woocommerce/"]' },
++  { name: "Magento", kind: "shop system", sel: 'script[type="text/x-magento-init"]' },
++  { name: "Wix", kind: "site system", src: /static\.parastorage\.com/, header: ["x-wix-request-id", /./] },
++  { name: "Squarespace", kind: "site system", src: /static1\.squarespace\.com/, header: ["server", /squarespace/i] },
++  { name: "Webflow", kind: "site system", sel: "html[data-wf-page]" },
++  { name: "Ghost", kind: "site system", sel: 'meta[name="generator"][content^="Ghost"]' },
++  { name: "Next.js", kind: "framework", sel: "script#__NEXT_DATA__", src: /\/_next\/static\// },
++  { name: "Nuxt", kind: "framework", sel: "#__nuxt", src: /\/_nuxt\// },
++  { name: "Gatsby", kind: "framework", sel: "#___gatsby" },
++  { name: "Astro", kind: "framework", sel: "astro-island", src: /\/_astro\// },
++  { name: "SvelteKit", kind: "framework", sel: "[data-sveltekit-preload-data]", src: /\/_app\/immutable\// },
++  { name: "Remix", kind: "framework", src: /\/build\/entry\.client-/ },
++  { name: "Tailwind CSS", kind: "style library", src: /cdn\.tailwindcss\.com/ },
++  { name: "Google Tag Manager", kind: "tracking", src: /googletagmanager\.com\/gtm\.js/ },
++  { name: "Google Analytics", kind: "tracking", src: /googletagmanager\.com\/gtag\/js|google-analytics\.com/ },
++  { name: "Meta Pixel", kind: "tracking", src: /connect\.facebook\.net/ },
++  { name: "Hotjar", kind: "tracking", src: /static\.hotjar\.com/ },
++  { name: "Microsoft Clarity", kind: "tracking", src: /clarity\.ms/ },
++  { name: "Stripe", kind: "payment", src: /js\.stripe\.com/ },
++  { name: "PayPal", kind: "payment", src: /paypal\.com\/sdk/ },
++  { name: "reCAPTCHA", kind: "protection", src: /google\.com\/recaptcha|gstatic\.com\/recaptcha/ },
++  { name: "Cloudflare", kind: "network", header: ["cf-ray", /./] },
++  { name: "Fastly", kind: "network", header: ["x-served-by", /^cache-/] },
++  { name: "Amazon CloudFront", kind: "network", header: ["x-amz-cf-id", /./] },
++  { name: "Akamai", kind: "network", header: ["x-akamai-transformed", /./] },
++  { name: "Vercel", kind: "hosting", header: ["x-vercel-id", /./] },
++  { name: "Netlify", kind: "hosting", header: ["x-nf-request-id", /./] },
++  { name: "nginx", kind: "server", header: ["server", /nginx/i] },
++  { name: "Apache", kind: "server", header: ["server", /apache/i] },
++  { name: "Microsoft IIS", kind: "server", header: ["server", /microsoft-iis/i] },
++  { name: "LiteSpeed", kind: "server", header: ["server", /litespeed/i] },
++  { name: "Express", kind: "server", header: ["x-powered-by", /express/i] },
++  { name: "ASP.NET", kind: "server", header: ["x-powered-by", /asp\.net/i], cookie: /^ASP\.NET_SessionId$/ },
++  { name: "PHP", kind: "server", header: ["x-powered-by", /php/i], cookie: /^PHPSESSID$/ },
++  { name: "Laravel", kind: "server", cookie: /^laravel_session$/ },
++  { name: "Django", kind: "server", cookie: /^csrftoken$/ },
++  { name: "Java", kind: "server", cookie: /^JSESSIONID$/ },
++];
++
++/** The selectors the page side tests, by position in SIGNS. */
++export const SIGN_SELECTORS = SIGNS.map(s => s.sel ?? "");
++
++const GENERATORS = /^(WordPress|Drupal|Joomla!?|Hugo|Jekyll|Ghost|Wix\.com|Gatsby|Astro|Docusaurus|VitePress|Eleventy|TYPO3|PrestaShop|Shopify|MediaWiki|Discourse|Webflow|Squarespace)\b[^\d]{0,30}v?(\d+(?:\.\d+){0,3})?/i;
++
++/**
++ * @param {object} facts What the page and its server answered.
++ * @returns {{libraries: Array, others: Array}}
++ *     libraries: {name, npm, version}; others: {name, kind, version}. Names
++ *     come from the lists above or are clean package names.
++ */
++export function detectTechnology({ page, headers = {}, cookieNames = [] }) {
++  const libraries = new Map();
++  const add = (npm, version, name) => {
++    const key = `${npm}@${version}`;
++    if (!libraries.has(key)) {
++      const known = LIBRARIES.find(l => l[2] == npm);
++      libraries.set(key, { name: name ?? known?.[1] ?? npm, npm, version });
++    }
++  };
++  const versions = page.versions ?? {};
++  for (const [, name, npm, path] of LIBRARIES) {
++    const version = cleanVersion(versions[path]);
++    if (version) {
++      add(npm, version, name);
++    }
++  }
++  const underscore = cleanVersion(versions["_.VERSION"]);
++  if (underscore) {
++    add(versions.lodash ? "lodash" : "underscore", underscore, versions.lodash ? "Lodash" : "Underscore");
++  }
++  const angular = cleanVersion(page.ngVersion);
++  if (angular) {
++    add("@angular/core", angular, "Angular");
++  }
++  const vue = cleanVersion(page.vueVersion);
++  if (vue) {
++    add("vue", vue, "Vue");
++  }
++  const addresses = [...(page.scripts ?? []), ...(page.styles ?? [])].map(s => String(s.src));
++  for (const src of addresses) {
++    const lib = libraryFromAddress(src);
++    if (lib) {
++      add(lib.npm, lib.version);
++    }
++  }
++  const others = new Map();
++  SIGNS.forEach((s, i) => {
++    const hit =
++      page.signs?.[i] === true ||
++      (s.src && addresses.some(a => s.src.test(a))) ||
++      (s.header && s.header[1].test(headers[s.header[0]] ?? "")) ||
++      (s.cookie && cookieNames.some(n => s.cookie.test(n)));
++    if (hit) {
++      others.set(s.name, { name: s.name, kind: s.kind, version: "" });
++    }
++  });
++  const g = GENERATORS.exec(page.generator ?? "");
++  if (g) {
++    const known = [...others.keys()].find(n => n.toLowerCase() == g[1].toLowerCase());
++    const name = known ?? g[1];
++    others.set(name, { name, kind: others.get(name)?.kind ?? "site system", version: g[2] ?? "" });
++  }
++  for (const h of ["server", "x-powered-by"]) {
++    const m = /^(nginx|Apache|Microsoft-IIS|PHP|LiteSpeed)\/(\d+(?:\.\d+){1,3})/i.exec(headers[h] ?? "");
++    const entry = m && [...others.values()].find(o => o.name.toLowerCase().endsWith(m[1].toLowerCase().replace("microsoft-", "")));
++    if (entry) {
++      entry.version = m[2];
++    }
++  }
++  return { libraries: [...libraries.values()].slice(0, 40), others: [...others.values()] };
++}
+diff --git a/browser/components/aicontrol/tools/checkSite.sys.mjs b/browser/components/aicontrol/tools/checkSite.sys.mjs
+new file mode 100644
+index 0000000..dea8d5e
+--- /dev/null
++++ b/browser/components/aicontrol/tools/checkSite.sys.mjs
+@@ -0,0 +1,108 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Tool check_site: "Check this site" for an AI app, on a tab it has open.
++ * The check itself (sitecheck/SiteCheck.sys.mjs) is loaded on the first call.
++ */
++
++import { ToolError } from "moz-src:///browser/components/aicontrol/ToolRegistry.sys.mjs";
++import { AgentSession } from "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs";
++import { assertUsable, tabReply, tabState } from "moz-src:///browser/components/aicontrol/tools/TabReport.sys.mjs";
++import { UNTRUSTED_NOTICE, quoted } from "moz-src:///browser/components/aicontrol/tools/WebText.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  SiteCheckError: "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs",
++  checkSite: "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs",
++  lookUpHoles: "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const AREAS = ["search", "ai", "access", "security", "speed"];
++const NAMES = { broken: "broken", fix: "should fix", info: "good to know", fine: "fine" };
++
++async function checkSiteTool(args, call) {
++  const session = AgentSession.get();
++  const entry = session.resolveTab(args.tab);
++  assertUsable(entry);
++  // A page that is just finishing: wait for it instead of sending the AI away.
++  for (let i = 0; i < 100 && tabState(entry) == "loading" && !call.signal.aborted; i++) {
++    await new Promise(resolve => lazy.setTimeout(resolve, 100));
++  }
++  assertUsable(entry);
++  if (tabState(entry) != "ready") {
++    throw new ToolError("The page is still loading or asleep. Load it with navigate or wait_for, then check.");
++  }
++  call.noteSite?.(entry.browser.currentURI);
++  let report;
++  try {
++    report = await lazy.checkSite(entry.browser, { careful: true, signal: call.signal });
++    if (args.known_holes) {
++      report = await lazy.lookUpHoles(report, { signal: call.signal });
++    }
++  } catch (e) {
++    if (e instanceof lazy.SiteCheckError) {
++      throw new ToolError(e.message);
++    }
++    throw e;
++  }
++  const areas = args.areas?.length ? args.areas : AREAS;
++  const wanted = report.findings.filter(f => areas.includes(f.area));
++  const count = level => wanted.filter(f => f.level == level).length;
++  const lines = [`site check, ${report.ms} ms: ${Object.entries(NAMES).map(([k, n]) => `${count(k)} ${n}`).join(", ")}. No attack was tried; nothing found does not mean safe.`];
++  const untrusted = [];
++  if (report.note) {
++    lines.push(`note: ${report.note}`);
++  }
++  let number = 0;
++  for (const f of wanted) {
++    if (f.level == "fine") {
++      continue;
++    }
++    number++;
++    lines.push(`${number}. [${NAMES[f.level]}, ${f.area}] ${f.title}${f.fix ? `. ${f.fix}` : ""}`);
++    if (f.examples.length) {
++      untrusted.push(`${number}: ${f.examples.map(e => quoted(e, 160)).join(", ")}`);
++    }
++  }
++  const fine = wanted.filter(f => f.level == "fine").map(f => f.title);
++  if (fine.length) {
++    lines.push(`fine: ${fine.join("; ")}`);
++  }
++  const { libraries, others } = report.technology;
++  const built = [...libraries.map(l => `${l.name} ${l.version}`), ...others.map(o => (o.version ? `${o.name} ${o.version}` : o.name))];
++  lines.push(`built with: ${built.join(", ") || "nothing recognised"}`);
++  if (report.holes) {
++    lines.push(`known holes: asked osv.dev about ${report.holes.asked}, ${report.holes.found} with holes${report.holes.failed ? `, ${report.holes.failed} without an answer` : ""}`);
++  } else if (libraries.length) {
++    lines.push("known holes: not looked up (known_holes sends library names and versions to osv.dev)");
++  }
++  return tabReply(session, entry, { lines, untrusted });
++}
++
++export const tools = [
++  {
++    name: "check_site",
++    description:
++      "Check the page of an open tab: search engines (SEO), AI search (GEO, AEO), accessibility, security headers and cookies, speed, " +
++      "and the technology with versions. Gives what is broken or should be fixed, and how. Reads only. " +
++      "known_holes: also ask osv.dev about security holes of the libraries found; use it only when the user wants that. " +
++      UNTRUSTED_NOTICE,
++    inputSchema: {
++      type: "object",
++      properties: {
++        tab: { type: "string", maxLength: 64 },
++        areas: { type: "array", maxItems: 5, items: { type: "string", enum: AREAS } },
++        known_holes: { type: "boolean" },
++      },
++      required: ["tab"],
++      additionalProperties: false,
++    },
++    annotations: { readOnlyHint: true, openWorldHint: true },
++    logArguments: { tab: "plain", known_holes: "plain" },
++    timeoutMs: 60000,
++    handler: checkSiteTool,
++  },
++];

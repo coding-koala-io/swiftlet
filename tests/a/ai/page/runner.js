@@ -162,6 +162,72 @@
         return JSON.stringify({ button: true, viewURL, head, text: text.slice(0, 3000), back, shotError, clickError });
       },
     });
+    const checkModules = ["SiteCheck", "Rules", "Technology"].map(n => `moz-src:///browser/components/aicontrol/sitecheck/${n}.sys.mjs`);
+    AIControl.tools.register({
+      name: "rig_sitecheck_loaded",
+      description: "Rig: which modules of the site check are loaded.",
+      inputSchema: { type: "object", additionalProperties: false },
+      handler: async () => checkModules.filter(m => Cu.isESModuleLoaded(m)).join() || "none",
+    });
+    AIControl.tools.register({
+      name: "rig_sitecheck_person",
+      description: "Rig: open url, choose Check this site in the main menu, read the report, press the known-holes button.",
+      inputSchema: { type: "object", properties: { url: { type: "string" }, other: { type: "string" }, shot: { type: "string" } }, required: ["url", "other"], additionalProperties: false },
+      handler: async ({ url, other, shot }) => { try {
+        const wait = ms => new Promise(r => setTimeoutFn(r, ms));
+        const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
+        const out = { errors: [] };
+        const listener = { observe(m) { if (m instanceof Ci.nsIScriptError && !(m.flags & 1) && /sitecheck|SiteCheck/i.test(m.sourceName + m.errorMessage)) out.errors.push(m.errorMessage); } };
+        Services.console.registerListener(listener);
+        const system = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
+        const menuItem = async () => {
+          win.PanelUI.show();
+          await until(() => win.PanelUI.panel.state == "open");
+          const item = win.PanelUI.mainView.querySelector("#appMenu-check-site-button");
+          const state = { label: item?.getAttribute("label") ?? "", off: !!item?.hasAttribute("disabled"), after: item?.previousElementSibling?.id ?? "" };
+          return { item, state };
+        };
+        const t = win.gBrowser.addTab(other, system);
+        win.gBrowser.selectedTab = t;
+        await until(() => !t.linkedBrowser.webProgress.isLoadingDocument);
+        out.offElsewhere = (await menuItem()).state.off;
+        win.PanelUI.hide();
+        await until(() => win.PanelUI.panel.state == "closed");
+        t.linkedBrowser.fixupAndLoadURIString(url, system);
+        await until(() => t.linkedBrowser.currentURI.spec == url && !t.linkedBrowser.webProgress.isLoadingDocument);
+        await wait(300);
+        const { item, state } = await menuItem();
+        out.item = state.label;
+        out.after = state.after;
+        out.off = state.off;
+        item?.click();
+        await until(() => win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck"));
+        const report = win.gBrowser.selectedTab;
+        const doc = () => report.linkedBrowser.contentDocument;
+        await until(() => /\d+ broken|Nothing to fix|could not|no longer/.test(doc()?.getElementById("state")?.textContent ?? ""));
+        if (!doc()) {
+          const all = Services.console.getMessageArray().map(m => String(m.message ?? m)).filter(m => /check|Panel/i.test(m)).slice(-4);
+          return JSON.stringify({ ...out, errors: ["the report did not open", ...win.gBrowser.tabs.map(x => `${x.linkedBrowser.currentURI.spec} ${x.linkedBrowser.remoteType}`), ...all] });
+        }
+        out.state = doc().getElementById("state").textContent;
+        out.text = doc().body.textContent.replace(/\s+/g, " ").slice(0, 6000);
+        doc().getElementById("lookup").click();
+        await until(() => /Asked about|did not answer/.test(doc().getElementById("lookupText").textContent));
+        out.afterLookup = doc().getElementById("found").textContent.replace(/\s+/g, " ").slice(0, 3000) + doc().getElementById("lookupText").textContent;
+        if (shot) {
+          const el = doc().documentElement;
+          const bmp = await report.linkedBrowser.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, el.clientWidth, Math.min(el.scrollHeight, 2600)), 1, "white");
+          const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+          c.width = bmp.width; c.height = bmp.height;
+          c.getContext("2d").drawImage(bmp, 0, 0);
+          await IOUtils.write(shot, Uint8Array.from(win.atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0)));
+        }
+        win.gBrowser.removeTab(report);
+        win.gBrowser.removeTab(t);
+        Services.console.unregisterListener(listener);
+        return JSON.stringify(out);
+      } catch (e) { return JSON.stringify({ errors: [`${e} ${e.stack ?? ""}`.slice(0, 600)] }); } },
+    });
     AIControl.tools.register({
       name: "rig_startup",
       description: "Rig: startup times (ms from process start) and whether the text view button exists.",

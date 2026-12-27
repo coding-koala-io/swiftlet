@@ -244,6 +244,25 @@ and a restart of Swiftlet. Claude Desktop and Antigravity are not tested with th
 
 Without a window: `docs/HEADLESS.md`.
 
+## Check a site
+
+Menu > **Check this site** opens a short report about the page in front: what is broken, what
+should be fixed and how, and what the site is built with. It looks at:
+
+- search engines (title, description, headings, robots.txt, structured data) and AI search (is the
+  text there without JavaScript, may the AI search readers in);
+- accessibility, with axe-core, the checker Lighthouse uses too;
+- security headers, cookies (names only), certificate and unencrypted parts;
+- speed (largest part drawn, first answer, weight).
+
+An AI app has the same check as the tool `check_site`. Nothing of it is loaded before the first
+check. It asks only the site itself (the page again without your cookies, robots.txt, sitemap.xml,
+llms.txt and the http address). **Look up known security holes** is a separate button: it sends the
+names and versions of the JavaScript libraries it found to osv.dev, and nothing else.
+
+It gives no score, it does not attack the site, and "nothing found" does not prove that a site is
+safe or accessible. It is not Lighthouse, which needs Chrome; layout shifts are not measured.
+
 ## What it still contacts
 
 Swiftlet keeps Firefox's protections and some of its services. From the settings in the built
@@ -271,6 +290,8 @@ made no internet request we could see; official Firefox made 5):
   notifications or sign in to sync.
 - **Encrypted name lookup** (Cloudflare or another provider Firefox chooses), only when Firefox
   turns it on for your country, as in official Firefox.
+- **osv.dev** (`api.osv.dev`), only when you press "Look up known security holes" in a site report
+  or your AI app asks for it.
 - **The ad lists**, from their publishers, at install and at each update.
 
 Where the name still shows: the About window says "Based on Mozilla Firefox" with its version, the

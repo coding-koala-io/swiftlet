@@ -29,10 +29,10 @@ Platform: every command takes --platform win|linux (default: config.json "platfo
 
 Binary files of a change (pictures, an .ico): a series entry may carry "files", a list of
   {"to": "omni.ja" | "browser/omni.ja", "entry": ARCHIVE ENTRY, "file": PATH IN THE CHANGE FOLDER, "sha256"}
-  (replaces an existing official archive entry) or
+  (replaces an existing official archive entry; with "new": true it adds one that may not exist) or
   {"to": "loose", "path": PATH IN THE FIREFOX FOLDER, "file": ..., "sha256"} (adds one new file).
 add-files CHANGE DIR fills it from DIR laid out as DIR/omni.ja/<entry>, DIR/browser/omni.ja/<entry>,
-DIR/loose/<path> (the layout the brand tool writes).
+DIR/loose/<path> (the layout the brand tool writes); a new archive entry lies under DIR/new/.
 
 Every path outside this project comes from config.json (copy config.example.json).
 See UPDATE.md for the procedure, tests/README.md for the tests.
@@ -276,7 +276,8 @@ def binary_spec():
     """binary.json for make.py: which archive entries and loose files come from which change."""
     spec = {"omni": {"gre": {}, "browser": {}}, "loose": {}}
     for e, rec in binary_records():
-        r = {"file": f"binary/{e['name']}/{rec['file']}", "sha256": rec["sha256"], "change": e["name"]}
+        r = {"file": f"binary/{e['name']}/{rec['file']}", "sha256": rec["sha256"], "change": e["name"],
+             **({"new": True} if rec.get("new") else {})}
         if rec["to"] == "loose":
             if rec["path"] in spec["loose"]:
                 die(f"loose file {rec['path']} comes from two changes")
@@ -599,7 +600,11 @@ def cmd_update():
                              "replace an official file (the build stops); rename ours or drop it with the user's yes")
             continue
         k, n = OMNI_KEY[rec["to"]], rec["entry"]
-        if n not in nj[k].entries:
+        if rec.get("new"):
+            if n in nj[k].entries:
+                notes.append(f"BINARY {e['name']}: the new official ships its own {n}; ours may not take its "
+                             "place (the build stops); rename ours")
+        elif n not in nj[k].entries:
             notes.append(f"BINARY {e['name']}: {rec['to']} {n} is GONE in the new official; find where the new "
                          "official keeps that picture and point the entry there (the build stops until then)")
         elif n in oj[k].entries and oj[k][n].read() != nj[k][n].read():
@@ -867,7 +872,8 @@ def cmd_add_files():
     e = next((x for x in s if x["name"] == name), None) or die(f"no change named {name} in patches/series.json")
     recs = []
     for f in sorted(p for p in src.rglob("*") if p.is_file()):
-        rel = f.relative_to(src).as_posix()
+        full = f.relative_to(src).as_posix()
+        rel = full.removeprefix("new/")
         if rel.startswith("browser/omni.ja/"):
             rec = {"to": "browser/omni.ja", "entry": rel[len("browser/omni.ja/"):]}
         elif rel.startswith("omni.ja/"):
@@ -876,6 +882,8 @@ def cmd_add_files():
             rec = {"to": "loose", "path": rel[len("loose/"):]}
         else:
             die(f"{rel}: not under omni.ja/, browser/omni.ja/ or loose/")
+        if rel != full:
+            rec["new"] = True
         dest = ROOT / e["dir"] / "files" / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, dest)

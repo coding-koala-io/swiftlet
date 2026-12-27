@@ -964,6 +964,40 @@
     }
    ],
    "provesLoss": "a plain copy of the whole folder: 4 of 28 fail (reports and caches come along, Swiftlet's speed settings are overridden), exit 1 (27 Dec 2026)"
+  },
+  {
+   "id": "a.sitecheck.rules",
+   "kind": "a",
+   "achievement": "Check this site: one planted fault gives exactly one finding, a good site none; robots.txt, cookies, versions and known holes are read rightly",
+   "change": "sitecheck",
+   "browser": false,
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/sitecheck/test_rules.mjs",
+      "{tree}"
+     ]
+    }
+   ],
+   "provesLoss": "without the change the modules are missing, exit 1"
+  },
+  {
+   "id": "a.sitecheck.browser",
+   "kind": "a",
+   "achievement": "Check this site in the browser: AI tool and menu item find 17 planted faults, a clean page stays clean, a hostile page cannot fake it, nothing loaded before use, no outside address unasked",
+   "change": "sitecheck",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/ai/page/test_sitecheck.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "provesLoss": "without the change the tool and the menu item are missing",
+   "copy": "page"
   }
  ]
 }

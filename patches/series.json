@@ -967,5 +967,27 @@
   "platforms": [
    "win"
   ]
+ },
+ {
+  "name": "sitecheck",
+  "dir": "patches/21-sitecheck",
+  "sha256": "58f87738e45f30ea1de3df725f886e34aa98221476c4d56ac93cc3cd517e86db",
+  "came_from": "Check this site",
+  "group": "ai",
+  "purpose": "Check this site: a menu item and the AI tool check_site look at the open page and its server (search engines, AI search, accessibility, security, speed, technology).",
+  "achieves": "A person or an AI app gets a list of what to repair on a site, without Chrome and without an add-on; nothing is loaded before the first check.",
+  "tests": [
+   "a.sitecheck.rules",
+   "a.sitecheck.browser"
+  ],
+  "files": [
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/aicontrol/sitecheck/axe.min.js",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/aicontrol/sitecheck/axe.min.js",
+    "sha256": "880970c081707360e64f34cea25ff91892f5bc95675b0776925b9709dd8a68bb",
+    "new": true
+   }
+  ]
  }
 ]

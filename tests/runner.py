@@ -52,7 +52,10 @@ def others_visible():
 def make_copy(src, dst, rig_cmd, env):
     """A test copy of the browser under test with the test loader on (never the product)."""
     stamp = dst / ".made-from.json"
-    want = {"from": str(src), "mtime": (src / "browser/omni.ja").stat().st_mtime}
+    # the loader and its test tools are inside the copy: a change of them makes a new copy too
+    rig = pathlib.Path(next(a for a in rig_cmd if str(a).endswith(".py"))).parent
+    want = {"from": str(src), "mtime": (src / "browser/omni.ja").stat().st_mtime,
+            "rig": max(f.stat().st_mtime for f in rig.iterdir() if f.suffix in (".py", ".js"))}
     if stamp.exists() and json.loads(stamp.read_text()) == want:
         return
     if dst.exists():

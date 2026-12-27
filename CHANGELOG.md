@@ -5,6 +5,9 @@
 - Move from Firefox: a small window lists your Firefox profiles; tick the ones you want and each
   becomes a Swiftlet profile with its own icon, with passwords, bookmarks, history, sign-ins, add-ons and
   open tabs. Firefox keeps everything. On Linux the same as a command.
+- Check this site: a menu item, and the tool `check_site` for AI apps. A report of what is broken or
+  should be fixed on a page: search engines, AI search, accessibility, security headers and cookies,
+  speed, and what the site is built with. Known security holes are looked up only on request.
 - Fixed: installing a new Swiftlet over an old one on Linux left the old compiled scripts in the
   profile.
 

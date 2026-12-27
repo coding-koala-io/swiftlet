@@ -312,10 +312,10 @@ def plan_all(official, lo_addons):
     return replace, add, drop
 
 
-def binary_files(official, replace, lo_files=()):
+def binary_files(official, replace, add, lo_files=()):
     """Binary archive entries and loose files of changes (binary.json, written by
-    tools/ff.py from a series entry's "files"). An archive entry may only REPLACE an
-    official entry; a loose file may only be ADDED (never over an official file, unless a
+    tools/ff.py from a series entry's "files"). An archive entry REPLACES an
+    official entry; one marked "new" is ADDED and may not exist yet; a loose file may only be ADDED (never over an official file, unless a
     leave-out list leaves that file out: then ours stands in its place)."""
     f = PKG / "binary.json"
     loose = {}
@@ -327,6 +327,11 @@ def binary_files(official, replace, lo_files=()):
             data = (PKG / rec["file"]).read_bytes()
             if sha(data) != rec["sha256"]:
                 fail(f"binary file {rec['file']} does not have the hash of binary.json")
+            if rec.get("new"):
+                if n in official[k].entries or n in add[k]:
+                    plain_stop(f"the archive entry {n} (it already has one; ours would take its place)")
+                add[k][n] = (data, f"whole file of {rec['change']}")
+                continue
             if n not in official[k].entries:
                 plain_stop(f"the archive entry {n} (a picture or file we replace is gone)")
             if n in replace[k]:
@@ -649,7 +654,7 @@ def main():
     official = make.read_official()
     check_writer(official)
     replace, add, drop = plan_all(official, lo_addons)
-    loose = binary_files(official, replace, lo_files)
+    loose = binary_files(official, replace, add, lo_files)
     for k in ("gre", "browser"):
         for n, v in replace[k].items():
             print(f"  {k}: patch   {n} <- {v[1]}")
