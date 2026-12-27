@@ -1120,6 +1120,23 @@
     }
    ],
    "provesLoss": "Build of this copy without the change (work/base, 27 Dec 2026): 8 of 18 fail, exit 1"
+  },
+  {
+   "id": "a.unused.check",
+   "kind": "a",
+   "achievement": "None of the 112 lines of the unused leave-out list matches an archive entry; the AI window module is the do-nothing stand-in; no actor of the AI window, the AI chatbot or link previews is registered; 10 s after start and after everyday use none of their modules is loaded in any process; every Settings pane, AI Controls without removed rows, Add-ons with a local add-on and its options page, a private window, the Library, the sidebar, vertical tabs, a tab group, Reader view, a local PDF, the find bar, the translations panel, the developer tools, the passwords page, about:bookmarks, about:import, about:ai-control, the AI control menu, Customize toolbar, every main-menu entry and the page, link, image and tab context menus work; the AI window's about: pages blocked; no console error (26 checks)",
+   "change": "unused",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/unused/test_unused.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "Build of this copy without the change (unused-work/base-firefox, 28 Dec 2026): 9 of 26 fail, exit 1"
   }
  ]
 }

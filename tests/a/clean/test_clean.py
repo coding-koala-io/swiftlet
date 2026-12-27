@@ -119,10 +119,20 @@ try {
 r.fxView = CustomizableUI.getWidget("firefox-view-button")?.provider == CustomizableUI.PROVIDER_API
   || !!document.getElementById("firefox-view-button") || !!gNavToolbox.palette.querySelector("#firefox-view-button");
 r.fxViewPlaced = !!CustomizableUI.getPlacementOfWidget("firefox-view-button");
-const { GenAI } = ChromeUtils.importESModule("moz-src:///browser/components/genai/GenAI.sys.mjs");
-const b = gBrowser.selectedBrowser;
-r.askChatPage = GenAI.canShowAskChat(b, "page", null, null);
-r.askChatTab = GenAI.canShowAskChat(b, "tab", [gBrowser.selectedTab], null);
+// The chatbot is not in the program at all (change "unused").
+try {
+  ChromeUtils.importESModule("moz-src:///browser/components/genai/GenAI.sys.mjs");
+  r.chatbot = "present";
+} catch (e) { r.chatbot = String(e); }
+r.chatbotKey = !!document.getElementById("viewGenaiChatSidebarKb");
+// The items a person sees in the menu of a tab.
+const tabMenu = document.getElementById("tabContextMenu");
+const at = gBrowser.selectedTab.getBoundingClientRect();
+const shown = new Promise(ok => tabMenu.addEventListener("popupshown", ok, { once: true }));
+synthesizeMouseEvent("contextmenu", at.left + at.width / 2, at.top + at.height / 2, { button: 2, clickCount: 1 });
+await Promise.race([shown, new Promise(ok => setTimeout(ok, 8000))]);
+r.tabMenu = [...tabMenu.children].filter(e => !e.hidden && e.localName != "menuseparator").map(e => e.id || e.label);
+tabMenu.hidePopup();
 return r;"""
 
 MENU = """
@@ -205,7 +215,8 @@ with tempfile.TemporaryDirectory(prefix="clean-", ignore_cleanup_errors=True) as
         check("Sync, push, settings, add-on and video plug-in update addresses kept",
               all(v.startswith(("https://", "wss://")) for v in s["kept"].values()), s["kept"])
 
-        u = f.chrome(UI)
+        u = f.chrome("const done = arguments[arguments.length - 1]; (async () => {" + UI + "})().then(done, e => done({error: String(e)}));",
+                     asynchronous=True, timeout=20)
         check("Help menu: no Report broken site, no Report deceptive site; Share ideas kept",
               u["help"] == {"help_reportBrokenSite": False, "menu_HelpPopup_reportPhishingtoolmenu": False,
                             "menu_HelpPopup_reportPhishingErrortoolmenu": False, "feedbackPage": True}, u["help"])
@@ -214,8 +225,10 @@ with tempfile.TemporaryDirectory(prefix="clean-", ignore_cleanup_errors=True) as
               u["fxaCta"] is False and u["mobileShown"] is False, (u["fxaCta"], u["mobileShown"]))
         check("Customize: no Firefox View button, none in the tab strip",
               not u["fxView"] and not u["fxViewPlaced"], (u["fxView"], u["fxViewPlaced"]))
-        check("no Ask an AI Chatbot for pages and tabs", not u["askChatPage"] and not u["askChatTab"],
-              (u["askChatPage"], u["askChatTab"]))
+        check("no Ask an AI Chatbot: its code and its key are not in the program, the tab menu has no item for it",
+              "Failed to load" in u["chatbot"] and not u["chatbotKey"] and len(u["tabMenu"]) >= 5
+              and not {"context_askChat", "context_askChatSummarize", "context_createAITab"} & set(u["tabMenu"]),
+              (u["chatbot"], u["chatbotKey"], u["tabMenu"]))
 
         f.navigate(f"http://127.0.0.1:{port}/")
         f.protocol.call("WebDriver:PerformActions", {"actions": [{

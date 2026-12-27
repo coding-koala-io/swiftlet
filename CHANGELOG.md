@@ -33,6 +33,8 @@
   links to Mozilla are gone. Protections and sync are unchanged.
 - What was left of Mozilla's own ad and promotion parts is taken out of the program, not just switched
   off: search-ad counting, ad measurement, the message and promotion system, and Mozilla's AI window.
+- Mozilla's AI window, AI chatbot sidebar, link previews, smart tab groups and AI widgets, all switched off,
+  are now taken out: 3.97 MiB smaller, 23 fewer program parts loaded after normal use.
 - Fixed: installing a new Swiftlet over an old one on Linux left the old compiled scripts in the
   profile.
 
