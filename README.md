@@ -244,6 +244,15 @@ and a restart of Swiftlet. Claude Desktop and Antigravity are not tested with th
 
 Without a window: `docs/HEADLESS.md`.
 
+## Keep a whole page with a bookmark
+
+Press the star in the address bar and tick **Keep the whole page**. Swiftlet stores a picture of the
+whole page and its text next to the bookmark, in your profile on this computer. Menu, **Bookmarks**,
+**Bookmarks page** lists all bookmarks, shows the kept page (picture or text) also when the site is gone, and
+finds words inside kept pages. Older bookmarks: **Keep this page**. Removing the bookmark removes the
+copy. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
+of a very long page the picture has the first 40,000 pixels.
+
 ## Check a site
 
 Menu > **Check this site** opens a short report about the page in front: what is broken, what

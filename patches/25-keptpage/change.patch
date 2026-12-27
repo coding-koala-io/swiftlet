@@ -1,0 +1,801 @@
+diff --git a/browser/base/content/browser-places.js b/browser/base/content/browser-places.js
+index 56a05f8..8b1474d 100644
+--- a/browser/base/content/browser-places.js
++++ b/browser/base/content/browser-places.js
+@@ -319,6 +319,10 @@ var StarUI = {
+       isNewBookmark: this._isNewBookmark,
+     });
+ 
++    await ChromeUtils.importESModule(
++      "moz-src:///browser/components/keptpages/KeptPages.sys.mjs"
++    ).KeptPages.showInPanel(window, this.panel, aUrl);
++
+     this.panel.openPopup(BookmarkingUI.anchor, "bottomright topright");
+   },
+ 
+@@ -2087,6 +2091,16 @@ var BookmarkingUI = {
+     let view = PanelMultiView.getViewNode(document, "PanelUI-bookmarks");
+     view.addEventListener("ViewShowing", this);
+     view.addEventListener("ViewHiding", this);
++    if (!view.querySelector("#panelMenu_bookmarksPage")) {
++      let item = document.createXULElement("toolbarbutton");
++      item.id = "panelMenu_bookmarksPage";
++      item.className = "subviewbutton";
++      item.setAttribute("label", "Bookmarks page");
++      item.addEventListener("command", () =>
++        openTrustedLinkIn("about:bookmarks", "tab")
++      );
++      view.querySelector("#panelMenu_searchBookmarks").before(item);
++    }
+     anchor.setAttribute("closemenu", "none");
+     this.updateLabel("panelMenu_viewBookmarksToolbar", !this.toolbar.collapsed);
+     PanelUI.showSubView("PanelUI-bookmarks", anchor, event);
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+index c2b6a7c..5649608 100644
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -17,6 +17,7 @@ category browser-before-ui-startup resource:///modules/BuiltInThemes.sys.mjs Bui
+ category browser-before-ui-startup moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs ResetPBMPanel.init
+ # adblock: start the built-in filter engine with the shipped ad list
+ category browser-before-ui-startup moz-src:///browser/components/protections/AdFilter.sys.mjs AdFilter.init
++category browser-before-ui-startup moz-src:///browser/components/keptpages/AboutBookmarks.sys.mjs AboutBookmarks.init
+ #ifdef NIGHTLY_BUILD
+ category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlPanel.sys.mjs RemoteControlPanel.init
+ #endif
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+index 67fdbfc..1e48f99 100644
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -718,6 +718,15 @@ function plainLines(answer) {
+   return out;
+ }
+ 
++/** The text of the web page in a tab, for the person (scope "all": the whole page). */
++export async function readPageText(browser, scope = "auto") {
++  ensureViewActor();
++  const answer = await browser.browsingContext.currentWindowGlobal.getActor("AIViewPage").sendQuery("snapshot", {
++    snapshotId: 1, md: true, scope, linkURLs: true, limits: MD_LIMITS,
++  });
++  return { lines: plainLines(answer), short: !!answer?.short };
++}
++
+ /** The button was clicked: show the text of the page, or go back from it. */
+ export async function togglePersonView(win) {
+   const browser = win.gBrowser.selectedBrowser;
+@@ -732,12 +741,9 @@ export async function togglePersonView(win) {
+   if (!wg || !/^https?$/.test(browser.currentURI.scheme)) {
+     return;
+   }
+-  ensureViewActor();
+-  const answer = await wg.getActor("AIViewPage").sendQuery("snapshot", {
+-    snapshotId: 1, md: true, scope: "auto", linkURLs: true, limits: MD_LIMITS,
+-  });
++  const { lines, short } = await readPageText(browser);
+   const token = String(++gPersonNext);
+-  gPersonViews.set(token, { url: spec, title: browser.contentTitle, lines: plainLines(answer), at: Date.now(), short: !!answer?.short });
++  gPersonViews.set(token, { url: spec, title: browser.contentTitle, lines, at: Date.now(), short });
+   for (const key of gPersonViews.keys()) {
+     if (gPersonViews.size <= 5) {
+       break;
+diff --git a/browser/components/keptpages/AboutBookmarks.sys.mjs b/browser/components/keptpages/AboutBookmarks.sys.mjs
+new file mode 100644
+index 0000000..697c39f
+--- /dev/null
++++ b/browser/components/keptpages/AboutBookmarks.sys.mjs
+@@ -0,0 +1,52 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Registers about:bookmarks (the bookmarks with the pages kept with them)
++ * before the first window opens, with the same rules as about:ai-control:
++ * browser interface in the parent process; no web page can open, link to or
++ * frame it. Everything else loads when the page or the bookmark panel is used.
++ */
++
++const PAGE_URL = "chrome://browser/content/keptpages/aboutBookmarks.html";
++const CLASS_ID = Components.ID("{b0a7d3c2-51f4-4a86-9d0e-7c2e6f1a8b35}");
++const USED_PREF = "browser.keptPages.used";
++let gWatching = false;
++
++const Module = {
++  QueryInterface: ChromeUtils.generateQI(["nsIAboutModule"]),
++  getURIFlags: () => Ci.nsIAboutModule.ALLOW_SCRIPT | Ci.nsIAboutModule.IS_SECURE_CHROME_UI,
++  getChromeURI: () => Services.io.newURI(PAGE_URL),
++  newChannel(uri, loadInfo) {
++    const channel = Services.io.newChannelFromURIWithLoadInfo(Services.io.newURI(PAGE_URL), loadInfo);
++    channel.originalURI = uri;
++    return channel;
++  },
++};
++
++/** A bookmark was removed: its kept page goes too. Watched once a page was kept. */
++export function watchBookmarks() {
++  if (gWatching || !Services.prefs.getBoolPref(USED_PREF, false)) {
++    return;
++  }
++  gWatching = true;
++  PlacesObservers.addListener(["bookmark-removed"], events =>
++    ChromeUtils.importESModule("moz-src:///browser/components/keptpages/KeptPages.sys.mjs")
++      .KeptPages.tidy(events.map(e => e.url).filter(Boolean))
++      .catch(console.error)
++  );
++}
++
++export const AboutBookmarks = {
++  init() {
++    const registrar = Components.manager.QueryInterface(Ci.nsIComponentRegistrar);
++    if (!registrar.isCIDRegistered(CLASS_ID)) {
++      registrar.registerFactory(CLASS_ID, "about:bookmarks", "@mozilla.org/network/protocol/about;1?what=bookmarks", {
++        QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
++        createInstance: iid => Module.QueryInterface(iid),
++      });
++    }
++    watchBookmarks();
++  },
++};
+diff --git a/browser/components/keptpages/KeepPageChild.sys.mjs b/browser/components/keptpages/KeepPageChild.sys.mjs
+new file mode 100644
+index 0000000..5fefef7
+--- /dev/null
++++ b/browser/components/keptpages/KeepPageChild.sys.mjs
+@@ -0,0 +1,42 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The page side of "Keep the whole page": loads the pictures that wait for
++ * scrolling, then tells the size of the page. Loaded only for a page that
++ * is being kept.
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const PICTURES_MS = 4000;
++
++export class KeepPageChild extends JSWindowActorChild {
++  async receiveMessage() {
++    const doc = this.document;
++    const waiting = [];
++    for (const img of doc.images) {
++      if (img.loading == "lazy") {
++        img.loading = "eager";
++      }
++      if (!img.complete) {
++        waiting.push(
++          new Promise(resolve => {
++            img.addEventListener("load", resolve, { once: true });
++            img.addEventListener("error", resolve, { once: true });
++          })
++        );
++      }
++    }
++    await Promise.race([Promise.all(waiting), new Promise(r => lazy.setTimeout(r, PICTURES_MS))]);
++    const root = doc.documentElement;
++    return {
++      width: root.clientWidth,
++      height: Math.max(root.scrollHeight, doc.body?.scrollHeight ?? 0, root.clientHeight),
++    };
++  }
++}
+diff --git a/browser/components/keptpages/KeptPages.sys.mjs b/browser/components/keptpages/KeptPages.sys.mjs
+new file mode 100644
+index 0000000..34e5759
+--- /dev/null
++++ b/browser/components/keptpages/KeptPages.sys.mjs
+@@ -0,0 +1,248 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Whole pages kept with a bookmark: a picture of the page as it looks, in
++ * parts of PART_HEIGHT, and its text with links. One folder per address in
++ * <profile>/kept-pages; nothing is sent anywhere. A kept page lives as long
++ * as a bookmark of its address.
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  readPageText: "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  watchBookmarks: "moz-src:///browser/components/keptpages/AboutBookmarks.sys.mjs",
++});
++
++const PART_HEIGHT = 2000;
++const MAX_HEIGHT = 40000;
++const MAX_WIDTH = 4000;
++const LOAD_MS = 20000;
++const SETTLE_MS = 800;
++const CONTROL = /^\s*(?:- )?(?:button|checkbox|combobox|listbox|menuitem|option|radio|searchbox|slider|spinbutton|switch|tab|textbox) "/;
++
++ChromeUtils.defineLazyGetter(lazy, "folder", () => PathUtils.join(PathUtils.profileDir, "kept-pages"));
++
++const sleep = ms => new Promise(resolve => lazy.setTimeout(resolve, ms));
++
++export class KeepPageParent extends JSWindowActorParent {}
++let gActor = false;
++function ensureActor() {
++  if (!gActor) {
++    ChromeUtils.registerWindowActor("KeepPage", {
++      parent: { esModuleURI: "moz-src:///browser/components/keptpages/KeptPages.sys.mjs" },
++      child: { esModuleURI: "moz-src:///browser/components/keptpages/KeepPageChild.sys.mjs" },
++      matches: ["http://*/*", "https://*/*"],
++      messageManagerGroups: ["browsers"],
++      // The answer is two numbers, checked in capture().
++      safeForUntrustedWebProcess: true,
++    });
++    gActor = true;
++  }
++}
++
++function folderOf(url) {
++  const hash = Cc["@mozilla.org/security/hash;1"].createInstance(Ci.nsICryptoHash);
++  hash.init(Ci.nsICryptoHash.SHA256);
++  const bytes = new TextEncoder().encode(url);
++  hash.update(bytes, bytes.length);
++  return PathUtils.join(lazy.folder, [...hash.finish(false)].map(c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("").slice(0, 32));
++}
++
++const canKeep = url => /^https?:/.test(url);
++
++/** The address a bookmark of this tab has (as in PlacesCommandHook.bookmarkPage). */
++const addressOf = browser => Services.io.createExposableURI(browser.currentURI).spec;
++
++const whole = (value, most) => Math.min(most, Math.max(1, Math.ceil(Number(value)) || 1));
++
++/** Picture parts and text of the page in a tab. */
++async function capture(browser) {
++  const win = browser.documentGlobal;
++  const wg = browser.browsingContext?.currentWindowGlobal;
++  if (!wg || !canKeep(browser.currentURI.spec)) {
++    throw new Error("only web pages can be kept");
++  }
++  ensureActor();
++  const size = await wg.getActor("KeepPage").sendQuery("prepare");
++  const width = whole(size.width, MAX_WIDTH);
++  const height = whole(size.height, MAX_HEIGHT);
++  // For reading: the article where there is one, without the page's buttons and fields.
++  const lines = (await lazy.readPageText(browser)).lines.filter(line => !CONTROL.test(line));
++  const scale = Math.min(win.devicePixelRatio, 1.5);
++  const parts = [];
++  for (let y = 0; y < height; y += PART_HEIGHT) {
++    const part = Math.min(PART_HEIGHT, height - y);
++    const picture = await wg.drawSnapshot(new win.DOMRect(0, y, width, part), scale, "rgb(255, 255, 255)", { resetScrollPosition: true });
++    const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
++    canvas.width = picture.width;
++    canvas.height = picture.height;
++    canvas.getContext("bitmaprenderer").transferFromImageBitmap(picture);
++    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.8));
++    parts.push(new Uint8Array(await blob.arrayBuffer()));
++  }
++  if (browser.browsingContext?.currentWindowGlobal != wg) {
++    throw new Error("the page changed while it was being kept");
++  }
++  return { parts, lines, width, height, short: size.height > MAX_HEIGHT };
++}
++
++export const KeptPages = {
++  canKeep,
++
++  /** @returns {object|null} url, title, at, width, height, parts, short, bytes */
++  async info(url) {
++    try {
++      return await IOUtils.readJSON(PathUtils.join(folderOf(url), "page.json"));
++    } catch (e) {
++      return null;
++    }
++  },
++
++  /** Keep the page that this tab shows; an older copy is replaced when the new one is complete. */
++  async keep(browser, url = addressOf(browser)) {
++    const title = browser.contentTitle;
++    const page = await capture(browser);
++    const text = page.lines.join("\n");
++    const info = {
++      url, title, at: Date.now(), width: page.width, height: page.height, parts: page.parts.length, short: page.short,
++      bytes: page.parts.reduce((sum, p) => sum + p.length, text.length),
++    };
++    const folder = folderOf(url);
++    const fresh = `${folder}.new`;
++    await IOUtils.remove(fresh, { recursive: true, ignoreAbsent: true });
++    await IOUtils.makeDirectory(fresh, { createAncestors: true });
++    await Promise.all(page.parts.map((bytes, i) => IOUtils.write(PathUtils.join(fresh, `${i}.webp`), bytes)));
++    await IOUtils.writeUTF8(PathUtils.join(fresh, "text.md"), text);
++    await IOUtils.writeJSON(PathUtils.join(fresh, "page.json"), info);
++    await IOUtils.remove(folder, { recursive: true, ignoreAbsent: true });
++    await IOUtils.move(fresh, folder);
++    Services.prefs.setBoolPref("browser.keptPages.used", true);
++    lazy.watchBookmarks();
++    return info;
++  },
++
++  /** Load an address in a tab of its own behind the present one, keep it, close the tab. */
++  async keepAddress(win, url) {
++    const tab = win.gBrowser.addTrustedTab(url, { inBackground: true, skipAnimation: true });
++    const browser = tab.linkedBrowser;
++    try {
++      const until = ChromeUtils.now() + LOAD_MS;
++      while (ChromeUtils.now() < until && (browser.webProgress.isLoadingDocument || !canKeep(browser.currentURI.spec))) {
++        await sleep(100);
++      }
++      if (browser.documentURI?.scheme == "about") {
++        throw new Error("the page did not open");
++      }
++      browser.docShellIsActive = true; // paints and loads as if it was in front
++      await sleep(SETTLE_MS);
++      return await this.keep(browser, url);
++    } finally {
++      win.gBrowser.removeTab(tab, { animate: false, skipPermitUnload: true });
++    }
++  },
++
++  /** Picture parts (bytes) of a kept page. */
++  part: (url, i) => IOUtils.read(PathUtils.join(folderOf(url), `${Number(i)}.webp`)),
++  text: url => IOUtils.readUTF8(PathUtils.join(folderOf(url), "text.md")).catch(() => ""),
++  remove: url => IOUtils.remove(folderOf(url), { recursive: true, ignoreAbsent: true }),
++
++  /** Every bookmark, newest first, with what is kept of it. */
++  async list() {
++    const db = await lazy.PlacesUtils.promiseDBConnection();
++    const rows = await db.execute(
++      `SELECT h.url, b.title, p.title, p.guid, b.dateAdded FROM moz_bookmarks b
++       JOIN moz_places h ON h.id = b.fk JOIN moz_bookmarks p ON p.id = b.parent
++       LEFT JOIN moz_bookmarks g ON g.id = p.parent
++       WHERE b.type = 1 AND IFNULL(g.guid, '') <> :tags AND SUBSTR(h.url, 1, 6) <> 'place:'
++       ORDER BY b.dateAdded DESC, b.id DESC`,
++      { tags: lazy.PlacesUtils.bookmarks.tagsGuid }
++    );
++    const kept = new Map();
++    for (const path of await IOUtils.getChildren(lazy.folder, { ignoreAbsent: true })) {
++      try {
++        const info = await IOUtils.readJSON(PathUtils.join(path, "page.json"));
++        kept.set(info.url, info);
++      } catch (e) {} // being written, or not ours
++    }
++    const list = rows.map(r => {
++      const url = r.getResultByIndex(0);
++      const guid = r.getResultByIndex(3);
++      return {
++        url,
++        title: r.getResultByIndex(1) || url,
++        folder: lazy.PlacesUtils.bookmarks.userContentRoots.includes(guid) ? "" : r.getResultByIndex(2) || "",
++        kept: kept.get(url) ?? null,
++      };
++    });
++    const known = new Set(list.map(b => b.url));
++    this.tidy([...kept.keys()].filter(url => !known.has(url))).catch(console.error);
++    return list;
++  },
++
++  /** Remove the copies of those addresses that have no bookmark any more. */
++  async tidy(urls) {
++    for (const url of new Set(urls)) {
++      if (canKeep(url) && !(await lazy.PlacesUtils.bookmarks.fetch({ url }))) {
++        await this.remove(url);
++      }
++    }
++  },
++
++  /** The tick box in the bookmark panel (StarUI, browser-places.js). */
++  async showInPanel(win, panel, url) {
++    const doc = win.document;
++    url = url && (url.href ?? url.spec ?? String(url));
++    let box = doc.getElementById("editBookmarkPanel_keepPage");
++    if (!box) {
++      box = doc.createXULElement("checkbox");
++      box.id = "editBookmarkPanel_keepPage";
++      doc.getElementById("editBookmarkPanel_showForNewBookmarks").before(box);
++      box.addEventListener("command", () => this._ticked(win, box));
++      panel.addEventListener("popuphidden", event => {
++        if (event.target == panel && box._url) {
++          // After Cancel or Remove there is no bookmark: then no copy either.
++          const address = box._url;
++          Promise.resolve(box._work).then(() => sleep(1500)).then(() => this.tidy([address])).catch(console.error);
++        }
++      });
++    }
++    box._url = url;
++    box._work = null;
++    const browser = win.gBrowser.selectedBrowser;
++    box.hidden = !url || !canKeep(url) || addressOf(browser) != url;
++    const info = box.hidden ? null : await this.info(url);
++    box.checked = !!info;
++    box.disabled = false;
++    box.label = info ? `Whole page kept on ${new Date(info.at).toLocaleDateString()}` : "Keep the whole page";
++  },
++
++  async _ticked(win, box) {
++    const url = box._url;
++    const show = (label, checked) => {
++      if (box._url == url) {
++        box.label = label;
++        box.checked = checked;
++        box.disabled = false;
++      }
++    };
++    if (!box.checked) {
++      await this.remove(url);
++      show("Keep the whole page", false);
++      return;
++    }
++    box.disabled = true;
++    box.label = "Keeping the page…";
++    box._work = this.keep(win.gBrowser.selectedBrowser, url).then(
++      () => show("Whole page kept", true),
++      e => {
++        console.error(e);
++        show("This page could not be kept", false);
++      }
++    );
++  },
++};
+diff --git a/browser/components/keptpages/aboutBookmarks.html b/browser/components/keptpages/aboutBookmarks.html
+new file mode 100644
+index 0000000..79ef07e
+--- /dev/null
++++ b/browser/components/keptpages/aboutBookmarks.html
+@@ -0,0 +1,73 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++
++<!doctype html>
++<html lang="en">
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome:; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome: blob: page-icon:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++    />
++    <meta name="color-scheme" content="light dark" />
++    <meta name="viewport" content="width=device-width" />
++    <title>Bookmarks</title>
++    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <style>
++      html, body { height: 100%; }
++      body { margin: 0; display: grid; grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr); line-height: 1.4; }
++      .quiet { color: color-mix(in srgb, currentColor 72%, transparent); }
++      nav { display: flex; flex-direction: column; min-height: 0; height: 100vh; box-sizing: border-box; padding: 1rem 0.5rem 0 1rem; border-inline-end: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++      h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
++      h2 { font-size: 1.25rem; margin: 0; overflow-wrap: anywhere; }
++      #find { margin: 0; }
++      #count { margin: 0.5rem 0; font-size: 0.9em; }
++      #list { list-style: none; margin: 0; padding: 0 0 1rem; overflow-y: auto; flex: 1; }
++      #list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 0.6rem; padding: 0.5rem; border-radius: 4px; cursor: pointer; }
++      #list button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
++      #list button:focus-visible { outline: 2px solid AccentColor; outline-offset: -2px; }
++      #list button[aria-current] { background: color-mix(in srgb, currentColor 14%, transparent); }
++      #list img { width: 16px; height: 16px; margin-top: 0.15rem; }
++      #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++      #list .where { grid-column: 2; font-size: 0.85em; }
++      main { height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 1rem 1.5rem 3rem; }
++      #address { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
++      #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0 1rem; }
++      #bar button { margin: 0; }
++      #bar button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 16%, transparent); }
++      #picture img { display: block; width: 100%; height: auto; }
++      #picture { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++      #text { max-width: 46rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; margin: 0; }
++      #text .h { font-weight: 600; }
++      @media (max-width: 40rem) {
++        body { grid-template-columns: 1fr; height: auto; }
++        nav { height: 45vh; border-inline-end: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++        main { height: 55vh; padding-inline: 1rem; }
++      }
++    </style>
++    <script type="module" src="chrome://browser/content/keptpages/aboutBookmarks.mjs"></script>
++  </head>
++  <body>
++    <nav aria-label="Bookmarks">
++      <h1>Bookmarks</h1>
++      <input id="find" type="search" placeholder="Search names and kept pages" aria-label="Search names and kept pages" />
++      <p id="count" class="quiet" role="status"></p>
++      <ul id="list"></ul>
++    </nav>
++    <main tabindex="-1">
++      <h2 id="title"></h2>
++      <p id="address"></p>
++      <p id="state" class="quiet" role="status"></p>
++      <div id="bar">
++        <button id="open">Open page</button>
++        <button id="keep"></button>
++        <button id="asPicture" aria-pressed="true">Picture</button>
++        <button id="asText" aria-pressed="false">Text</button>
++        <button id="remove">Remove copy</button>
++      </div>
++      <div id="picture" hidden></div>
++      <div id="text" hidden></div>
++    </main>
++  </body>
++</html>
+diff --git a/browser/components/keptpages/aboutBookmarks.mjs b/browser/components/keptpages/aboutBookmarks.mjs
+new file mode 100644
+index 0000000..516135a
+--- /dev/null
++++ b/browser/components/keptpages/aboutBookmarks.mjs
+@@ -0,0 +1,232 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * about:bookmarks: the bookmarks on the left, the kept page on the right
++ * (KeptPages.sys.mjs). Titles, addresses and page text are put on screen
++ * with textContent only; the pictures were made by the browser itself.
++ */
++
++const { KeptPages } = ChromeUtils.importESModule("moz-src:///browser/components/keptpages/KeptPages.sys.mjs");
++
++const $ = id => document.getElementById(id);
++const STEP = 200;
++const win = window.browsingContext.topChromeWindow;
++const texts = new Map();
++let bookmarks = [];
++let found = [];
++let shown = 0;
++let current = null;
++let asText = false;
++let blobs = [];
++let turn = 0;
++
++const size = bytes => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
++const host = url => {
++  try {
++    return new URL(url).host || url;
++  } catch (e) {
++    return url;
++  }
++};
++const openPage = (url, where = "tab") => /^https?:/.test(url) && win.openWebLinkIn(url, where);
++
++function row(bookmark) {
++  const item = document.createElement("li");
++  const button = document.createElement("button");
++  const icon = document.createElement("img");
++  icon.alt = "";
++  icon.src = `page-icon:${bookmark.url}`;
++  const name = document.createElement("span");
++  name.textContent = bookmark.title;
++  const where = document.createElement("span");
++  where.className = "where quiet";
++  where.textContent = [bookmark.kept && "Kept", host(bookmark.url), bookmark.folder].filter(Boolean).join(" · ");
++  button.append(icon, name, where);
++  button.title = bookmark.url;
++  button.addEventListener("click", () => select(bookmark));
++  if (bookmark == current) {
++    button.setAttribute("aria-current", "true");
++  }
++  item.append(button);
++  return item;
++}
++
++function more() {
++  $("list").append(...found.slice(shown, shown + STEP).map(row));
++  shown = Math.min(found.length, shown + STEP);
++}
++
++async function search() {
++  const mine = ++turn;
++  const words = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
++  if (words.length) {
++    // the text of the kept pages is read at the first search only
++    await Promise.all(
++      bookmarks.filter(b => b.kept && !texts.has(b.url)).map(async b => texts.set(b.url, (await KeptPages.text(b.url)).toLowerCase()))
++    );
++  }
++  if (mine != turn) {
++    return;
++  }
++  found = bookmarks.filter(b => {
++    const all = `${b.title} ${b.url} ${b.folder}`.toLowerCase();
++    return words.every(w => all.includes(w) || (b.kept && texts.get(b.url)?.includes(w)));
++  });
++  $("list").textContent = "";
++  shown = 0;
++  more();
++  const kept = bookmarks.filter(b => b.kept);
++  const count = `${found.length} ${found.length == 1 ? "bookmark" : "bookmarks"}`;
++  $("count").textContent = kept.length
++    ? `${count}, ${kept.length} kept (${size(kept.reduce((sum, b) => sum + b.kept.bytes, 0))})`
++    : count;
++}
++
++function showText(text) {
++  const box = $("text");
++  box.textContent = "";
++  for (const line of text.split("\n")) {
++    const p = document.createElement("div");
++    if (/^\s*#{1,6} /.test(line)) {
++      p.className = "h";
++    }
++    let at = 0;
++    const plain = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">");
++    for (const m of line.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)) {
++      const to = URL.parse(m[2], current.url)?.href; // links inside the site are short
++      if (!/^https?:/.test(to)) {
++        continue;
++      }
++      p.append(plain(line.slice(at, m.index)));
++      const a = document.createElement("a");
++      a.href = to;
++      a.textContent = plain(m[1]) || to;
++      a.addEventListener("click", event => {
++        event.preventDefault();
++        openPage(to);
++      });
++      p.append(a);
++      at = m.index + m[0].length;
++    }
++    p.append(plain(line.slice(at)).replace(/^\s*#{1,6} /, ""));
++    if (!p.textContent) {
++      p.append("\u00a0");
++    }
++    box.append(p);
++  }
++}
++
++async function showKept() {
++  const { url, kept } = current;
++  const wanted = current;
++  $("picture").hidden = !kept || asText;
++  $("text").hidden = !kept || !asText;
++  $("asPicture").setAttribute("aria-pressed", !asText);
++  $("asText").setAttribute("aria-pressed", asText);
++  blobs.forEach(b => URL.revokeObjectURL(b));
++  blobs = [];
++  $("picture").textContent = "";
++  if (!kept) {
++    return;
++  }
++  if (asText) {
++    const text = await KeptPages.text(url);
++    if (current == wanted) {
++      showText(text || "No text was found on this page.");
++    }
++    return;
++  }
++  for (let i = 0; i < kept.parts; i++) {
++    let bytes;
++    try {
++      bytes = await KeptPages.part(url, i);
++    } catch (e) {
++      $("state").textContent = "A part of the kept picture is missing. Keep the page again.";
++      return;
++    }
++    if (current != wanted || asText) {
++      return;
++    }
++    const img = document.createElement("img");
++    img.alt = i ? "" : `Picture of the page ${current.title}`;
++    img.loading = "lazy";
++    img.width = kept.width;
++    img.height = Math.min(2000, kept.height - i * 2000);
++    img.src = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
++    blobs.push(img.src);
++    $("picture").append(img);
++  }
++}
++
++function select(bookmark) {
++  current = bookmark;
++  for (const button of $("list").querySelectorAll("button")) {
++    button.toggleAttribute("aria-current", false);
++  }
++  const i = found.indexOf(bookmark);
++  $("list").children[i]?.firstChild.setAttribute("aria-current", "true");
++  $("title").textContent = bookmark?.title ?? "";
++  $("address").textContent = bookmark?.url ?? "";
++  $("bar").hidden = !bookmark;
++  $("bar").style.display = bookmark ? "" : "none";
++  if (!bookmark) {
++    $("state").textContent = bookmarks.length ? "" : "No bookmarks yet. Press the star in the address bar on any page.";
++    $("picture").hidden = $("text").hidden = true;
++    return;
++  }
++  const { kept } = bookmark;
++  const web = KeptPages.canKeep(bookmark.url);
++  $("open").hidden = $("keep").hidden = !web;
++  $("keep").textContent = kept ? "Keep again" : "Keep this page";
++  $("asPicture").hidden = $("asText").hidden = $("remove").hidden = !kept;
++  $("state").textContent = kept
++    ? `Kept on ${new Date(kept.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, ${size(kept.bytes)}${kept.short ? ". Very long page: the picture has the first part only." : ""}`
++    : "Only the address is saved. Keep the page to see it here, also when the site is gone.";
++  showKept();
++}
++
++async function load(url) {
++  bookmarks = await KeptPages.list();
++  await search();
++  select(bookmarks.find(b => b.url == url) ?? found[0] ?? null);
++}
++
++$("find").addEventListener("input", search);
++$("list").addEventListener("scroll", () => {
++  const list = $("list");
++  if (shown < found.length && list.scrollTop + list.clientHeight > list.scrollHeight - 600) {
++    more();
++  }
++});
++$("open").addEventListener("click", () => openPage(current.url));
++$("asPicture").addEventListener("click", () => ((asText = false), showKept()));
++$("asText").addEventListener("click", () => ((asText = true), showKept()));
++$("keep").addEventListener("click", async () => {
++  const { url } = current;
++  $("keep").disabled = true;
++  $("state").textContent = "Loading and keeping the page…";
++  try {
++    await KeptPages.keepAddress(win, url);
++    texts.delete(url);
++    if (current?.url == url) {
++      await load(url);
++    } else {
++      bookmarks = await KeptPages.list();
++      await search();
++    }
++  } catch (e) {
++    if (current?.url == url) {
++      $("state").textContent = "This page could not be kept. Open it, then press the star and tick “Keep the whole page”.";
++    }
++  }
++  $("keep").disabled = false;
++});
++$("remove").addEventListener("click", async () => {
++  const { url } = current;
++  await KeptPages.remove(url);
++  texts.delete(url);
++  await load(url);
++});
++load(new URLSearchParams(location.search).get("url"));
+diff --git a/browser/components/keptpages/jar.mn b/browser/components/keptpages/jar.mn
+new file mode 100644
+index 0000000..bdc9f11
+--- /dev/null
++++ b/browser/components/keptpages/jar.mn
+@@ -0,0 +1,7 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++browser.jar:
++    content/browser/keptpages/aboutBookmarks.html (aboutBookmarks.html)
++    content/browser/keptpages/aboutBookmarks.mjs  (aboutBookmarks.mjs)
+diff --git a/browser/components/keptpages/moz.build b/browser/components/keptpages/moz.build
+new file mode 100644
+index 0000000..69628e3
+--- /dev/null
++++ b/browser/components/keptpages/moz.build
+@@ -0,0 +1,14 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++MOZ_SRC_FILES += [
++    "AboutBookmarks.sys.mjs",
++    "KeepPageChild.sys.mjs",
++    "KeptPages.sys.mjs",
++]
++
++JAR_MANIFESTS += ["jar.mn"]
++
++with Files("**"):
++    BUG_COMPONENT = ("Firefox", "Bookmarks & History")
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index 29e21ef..a81cc09 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -42,6 +42,7 @@ DIRS += [
+     "firefoxview",
+     "genai",
+     "ipprotection",
++    "keptpages",
+     "messagepreview",
+     "migration",
+     "mozcachedohttp",

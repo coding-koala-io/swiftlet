@@ -95,6 +95,7 @@
    "browser/app/profile/firefox.js": "1db74c531866f7aacae21ef35f9da91ee179fe2409239499cd5cb62ce12a0868",
    "browser/base/content/aboutDialog.js": "b4256f91c65cf8fa5a530065b7399c2b7cbc5d3832a3389957108847e90bb92a",
    "browser/base/content/aboutDialog.xhtml": "3a158a9d789a70afa841af3849ba794a16d763e6de0f72b9df021024b2f66ec3",
+   "browser/base/content/browser-places.js": "0f8e963c89ee29e939c197a3ffa02f584636149a83c7f084ca1bb887a0e30318",
    "browser/base/content/browser-siteProtections.js": "ced20904737812df65a27bda5639fcd9ad8b899150d349e2da1053c309b2c23e",
    "browser/base/content/browser-sync.js": "00a584c28be4e6ec84ee5c35345e05cd1456c598f7317ad9c0d8ce40f9dae896",
    "browser/base/content/browser.js": "1712066324226fbff3b63dae55538b9f32a70f1c6b8e718554242989aed7352b",

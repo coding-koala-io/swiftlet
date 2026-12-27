@@ -8,6 +8,9 @@
 - Check this site: a menu item, and the tool `check_site` for AI apps. A report of what is broken or
   should be fixed on a page: search engines, AI search, accessibility, security headers and cookies,
   speed, and what the site is built with. Known security holes are looked up only on request.
+- Bookmarks can keep the whole page: press the star, tick "Keep the whole page". The new Bookmarks page
+  (menu, Bookmarks, Bookmarks page) shows it as a picture or as text, also when the site is gone, and
+  searches the words inside it. Kept pages stay on this computer.
 - A flat, simple look: one small corner everywhere instead of round pills, no shadows, one accent
   colour, bars 68 pixels high on Windows (official Firefox 84). Boxes that only advertised something and
   mascot pictures are gone. The text view button has its own icon.

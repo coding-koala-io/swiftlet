@@ -1015,6 +1015,23 @@
     }
    ],
    "provesLoss": "Swiftlet 0.1.1 before this change (main copy build): 22 of 24 fail, exit 1 (27 Dec 2026)"
+  },
+  {
+   "id": "a.keptpage.browser",
+   "kind": "a",
+   "achievement": "A bookmark can keep the whole page: picture of the whole length and text with links; the Bookmarks page shows it without the site, finds words inside it, keeps older bookmarks, removes copies; Cancel or removing the bookmark leaves no copy; markup stays text; web pages cannot open it; nothing loaded after a start",
+   "change": "keptpage",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/keptpages/test_keptpages.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "without the change the modules and about:bookmarks are missing, exit 1"
   }
  ]
 }

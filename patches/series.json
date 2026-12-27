@@ -1028,5 +1028,17 @@
    "a.clean.check",
    "a.lean.smoke"
   ]
+ },
+ {
+  "name": "keptpage",
+  "dir": "patches/25-keptpage",
+  "sha256": "0f7a8363e33c106099aafe4bde126106b9eaf5f6e7699b4530f1a2960c4890c1",
+  "came_from": "..\\kept\\keptpage.patch",
+  "group": "light",
+  "purpose": "A bookmark can keep the whole page: its picture and its text",
+  "achieves": "A tick in the bookmark panel keeps the page as it looks plus its text with links; about:bookmarks lists every bookmark and shows and searches the kept pages; nothing loads before use and nothing is sent",
+  "tests": [
+   "a.keptpage.browser"
+  ]
  }
 ]
