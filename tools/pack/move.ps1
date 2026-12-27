@@ -75,11 +75,6 @@ function Invoke-Move([string[]] $arguments) {
 
 function Get-Profiles { return @(Invoke-Move @("list") | ForEach-Object { $_ }) }
 
-function Get-Size([long] $bytes) {
-  if ($bytes -ge 1GB) { return "{0:0.0} GB" -f ($bytes / 1GB) }
-  return "{0:0} MB" -f [Math]::Max(1, $bytes / 1MB)
-}
-
 # The folder of the copies, closed to other users before anything is copied into it.
 function New-Store {
   $marker = Join-Path $store $PROFILE_MARKER
@@ -116,7 +111,7 @@ function Add-Shortcuts([string] $who, [string] $folder) {
 function Copy-Profiles($list) {
   New-Store
   foreach ($p in $list) {
-    Write-Host "Copying $($p.name) ($(Get-Size $p.bytes))..."
+    Write-Host "Copying $($p.name)..."
     try {
       $r = Invoke-Move @("copy", "--from", $p.path, "--patches", (Join-Path $Target "package\patches"), "--version", $version)
       if ($r.ok) { $line = "Copied: $($p.name). Start it with `"$(Add-Shortcuts $p.name $r.to)`" on your desktop." }
@@ -157,11 +152,12 @@ $failed = $false
 $SYNC = "Firefox keeps everything it had. If you use Sync, sign in to it once in each copy."
 if ($Choose) {
   $names = @($Choose -split ";")
-  $list = @(Get-Profiles | Where-Object { $names -contains $_.name })
+  # ($chosen, not $list: PowerShell does not tell $list from the switch -List.)
+  $chosen = @(Get-Profiles | Where-Object { $names -contains $_.name })
   foreach ($w in $names) {
-    if (-not @($list | Where-Object { $_.name -eq $w }).Count) { Stop-Move "there is no Firefox profile named `"$w`"." }
+    if (-not @($chosen | Where-Object { $_.name -eq $w }).Count) { Stop-Move "there is no Firefox profile named `"$w`"." }
   }
-  Copy-Profiles $list | Out-Null
+  Copy-Profiles $chosen | Out-Null
   Write-Host $SYNC
   exit [int]$failed
 }
@@ -181,7 +177,7 @@ $text = New-Object System.Windows.Forms.Label -Property @{
 $view = New-Object System.Windows.Forms.ListView -Property @{
   Dock = "Fill"; View = "Details"; CheckBoxes = $true; FullRowSelect = $true; HeaderStyle = "Nonclickable"; BorderStyle = "None"
 }
-foreach ($c in @(@("Profile", 190), @("Size", 80), @("Last used", 100), @("", 165))) { [void]$view.Columns.Add($c[0], $c[1]) }
+foreach ($c in @(@("Profile", 250), @("Last used", 110), @("", 175))) { [void]$view.Columns.Add($c[0], $c[1]) }
 $bar = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ Dock = "Bottom"; Height = 52; FlowDirection = "RightToLeft"; Padding = "8,8,8,8" }
 $close = New-Object System.Windows.Forms.Button -Property @{ Text = "Close"; Size = "90,30" }
 $go = New-Object System.Windows.Forms.Button -Property @{ Text = "Copy"; Size = "90,30"; Enabled = $false }
@@ -196,7 +192,7 @@ function Update-View {
   $view.Items.Clear()
   foreach ($p in Get-Profiles) {
     $i = New-Object System.Windows.Forms.ListViewItem -ArgumentList $p.name
-    [void]$i.SubItems.Add((Get-Size $p.bytes)); [void]$i.SubItems.Add($p.used); [void]$i.SubItems.Add($NOTE[$p.state])
+    [void]$i.SubItems.Add($p.used); [void]$i.SubItems.Add($NOTE[$p.state])
     $i.Tag = $p
     if ($p.state -ne "ready") { $i.ForeColor = [System.Drawing.SystemColors]::GrayText }
     [void]$view.Items.Add($i)

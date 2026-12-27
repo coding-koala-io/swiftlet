@@ -790,7 +790,7 @@ new file mode 100644
 index 0000000..ed26ad0
 --- /dev/null
 +++ b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,432 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -1002,7 +1002,14 @@ index 0000000..ed26ad0
 +  for (const el of doc.querySelectorAll("script, style, template")) {
 +    el.remove();
 +  }
-+  return doc.body?.textContent ?? "";
++  const body = doc.body ?? doc.documentElement;
++  const parts = [];
++  const nodes = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
++  while (nodes.nextNode()) {
++    parts.push(nodes.currentNode.data);
++  }
++  // Joined, a word that is partly bold stays whole; with spaces, <a>Shop</a><a>Guide</a> is two words.
++  return `${body.textContent} ${parts.join(" ")}`;
 +}
 +
 +const isLocal = host =>

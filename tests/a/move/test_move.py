@@ -167,10 +167,24 @@ try:
     c.close()
     (ff / "profiles.ini").write_text(f"[Profile0]\nName=R&D \u06a9\u0627\u0631\nIsRelative=1\nPath=Profiles/{leaf}\n\n"
                                      "[Profile1]\nName=never\nIsRelative=1\nPath=Profiles/gh78.never\n", encoding="utf-8")
+    aside = old / "storage/archives/0/2026-01-01/https+++site1.example/ls/data.sqlite"     # Firefox never reads these again
+    aside.parent.mkdir(parents=True)
+    aside.write_bytes(b"old")
+    for i in range(3000):           # a used profile has very many small files: the list does not go through them
+        (old / "storage/default" / f"https+++many{i % 300}.example" / "idb").mkdir(parents=True, exist_ok=True)
+        (old / "storage/default" / f"https+++many{i % 300}.example" / "idb" / str(i)).write_bytes(b"x" * (i % 7))
     before = digest(ff)
     got = move("list", "--firefox-dir", ff)
     check("lists the profiles by name, not the one never used", sorted(p["name"] for p in got) == ["From the menu", "R&D \u06a9\u0627\u0631"]
-          and all(p["state"] == "ready" and p["bytes"] > 0 for p in got))
+          and all(p["state"] == "ready" and p["used"] and p["path"] for p in got))
+    spy = subprocess.run([sys.executable, "-I", "-B", "-c", "import os, runpy, sys\nseen = []\n"
+                          "sys.addaudithook(lambda e, a: e in ('os.scandir', 'os.listdir') and seen.append(str(a[0])))\n"
+                          "sys.argv = sys.argv[1:]\n"
+                          "try: runpy.run_path(sys.argv[0], run_name='__main__')\n"
+                          "except SystemExit: pass\n"
+                          "print(sum('storage' in s for s in seen))", str(MOVE), "list", "--store", str(store), "--firefox-dir", str(ff)],
+                         capture_output=True, text=True, timeout=60)
+    check("the list is made without going through the website data", spy.stdout.split()[-1:] == ["0"], spy.stdout[-80:] + spy.stderr[-300:])
     check("a profile of a newer Firefox is refused", "newer than this Swiftlet" in copy(second).get("why", ""))
 
     f = fb.Firefox(official, tmp / "open", NET, True)
@@ -190,6 +204,10 @@ try:
     left = [n for n in ("datareporting", "startupCache", "cache2", "compatibility.ini", "parent.lock", "crashes", "signedInUser.json",
                         "saved-telemetry-pings") if (new / n).exists()]
     check("reports, caches and locks stay behind", not left, left or "")
+    check("website data that Firefox put aside stays behind", not (new / "storage/archives").exists())
+    many = {k: v for k, v in digest(new).items() if "+++many" in k}
+    check("all of 3000 small website files arrive, byte for byte", len(many) == 3000
+          and all(before.get(f"Profiles/{leaf}/{k}") == v for k, v in many.items()), len(many))
     check("the original is unchanged, byte for byte", digest(ff) == before)
 
     ff.rename(tmp / "away")         # the copy must not need the original

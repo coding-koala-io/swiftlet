@@ -971,7 +971,7 @@
  {
   "name": "sitecheck",
   "dir": "patches/21-sitecheck",
-  "sha256": "58f87738e45f30ea1de3df725f886e34aa98221476c4d56ac93cc3cd517e86db",
+  "sha256": "58547872322c89fb69f023ddfeb790800bddaf216516ff6a12b7b9b7064f2670",
   "came_from": "Check this site",
   "group": "ai",
   "purpose": "Check this site: a menu item and the AI tool check_site look at the open page and its server (search engines, AI search, accessibility, security, speed, technology).",
@@ -1044,7 +1044,7 @@
  {
   "name": "import",
   "dir": "patches/26-import",
-  "sha256": "73520b5b47cdccb8edd0511705020cf67fd15399209c30d559a2794a59808af6",
+  "sha256": "ef493c4c1d585c098177dba3671977cd6fea980a919dc0cf125b1ffc8a91bb78",
   "came_from": "import",
   "group": "import",
   "purpose": "Import data: the first choice is Firefox: everything; its page about:import copies whole Firefox profiles (passwords, bookmarks, history, website sign-ins, add-ons, settings, open tabs) with the installed tool (package/move.py, move.ps1), and can make a copy the main Swiftlet.",

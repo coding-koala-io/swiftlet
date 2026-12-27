@@ -50,7 +50,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..aff73337d85a2c158c18ec7ee64da9a17e6e7963
 --- /dev/null
 +++ b/browser/components/firefoximport/FirefoxImport.sys.mjs
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,262 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -259,7 +259,7 @@ index 0000000000000000000000000000000000000000..aff73337d85a2c158c18ec7ee64da9a1
 +}
 +
 +/**
-+ * The Firefox profiles: {list, profiles: [{name, bytes, used, state:
++ * The Firefox profiles: {list, profiles: [{name, used, state:
 + * ready|open|copied, main, plain, current}]}, or {notInstalled} / {why}.
 + * Actions take {list, index}: the number of the list and the place in it.
 + */
@@ -273,7 +273,6 @@ index 0000000000000000000000000000000000000000..aff73337d85a2c158c18ec7ee64da9a1
 +  const now = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
 +  return { list: listNumber, profiles: r.map(p => ({
 +    name: String(p.name),
-+    bytes: Number(p.bytes) || 0,
 +    used: String(p.used),
 +    state: p.state,
 +    main: !!p.main,
@@ -491,7 +490,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..5f8ecd1f71bfe42b30897d7016af0298c9aa0850
 --- /dev/null
 +++ b/browser/components/firefoximport/firefoxImport.mjs
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,188 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -517,10 +516,6 @@ index 0000000000000000000000000000000000000000..5f8ecd1f71bfe42b30897d7016af0298
 +    el.textContent = text;
 +  }
 +  return el;
-+}
-+
-+function size(bytes) {
-+  return bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`;
 +}
 +
 +// A name in a sentence, isolated so that its own writing direction cannot turn the sentence.
@@ -554,7 +549,7 @@ index 0000000000000000000000000000000000000000..5f8ecd1f71bfe42b30897d7016af0298
 +function row(p, index) {
 +  const li = element("li");
 +  const who = element("div", "who");
-+  who.append(element("span", "name", p.name), element("span", "quiet", `${size(p.bytes)} · last used ${p.used}`));
++  who.append(element("span", "name", p.name), element("span", "quiet", `last used ${p.used}`));
 +  const act = element("div", "do");
 +  if (p.state == "ready") {
 +    act.append(button(`copy-${index}`, "Copy", () => copyOne(index)));

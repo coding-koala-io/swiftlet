@@ -217,7 +217,7 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
 2. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
    **Bookmarks > Manage Bookmarks > Import Data from Another Browser**). The first choice is
    **Firefox: everything**. Click **Import**.
-3. A page lists your Firefox profiles with size and last use. Click **Copy** (or **Copy all**),
+3. A page lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
    then **Open it**.
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
@@ -235,7 +235,7 @@ Nothing is sent anywhere.
 - The copies are in `%LOCALAPPDATA%\Swiftlet profile from Firefox` (Linux:
   `~/.local/share/swiftlet/profile from Firefox`). They hold your passwords; only you, SYSTEM and
   Administrators can open them. Uninstalling keeps them; delete that folder if you do not need them.
-- Left behind: caches, Firefox's usage and crash reports and their ids, and the few settings that
+- Left behind: caches, old website data that Firefox put aside and never reads again, Firefox's usage and crash reports and their ids, and the few settings that
   Swiftlet sets itself for speed.
 - If you use Sync, sign in to it once in each copy. A primary password stays the same.
 - AI apps stay connected to the profile they were connected with.

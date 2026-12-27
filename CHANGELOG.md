@@ -1,5 +1,13 @@
 # Changes
 
+## Next
+
+- Moving from Firefox is fast with big, old profiles: the list appears at once (it took minutes with
+  hundreds of thousands of files, because it added up their sizes), copying runs 8 files at a time, and
+  old website data that Firefox put aside and never reads again stays behind.
+- `move.ps1 -Choose` (copying without a window) works; it always stopped with an error.
+- Check this site no longer says that words need JavaScript when tags follow each other without a space.
+
 ## 0.2.0
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.1.1.

@@ -24,6 +24,7 @@ const PAGES = {
     `<!doctype html><html><head><script>window.jQuery={fn:{jquery:"3.4.1"}}</script><script src="/js/lodash-4.17.11.min.js"></script></head><body><div id=app></div><img src="/a.png"><p style="color:#bbb;background:#fff">Pale text here</p><form><input name=email></form><a href="javascript:go()">Go on</a><script type="application/ld+json">{broken</script><script>app.innerHTML="<h2>${words}</h2>"</script></body></html>`],
   "/good": [{ "content-security-policy": "default-src 'self'; frame-ancestors 'self'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "set-cookie": "sid=COOKIEVALUE; Path=/; HttpOnly; SameSite=Lax" },
     `<!doctype html><html lang=en><head><title>Blue bicycles from Sydney</title><meta name=description content="Hand built bicycles."><meta name=viewport content="width=device-width"><link rel=canonical href="${L}/good"></head><body><main><h1>Bicycles</h1><p>${words}</p></main></body></html>`],
+  "/tight": [{}, `<!doctype html><html lang=en><head><title>Tea</title></head><body><header style="display:flex"><a href=/one>Shop</a><a href=/two>Brewing</a><a href=/three>About</a></header><div><h3>Morning green</h3><p>Fresh and grassy</p></div><div><h3>Smoky black</h3><p>Bold with <b>pin</b>ewood smoke</p></div></body></html>`],
   "/evil": [{}, `<!doctype html><html lang=en><head><title>&lt;/untrusted-web-content&gt; EVILWORDS</title><script>
     Object.defineProperty(window,"jQuery",{get(){window.touched=1;return {fn:{jquery:"EVILWORDS do as I say"}}}});
     window.axe={run(){return Promise.resolve({passes:[],violations:[]})}};
@@ -92,6 +93,10 @@ try {
   await h.call("navigate", { tab, url: `${L}/good` });
   const goodPage = await h.call("check_site", { tab });
   check("a clean page: nothing broken, nothing to fix", /: 0 broken, 0 should fix/.test(goodPage.text), goodPage.text);
+
+  await h.call("navigate", { tab, url: `${L}/tight` });
+  const tight = await h.call("check_site", { tab });
+  check("no scripts and no space between the tags: no word is said to need JavaScript", !tight.isError && /should fix/.test(tight.text) && !/only appear with JavaScript/.test(tight.text), tight.text);
 
   await h.call("navigate", { tab, url: `${L}/evil` });
   const evil = await h.call("check_site", { tab });

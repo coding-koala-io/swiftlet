@@ -455,6 +455,19 @@ return { working, message: message(), rows: rows() };
             check("shortcut names of odd profile names are made safe and short", len(lnks) == 5 and all(
                 n.endswith(".lnk") and len(n) <= 80 and not any(c in n for c in '<>"\u202e') for n in lnks), lnks)
 
+            # the same without a window: move.ps1 -Choose, into another Swiftlet folder's store
+            other = tmp / "Other"
+            other.mkdir()
+            for n in ("package", "python", "firefox"):
+                link(other / n, target / n)
+                links.append(other / n)
+            (other / "profile-folder.txt").write_text(str(tmp / "Other profile"), encoding="ascii")
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(other / "package/move.ps1"), "-Target", str(other),
+                                "-Choose", "Work", "-FirefoxDir", str(ff), "-DesktopDir", str(shortcuts), "-StartMenuDir", str(shortcuts)],
+                               capture_output=True, text=True, timeout=120)
+            check("move.ps1 -Choose copies the named profile without a window", r.returncode == 0 and "Copied: Work." in r.stdout
+                  and (tmp / "Other profile from Firefox" / leaves["Work"] / "places.sqlite").is_file(), r.stdout[-500:] + r.stderr[-500:])
+
         # a web page cannot open, link to, frame or fetch about:import (clicked for real, so a
         # popup blocker is not what stops it)
         site = f"http://127.0.0.1:{server.server_port}/web"

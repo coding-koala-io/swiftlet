@@ -17,19 +17,20 @@ Firefox's own profile is only read, and held closed while it is copied. A copy g
 STORE/<the same folder name>: Firefox signs the search engine choice with that name, so
 another name would reset it. A copy is made as <name>.copying and renamed at the end; a copy
 that exists is never written over. Nothing is sent anywhere, and no value of a profile is
-printed: only its name, size and date of last use.
+printed: only its name and date of last use.
 
 The main copy: STORE/main.txt holds the folder name of the copy that the start command opens
 instead of Swiftlet's first profile (`main --set NAME`; `main --undo` removes the file and the
 first profile is used again). Both profiles stay as they are. Only plain folder names (letters,
 digits, space, dot, dash, underscore) can be the main one: the Windows start file reads it.
 
-Left out of a copy: caches, locks, crash and usage reports and their ids, experiments, the Sync
+Left out of a copy: caches, locks, old website data that Firefox put aside and never reads again
+(storage/archives), crash and usage reports and their ids, experiments, the Sync
 sign-in (two browsers must not be the same Sync device; sign in again), and the settings that
 Swiftlet itself sets for speed and against reports. Privacy settings and the bar height the
 user chose are kept.
 """
-import argparse, base64, configparser, contextlib, json, os, pathlib, re, shlex, shutil, sqlite3, sys, tempfile, time
+import argparse, base64, concurrent.futures, configparser, contextlib, json, os, pathlib, re, shlex, shutil, sqlite3, sys, tempfile, time
 
 WIN = sys.platform == "win32"
 SKIP = {"parent.lock", ".parentlock", "lock", "compatibility.ini", "cache2", "startupcache", "shader-cache",
@@ -100,18 +101,29 @@ def held(profile):
 
 
 def files_of(profile):
-    """(relative path, size) of every file that is copied."""
-    root = long(profile)
-    for d, dirs, files in os.walk(root):
-        rel = os.path.relpath(d, root)
-        if rel == ".":
-            rel = ""
-            dirs[:] = [n for n in dirs if n.lower() not in SKIP]
-            files = [n for n in files if n.lower() not in SKIP]
-        for n in files:
-            p = os.path.join(d, n)
-            if os.path.isfile(p):   # not a socket or a broken link
-                yield os.path.join(rel, n), os.path.getsize(p)
+    """(relative path, size) of every file that is copied. A used profile can have 250,000 files, so
+    this asks the folders, not each file."""
+    todo = [("", long(profile))]
+    while todo:
+        rel, d = todo.pop()
+        with contextlib.suppress(PermissionError), os.scandir(d) as entries:
+            for e in entries:
+                name = e.name.lower()
+                if (not rel and name in SKIP) or (rel.lower() == "storage" and name == "archives"):
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    if not e.is_junction():
+                        todo.append((os.path.join(rel, e.name), e.path))
+                elif e.is_file():       # not a socket or a broken link
+                    yield os.path.join(rel, e.name), e.stat().st_size
+
+
+def copy_file(a, b, rel):
+    """Copies one file; its name if it did not arrive complete."""
+    to = os.path.join(b, rel)
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    shutil.copy2(os.path.join(a, rel), to)
+    return rel if os.path.getsize(to) != os.path.getsize(os.path.join(a, rel)) else None
 
 
 def group_names(base):
@@ -186,7 +198,7 @@ def profiles(dirs, store):
             leaf = os.path.basename(real)
             if (store / leaf).exists():
                 state = "copied"
-            found.append({"name": name, "path": real, "bytes": sum(s for _, s in files_of(path)),
+            found.append({"name": name, "path": real,
                           "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state,
                           "copy": str(store / leaf), "main": leaf == main, "plain": bool(PLAIN.fullmatch(leaf))})
     return sorted(found, key=lambda p: p["used"], reverse=True)
@@ -239,11 +251,8 @@ def copy(source, store, patches, version):
         try:
             part.mkdir()
             a, b = long(source), long(part)
-            for rel, _ in todo:
-                to = os.path.join(b, rel)
-                os.makedirs(os.path.dirname(to), exist_ok=True)
-                shutil.copy2(os.path.join(a, rel), to)
-            wrong = [rel for rel, size in todo if os.path.getsize(os.path.join(b, rel)) != size]
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:      # many small files: 8 at a time
+                wrong = [r for r in pool.map(lambda f: copy_file(a, b, f[0]), todo) if r]
             if wrong:
                 raise Stop(f"{len(wrong)} files did not arrive complete")
             for n in ("prefs.js", "user.js"):
@@ -344,7 +353,7 @@ def menu(a, dirs, store):
     note = {"ready": "", "open": "  (open in Firefox: close Firefox first)", "copied": "  (copied before)"}
     print("Your Firefox profiles:")
     for i, p in enumerate(found, 1):
-        print(f"  {i}. {p['name']}  {p['bytes'] >> 20} MB, last used {p['used']}{note[p['state']]}")
+        print(f"  {i}. {p['name']}  last used {p['used']}{note[p['state']]}")
     answer = a.choose or input("Which ones? (for example 1 3, or all; Enter stops) ")
     if answer.strip().lower() == "all":
         chosen = [p for p in found if p["state"] != "copied"]
