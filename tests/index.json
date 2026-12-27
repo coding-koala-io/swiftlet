@@ -1103,6 +1103,23 @@
    "copy": "rig",
    "server": "ai",
    "timeout": 900
+  },
+  {
+   "id": "a.noads.check",
+   "kind": "a",
+   "achievement": "The 42 lines of the noads leave-out list match no archive entry; last_modified.json lists none of the 5 left-out dumps; search-ad and usage counting are the stand-ins; no AI window or message-system start-up line; 10 s after start no AI window start-up module; after the start page (new tab, home), an address-bar search to a local result page, a private window, Settings (4 panes), Add-ons, the Bookmarks library and the main menu, each working, none of 27 ad, promotion or counting modules is loaded in any process and no error message is in the console; about:glean and about:asrouter blocked and not listed (18 checks)",
+   "change": "noads",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/noads/test_noads.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "Build of this copy without the change (work/base, 27 Dec 2026): 8 of 18 fail, exit 1"
   }
  ]
 }

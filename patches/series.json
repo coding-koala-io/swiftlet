@@ -1080,5 +1080,34 @@
    "a.sitecheck.browser",
    "a.ai.menu"
   ]
+ },
+ {
+  "name": "noads",
+  "dir": "patches/29-noads",
+  "sha256": "41b0c09bdb1df8bd0141f226bae8cfa6e5327d2e91612d0c675481cf6350b1ad",
+  "came_from": "noads",
+  "group": "lean",
+  "purpose": "Dead ad, promotion and counting parts are taken out for real: Mozilla's AI window is not started (its start-up read a 1.8 MiB prompt list and started an account watcher and a monitor agent), the message and promotion system has no actor any more (the private-window page started it), address-bar actions from that system are not loaded, search-ad counting and usage counting are do-nothing stand-ins, ad attribution (DAP) is not imported; 49 archive entries are left out by the new leave-out-entries list (about:telemetry, about:glean, DAP, search-ad counting actors and categorizer, the message system's actors, test messages and admin page, 5 settings dumps of Activity Stream, search-ad counting and the AI window, the Mozilla new tab strings, unused promotion pictures); about:glean and about:asrouter blocked.",
+  "achieves": "Archives 3.7 MiB smaller (browser 3.40 MiB, gre 0.31 MiB); 16 fewer modules 10 s after start (no AI window start-up), about 22 fewer after everyday use (no message system).",
+  "tests": [
+   "a.noads.check",
+   "a.clean.check",
+   "a.lean.smoke",
+   "a.lean.welcome"
+  ],
+  "files": [
+   {
+    "to": "browser/omni.ja",
+    "entry": "modules/BrowserUsageTelemetry.sys.mjs",
+    "file": "files/browser/omni.ja/modules/BrowserUsageTelemetry.sys.mjs",
+    "sha256": "14a9486bebd9a9832fb615d4d9d2a43048e2227c0826d254d1ec202557a41f52"
+   },
+   {
+    "to": "omni.ja",
+    "entry": "moz-src/browser/components/search/SearchSERPTelemetry.sys.mjs",
+    "file": "files/omni.ja/moz-src/browser/components/search/SearchSERPTelemetry.sys.mjs",
+    "sha256": "eba34057638196fcf021daec18f101922aa53bb0c2430cc5ec3a03119faabdd6"
+   }
+  ]
  }
 ]

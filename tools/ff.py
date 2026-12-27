@@ -290,6 +290,20 @@ def binary_spec():
     return spec
 
 
+def leave_out_entry_lines():
+    """(series entry, archive key, entry or folder/) of every leave-out-entries.txt of the
+    series: archive entries the packer leaves out (tools/pack/make.py reads the same lines)."""
+    out = []
+    for e in series():
+        f = ROOT / e["dir"] / "leave-out-entries.txt"
+        if f.exists():
+            for line in f.read_text(encoding="utf-8").splitlines():
+                m = re.match(r"^(omni\.ja|browser/omni\.ja)\s{2,}(\S+)\s{2,}\S", line)
+                if m:
+                    out.append((e, OMNI_KEY[m.group(1)], m.group(2)))
+    return out
+
+
 def touched_files():
     t = set()
     for e in series():
@@ -354,6 +368,10 @@ def assemble(upstream_dir=None, adlist_overlay=True, tree_dir=None):
         if lo.exists():
             shutil.copyfile(lo, pkg / "patches" / f"{n}.leave-out.txt")
             rec["leaveOut"] = f"patches/{n}.leave-out.txt"
+        lo = ROOT / e["dir"] / "leave-out-entries.txt"
+        if lo.exists():
+            shutil.copyfile(lo, pkg / "patches" / f"{n}.leave-out-entries.txt")
+            rec["leaveOutEntries"] = f"patches/{n}.leave-out-entries.txt"
         pj.append(rec)
     (pkg / "patches.json").write_text(json.dumps(pj, indent=1), encoding="utf-8")
     binary = binary_spec()
@@ -572,7 +590,8 @@ def cmd_update():
         rel = f.read_bytes()
         where, exact = find_packed(oj, p, rel)
         if not where:
-            special = p in ("browser/app/profile/firefox.js", "browser/components/BrowserComponents.manifest") \
+            special = p in ("browser/app/profile/firefox.js", "browser/components/BrowserComponents.manifest",
+                            "browser/components/aiwindow/ui/aiwindow.manifest") \
                 or p.endswith("moz.build")
             notes.append(f"{p}: " + ("packed in another form; the packer applies our added or removed lines to the "
                                      "new official's packed file and stops if they do not fit" if special else
@@ -611,6 +630,17 @@ def cmd_update():
             notes.append(f"BINARY {e['name']}: upstream changed {rec['to']} {n} (size {len(oj[k][n].read())} -> "
                          f"{len(nj[k][n].read())} bytes); ours still replaces it; check that ours still fits "
                          "(size, format) by looking at the new official's file")
+    for e, k, prefix in leave_out_entry_lines():
+        hits = [n for n in nj[k].entries if n == prefix or (prefix.endswith("/") and n.startswith(prefix))]
+        if not hits:
+            notes.append(f"LEAVE-OUT {e['name']}: {prefix} ({k}) is GONE in the new official; take the line out "
+                         f"of {e['dir']}/leave-out-entries.txt (the build stops until then)")
+        elif prefix.endswith("/"):
+            old = {n for n in oj[k].entries if n.startswith(prefix)}
+            new_in = sorted(set(hits) - old)
+            if new_in:
+                notes.append(f"LEAVE-OUT {e['name']}: the new official has new entries in {prefix} ({k}), which "
+                             f"are left out too: {new_in[:5]}; check that nothing kept uses them")
     (out / "upstream-changes.diff").write_text("".join(upstream_diff.values()), encoding="utf-8")
     # try the series, one change at a time, keeping every hunk that fits
     tree = out / "tree"

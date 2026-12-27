@@ -19,7 +19,8 @@ What it does:
     the installed Firefox, so a newer Firefox works as long as the lines around
     our changes are the same; new files are added; prefs added to firefox.js
     are appended to the packed firefox.js; removed start-up lines and built-in
-    add-ons (the lean patch) are taken out; files of a leave-out list are not copied.
+    add-ons (the lean patch) are taken out; files of a leave-out list are not copied;
+    archive entries of a leave-out-entries list are not packed.
  3. packs omni.ja and browser/omni.ja with Mozilla's own jar code (official
     entries as raw bytes in their order, preload block kept).
  4. checks every archive entry and every other file against official, the
@@ -149,10 +150,79 @@ def leave_out():
     return sorted(set(files)), sorted(set(addons))
 
 
+ENTRY_LINE = re.compile(r"^(omni\.ja|browser/omni\.ja)\s{2,}(\S+)\s{2,}\S")
+
+
+def leave_out_entries():
+    """(change, archive key, entry or folder/) of every change's leave-out-entries.txt:
+    archive entries that are not packed. Lines that do not start with omni.ja or
+    browser/omni.ja are explanations."""
+    out = []
+    for e in json.loads((PKG / "patches.json").read_text(encoding="utf-8")):
+        if not e.get("leaveOutEntries"):
+            continue
+        for line in (PKG / e["leaveOutEntries"]).read_text(encoding="utf-8").splitlines():
+            if line.startswith(("omni.ja", "browser/omni.ja")):
+                m = ENTRY_LINE.match(line)
+                if not m:
+                    fail(f"{e['name']} leave-out-entries.txt: line not understood (archive, entry, "
+                         f"reason, each two spaces apart): {line}")
+                out.append((e["name"], "gre" if m.group(1) == "omni.ja" else "browser", m.group(2)))
+    return out
+
+
+SETTINGS_DUMP = re.compile(r"^defaults/settings/([\w-]+)/([\w-]+)\.json$")
+DUMP_TIMES = "defaults/settings/last_modified.json"
+
+
+def apply_leave_out_entries(official, replace, add, drop, lines):
+    """Adds the entries of the leave-out-entries lists to drop. Strict: a line that
+    matches nothing in the official archive stops the build, and so does a left-out
+    entry that a change still patches or replaces. A left-out settings dump
+    (defaults/settings/<bucket>/<name>.json) also loses its line in last_modified.json,
+    or remote settings would expect a dump that is not there."""
+    gone = {"gre": set(), "browser": set()}
+    for change, k, prefix in lines:
+        hits = {n for n in official[k].entries
+                if n == prefix or (prefix.endswith("/") and n.startswith(prefix))}
+        if not hits:
+            report["notFitting"] = {"file": f"{k} {prefix}", "detail": f"left out by {change}; not in the official archive"}
+            plain_stop(f"the archive entry {prefix}, which the change {change} leaves out (it is no longer there)")
+        both = sorted(hits & (set(replace[k]) | set(add[k])))
+        if both:
+            fail(f"{change} leaves out {k} {both[:3]}, which a change patches or replaces")
+        gone[k] |= hits
+    dumps = sorted("/".join(m.groups()) for m in (SETTINGS_DUMP.match(n) for n in gone["browser"]) if m)
+    if dumps:
+        if DUMP_TIMES in replace["browser"]:
+            fail(f"{DUMP_TIMES} is replaced by a change and changed for left-out dumps")
+        raw = official["browser"][DUMP_TIMES].read().decode("utf-8")
+        times = json.loads(raw)
+        if json.dumps(times) != raw:
+            plain_stop(f"the form of {DUMP_TIMES} (it is no longer one plain JSON line)")
+        missing = [d for d in dumps if d not in times]
+        if missing:
+            plain_stop(f"{DUMP_TIMES} (it does not list the left-out settings {missing[:3]})")
+        for d in dumps:
+            del times[d]
+        replace["browser"][DUMP_TIMES] = (json.dumps(times).encode("utf-8"),
+                                          f"lines of the left-out settings dumps taken out: {', '.join(dumps)}")
+    for k in gone:
+        drop[k] |= gone[k]
+    report["leftOutEntries"] = {k: sorted(v) for k, v in gone.items()}
+    return gone
+
+
 # ------------------------------------------------------------ packing
+# Source manifests that Mozilla's build joins into browser/omni.ja components/components.manifest
+# (their category lines are added to or taken out of that packed file).
+COMPONENT_MANIFESTS = [
+    "browser/components/BrowserComponents.manifest",
+    "browser/components/aiwindow/ui/aiwindow.manifest",
+]
 SPECIAL = {
     "browser/app/profile/firefox.js",
-    "browser/components/BrowserComponents.manifest",
+    *COMPONENT_MANIFESTS,
     "browser/extensions/moz.build",
     "browser/components/protections/moz.build",
     "browser/components/protections/AdFilter.sys.mjs",
@@ -227,11 +297,10 @@ def plan_all(official, lo_addons):
                  "base and the patches):\n" + "\n".join(added) + "\n")
         replace["browser"][n] = (text.encode("utf-8"), p + " (added lines)")
 
-    p = "browser/components/BrowserComponents.manifest"
-    if p in changed:
+    n = "components/components.manifest"
+    lines = br[n].read().decode("utf-8").split("\n")
+    for p in (m for m in COMPONENT_MANIFESTS if m in changed):
         added, removed = make.diff_lines(head_text(p), work_text(p))
-        n = "components/components.manifest"
-        lines = br[n].read().decode("utf-8").split("\n")
         # A line the source has only inside #if/#ifdef blocks is packed only on the platforms
         # the block is for (DefaultAgentScheduler: Windows only); where it is not packed there
         # is nothing to remove. Any other removed line must be found exactly once.
@@ -260,9 +329,11 @@ def plan_all(official, lo_addons):
         if bad:
             fail(f"{p}: added lines other than 'category' lines are not handled: {bad[:3]}")
         lines = lines + extra
-        replace["browser"][n] = ("\n".join(lines).encode("utf-8"), p)
-        report["manifestLinesRemoved"] = [m for m in removed if m.strip() and not m.startswith("#")]
-        report["manifestLinesAdded"] = extra
+        done = replace["browser"].get(n, (None, ""))[1]
+        replace["browser"][n] = ("\n".join(lines).encode("utf-8"), f"{done}, {p}" if done else p)
+        report.setdefault("manifestLinesRemoved", []).extend(
+            m for m in removed if m.strip() and not m.startswith("#"))
+        report.setdefault("manifestLinesAdded", []).extend(extra)
 
     p = "browser/components/protections/moz.build"
     if p in changed:
@@ -394,7 +465,7 @@ def check_writer(official):
                    f"modes {sorted({oct(entry_mode(official[k], n)) for n in official[k].entries})})", same)
 
 
-def verify_omni(key, official, path, replace, add, drop):
+def verify_omni(key, official, path, replace, add, drop, entries_gone=()):
     old = official[key]
     new_data = path.read_bytes()
     new = JarReader(data=new_data)
@@ -402,6 +473,10 @@ def verify_omni(key, official, path, replace, add, drop):
     nn = list(new.entries)
     make.check(f"{key} omni.ja: official entries kept in order (minus {len(drop)} removed), new at the end",
                nn[: len(on)] == on and nn[len(on):] == sorted(add), f"{len(on)} + {len(nn) - len(on)}")
+    if entries_gone:
+        left = sorted(n for n in entries_gone if n in new.entries)
+        make.check(f"{key} omni.ja: the {len(entries_gone)} entries of the leave-out-entries lists are gone",
+                   not left, str(left[:5]))
     pre = preload_names(old, drop)
     make.check(f"{key} omni.ja: same preload block (minus removed entries)",
                new.last_preloaded == (pre[-1] if pre else old.last_preloaded),
@@ -647,6 +722,7 @@ def main():
     meta = check_package()
     check_adlist()
     lo_files, lo_addons = leave_out()
+    lo_entries = leave_out_entries()
     check_platform()
     make.check_not_running("before building")
     make.versions()
@@ -655,13 +731,15 @@ def main():
     check_writer(official)
     replace, add, drop = plan_all(official, lo_addons)
     loose = binary_files(official, replace, add, lo_files)
+    entries_gone = apply_leave_out_entries(official, replace, add, drop, lo_entries)
     for k in ("gre", "browser"):
         for n, v in replace[k].items():
             print(f"  {k}: patch   {n} <- {v[1]}")
         for n, v in add[k].items():
             print(f"  {k}: add     {n} <- {v[1]}")
         if drop[k]:
-            print(f"  {k}: remove  {len(drop[k])} entries of removed built-in add-ons")
+            print(f"  {k}: remove  {len(drop[k])} entries (removed built-in add-ons: "
+                  f"{len(drop[k]) - len(entries_gone[k])}, leave-out-entries lists: {len(entries_gone[k])})")
     for rel, v in loose.items():
         print(f"  loose: add     {rel} <- {v[1]}")
     make.building = True
@@ -691,7 +769,7 @@ def main():
             os.chmod(NEW / rel, 0o644)
         os.chmod(NEW / make.HELPER_NAME, 0o755)
     for k, rel in (("gre", "omni.ja"), ("browser", "browser/omni.ja")):
-        verify_omni(k, official, NEW / rel, replace[k], add[k], drop[k])
+        verify_omni(k, official, NEW / rel, replace[k], add[k], drop[k], entries_gone[k])
     verify_files(NEW, helper, lo_files, loose)
     if "--no-start" not in sys.argv:
         start_check(NEW)

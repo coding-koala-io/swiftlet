@@ -1,0 +1,48 @@
+Archive entries left out of the build (change noads). One line each: the archive, two or more
+spaces, an entry name (or a folder ending in "/", which takes every entry below it), two or
+more spaces, the reason. The build stops when a line matches nothing in the official archive,
+when a change still patches or replaces a left-out entry, or when a left-out settings dump is
+not listed in last_modified.json (the packer takes its line out of that file too).
+
+omni.ja          chrome/toolkit/content/global/aboutTelemetry.css      about:telemetry page; blocked (change clean)
+omni.ja          chrome/toolkit/content/global/aboutTelemetry.js       about:telemetry page; blocked (change clean)
+omni.ja          chrome/toolkit/content/global/aboutTelemetry.xhtml    about:telemetry page; blocked (change clean)
+omni.ja          localization/en-US/toolkit/about/aboutTelemetry.ftl   about:telemetry page text
+omni.ja          chrome/toolkit/content/global/aboutGlean.css          about:glean page; blocked (this change)
+omni.ja          chrome/toolkit/content/global/aboutGlean.html         about:glean page; blocked (this change)
+omni.ja          chrome/toolkit/content/global/aboutGlean.js           about:glean page; blocked (this change)
+omni.ja          localization/en-US/toolkit/about/aboutGlean.ftl       about:glean page text
+omni.ja          modules/DAPIncrementality.sys.mjs                     ad attribution measurement (DAP); not started (change lean)
+omni.ja          modules/DAPReportController.sys.mjs                   ad attribution measurement (DAP); used only by the Mozilla new tab
+omni.ja          modules/DAPSender.sys.mjs                             ad attribution measurement (DAP) sender
+omni.ja          modules/DAPTelemetrySender.sys.mjs                    ad attribution measurement (DAP) sender
+omni.ja          modules/DAPVisitCounter.sys.mjs                       ad attribution measurement (DAP); not started (change lean)
+omni.ja          moz-src/browser/components/search/SERPCategorization.sys.mjs  sorted the ads of search result pages into categories; used only by the search-ad counting
+browser/omni.ja  actors/SearchSERPTelemetryChild.sys.mjs               search-ad counting in every search page; its actor is gone (change partner)
+browser/omni.ja  actors/SearchSERPTelemetryParent.sys.mjs              search-ad counting; its actor is gone (change partner)
+browser/omni.ja  defaults/settings/main/search-telemetry-v2.json       list of search pages and ad links for the search-ad counting
+browser/omni.ja  defaults/settings/main/ai-window-prompts.json         1.8 MiB prompt list of Mozilla's AI window, which is not started any more
+browser/omni.ja  defaults/settings/main/newtab-section-layouts.json    Mozilla new tab (stories, sponsored tiles); its add-on is left out (change lean)
+browser/omni.ja  defaults/settings/main/newtab-sections-ordering.json  Mozilla new tab; its add-on is left out (change lean)
+browser/omni.ja  defaults/settings/main/newtab-wallpapers-v2.json      Mozilla new tab wallpapers; its add-on is left out (change lean)
+browser/omni.ja  localization/en-US/browser/newtab/newtab.ftl          text of the Mozilla new tab page; its add-on is left out (change lean)
+browser/omni.ja  actors/ASRouterChild.sys.mjs                          message and promotion system actor; its registration is gone (this change)
+browser/omni.ja  actors/ASRouterParent.sys.mjs                         message and promotion system actor; its registration is gone (this change)
+browser/omni.ja  modules/asrouter/PanelTestProvider.sys.mjs            test promotions, only for the message system's developer mode
+browser/omni.ja  chrome/browser/content/browser/asrouter/asrouter-admin.html        about:asrouter developer page; blocked (this change)
+browser/omni.ja  chrome/browser/content/browser/asrouter/asrouter-admin.bundle.js   about:asrouter developer page
+browser/omni.ja  chrome/browser/content/browser/asrouter/render.js                  about:asrouter developer page
+browser/omni.ja  chrome/browser/content/browser/asrouter/components/ASRouterAdmin/  about:asrouter developer page
+browser/omni.ja  chrome/browser/content/browser/asrouter/assets/hnt-center-animated-no-loop.svg  picture of a test promotion
+browser/omni.ja  chrome/browser/content/browser/asrouter/assets/tabgroups/          pictures of test promotions
+browser/omni.ja  chrome/browser/content/browser/asrouter/assets/desktop-to-mobile-banner.svg     picture of a "get Firefox for mobile" promotion; used by nothing
+browser/omni.ja  chrome/browser/content/browser/asrouter/assets/desktop-to-mobile-eu-QR.svg      QR code of a mobile promotion; used by nothing
+browser/omni.ja  chrome/browser/content/browser/asrouter/assets/desktop-to-mobile-non-eu-QR.svg  QR code of a mobile promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/splash-screen.webm   video of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/person-typing.svg    picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/euo-chatbot.svg      picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/euo-tab-orientation.svg  picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/pic-shield.svg       picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/pic-cursor.svg       picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/tabs-side-zap-transparent.svg  picture of a promotion; used by nothing
+browser/omni.ja  chrome/browser/content/activity-stream/data/content/assets/tabs-top-zap-transparent.svg   picture of a promotion; used by nothing

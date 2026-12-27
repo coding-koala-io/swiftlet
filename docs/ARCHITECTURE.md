@@ -23,7 +23,7 @@ flowchart TB
 
 | Part | Where | What it is |
 |---|---|---|
-| Changes | `patches/` | 29 ordered changes in JavaScript, CSS, HTML, text and settings. Each has a purpose and tests. List: `patches/README.md` |
+| Changes | `patches/` | 30 ordered changes in JavaScript, CSS, HTML, text and settings. Each has a purpose and tests. List: `patches/README.md` |
 | AI helper | `helper/` | `swiftlet-agent`, a small Rust relay. An AI app starts it; it talks to the browser on this PC only. The safety decisions are made in the browser |
 | Builder | `tools/ff.py`, `tools/pack/` | Copies the official Firefox, puts the changes in, checks that every other file is still byte for byte Mozilla's |
 | Installers | `tools/pack/` | Windows and Linux: install, update, uninstall |

@@ -31,6 +31,8 @@
 - Telemetry does not even start: no recording, no client or experiment number, no telemetry folder in
   the profile. 25 program parts fewer are loaded. Mozilla's report items, account offers and more
   links to Mozilla are gone. Protections and sync are unchanged.
+- What was left of Mozilla's own ad and promotion parts is taken out of the program, not just switched
+  off: search-ad counting, ad measurement, the message and promotion system, and Mozilla's AI window.
 - Fixed: installing a new Swiftlet over an old one on Linux left the old compiled scripts in the
   profile.
 

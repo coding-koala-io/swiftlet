@@ -1,0 +1,142 @@
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+index c2b6a7ca16360ab28b7774efcbf07dce5a95576a..f0520ed5f74c4caa178ec90b3f044156d7e90bf7 100644
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -191,7 +191,7 @@ category browser-idle-startup resource://gre/modules/Blocklist.sys.mjs Blocklist
+ category browser-idle-startup moz-src:///security/manager/ssl/RemoteSecuritySettings.sys.mjs RemoteSecuritySettings.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabUnloader.sys.mjs TabUnloader.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabGroupsToolbarButton.sys.mjs TabGroupsToolbarButton.init
+-category browser-idle-startup moz-src:///browser/components/urlbar/QuickActionsLoaderMessaging.sys.mjs QuickActionsLoaderMessaging.init
++# Swiftlet (noads): no address-bar actions from the message system (it is not started).
+ category browser-idle-startup moz-src:///browser/components/urlbar/UrlbarSearchTermsPersistence.sys.mjs UrlbarSearchTermsPersistence.init
+ category browser-idle-startup resource://gre/modules/AppServicesTracing.sys.mjs RustLogForwarder.init
+ category browser-idle-startup moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs ContextualIdentityService.load
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index 87366ff96610347fada2e85b7c41b4a626d48075..2aefc1ec263e97524510786a2fcacf879473903d 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -24,9 +24,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+   ContentBlockingPrefs:
+     "moz-src:///browser/components/protections/ContentBlockingPrefs.sys.mjs",
+-  DAPIncrementality: "resource://gre/modules/DAPIncrementality.sys.mjs",
+-  DAPTelemetrySender: "resource://gre/modules/DAPTelemetrySender.sys.mjs",
+-  DAPVisitCounter: "resource://gre/modules/DAPVisitCounter.sys.mjs",
+   DefaultBrowserCheck:
+     "moz-src:///browser/components/DefaultBrowserCheck.sys.mjs",
+   DesktopActorRegistry:
+@@ -61,8 +58,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   ScreenshotsUtils:
+     "moz-src:///browser/components/screenshots/ScreenshotsUtils.sys.mjs",
+   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
+-  SearchSERPTelemetry:
+-    "moz-src:///browser/components/search/SearchSERPTelemetry.sys.mjs",
+   SessionStartup:
+     "moz-src:///browser/components/sessionstore/SessionStartup.sys.mjs",
+   ShortcutUtils: "resource://gre/modules/ShortcutUtils.sys.mjs",
+diff --git a/browser/components/DesktopActorRegistry.sys.mjs b/browser/components/DesktopActorRegistry.sys.mjs
+index db41b185ea665b1f5664d37a877c3cbc8185e73c..ff3cd9262f08238937c9074b7e34e345e0e3a503 100644
+--- a/browser/components/DesktopActorRegistry.sys.mjs
++++ b/browser/components/DesktopActorRegistry.sys.mjs
+@@ -1038,27 +1038,9 @@ let JSWINDOWACTORS = {
+     safeForUntrustedWebProcess: true,
+   },
+ 
+-  ASRouter: {
+-    parent: {
+-      esModuleURI: "resource:///actors/ASRouterParent.sys.mjs",
+-    },
+-    child: {
+-      esModuleURI: "resource:///actors/ASRouterChild.sys.mjs",
+-      events: {
+-        // This is added so the actor instantiates immediately and makes
+-        // methods available to the page js on load.
+-        DOMDocElementInserted: {},
+-      },
+-    },
+-    matches: [
+-      "about:asrouter*",
+-      "about:welcome*",
+-      "about:privatebrowsing*",
+-      "about:newtab*",
+-      "about:home*",
+-    ],
+-    remoteTypes: ["privilegedabout"],
+-  },
++  // Swiftlet (noads): no ASRouter actor. The private-browsing page asked it for
++  // a promotion, which started the whole message and promotion system
++  // (targeting, providers, badges, menu and infobar messages).
+ 
+   SwitchDocumentDirection: {
+     child: {
+diff --git a/browser/components/aiwindow/ui/aiwindow.manifest b/browser/components/aiwindow/ui/aiwindow.manifest
+index 82d0be927caf7758a8b10a3eb778f40b7b051dc2..9cf6cd73e71a74c3c25c1d4695a46648c146959f 100644
+--- a/browser/components/aiwindow/ui/aiwindow.manifest
++++ b/browser/components/aiwindow/ui/aiwindow.manifest
+@@ -1,7 +1,4 @@
+-category browser-first-window-ready moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs AIWindow.onFirstWindowReady
+-category browser-idle-startup moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs MonitorAgent.init
+-category browser-idle-startup moz-src:///browser/components/aiwindow/models/auth/FxaSignedInWatcher.sys.mjs FxaSignedInWatcher.init
+-category browser-quit-application-granted moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs AIWindow.uninit
+-category browser-quit-application-granted moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs MonitorAgent.uninit
+-category browser-window-delayed-startup moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs AIWindow.init
+-category browser-window-unload moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs AIWindow.unloadWindow
++# Swiftlet (noads): Mozilla's AI window (Smart Window) is not started: it is off,
++# Swiftlet blocks Mozilla's AI features and its server address is empty.
++# Its start-up read a 1.8 MiB prompt list and started an account watcher and a
++# monitor agent in every session.
+diff --git a/browser/components/privatebrowsing/content/aboutPrivateBrowsing.js b/browser/components/privatebrowsing/content/aboutPrivateBrowsing.js
+index 911604565f10a34624ed01c5c8f6d9375bccc54e..fbf14c784f0fd1174d89c70ea5378d13cacb674c 100644
+--- a/browser/components/privatebrowsing/content/aboutPrivateBrowsing.js
++++ b/browser/components/privatebrowsing/content/aboutPrivateBrowsing.js
+@@ -351,20 +351,9 @@ async function setupMessageConfig(config = null) {
+   let message = null;
+ 
+   if (!config) {
+-    let hideDefault = window.PrivateBrowsingShouldHideDefault();
+-    let introPlaying =
+-      document.documentElement.classList.contains("intro-playing");
+-    try {
+-      let response = await window.ASRouterMessage({
+-        type: "PBNEWTAB_MESSAGE_REQUEST",
+-        // introPlaying suppresses messaging for the run the intro animation
+-        // plays on, without spending the message's frequency allocation.
+-        data: { hideDefault: !!hideDefault, introPlaying },
+-      });
+-      message = response?.message;
+-      config = message?.content;
+-      config.messageId = message?.id;
+-    } catch (e) {}
++    // Swiftlet (noads): there is no message system (no ASRouter actor), so no
++    // promotion is asked for; the page goes the way of "no message".
++    config = undefined;
+   }
+ 
+   let hasRendered = await renderPromo(config);
+diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+index 5854934e0809472b09b5c51197ebb8ade8906966..6f2fcb4151e9f8322c39ff8ed0e4bcdc14680bd9 100644
+--- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
++++ b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+@@ -32,4 +32,8 @@ TelemetryStartup.prototype.observe = function () {
+   );
+   blockAboutPage(null, "about:telemetry");
+   blockAboutPage(null, "about:studies");
++  // Swiftlet (noads): the pages of about:glean and about:asrouter are not
++  // packed any more.
++  blockAboutPage(null, "about:glean");
++  blockAboutPage(null, "about:asrouter");
+ };
+diff --git a/toolkit/content/aboutAbout.js b/toolkit/content/aboutAbout.js
+index 8dc30cf8e5ef296a333218c4fa50b21ed06a6bba..7e94017c7d4abd9b3da20b9bea412dbf8a2b03a7 100644
+--- a/toolkit/content/aboutAbout.js
++++ b/toolkit/content/aboutAbout.js
+@@ -8,7 +8,9 @@ const { AboutPagesUtils } = ChromeUtils.importESModule(
+ 
+ // Swiftlet (clean): pages that are blocked, off or only about Mozilla are not listed.
+ const HIDDEN = [
++  "about:asrouter",
+   "about:credits",
++  "about:glean",
+   "about:mozilla",
+   "about:studies",
+   "about:telemetry",
