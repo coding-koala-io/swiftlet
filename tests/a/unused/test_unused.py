@@ -94,6 +94,15 @@ return Services.console.getMessageArray()
     .filter(e => e.level == "error")
     .map(e => `${e.filename}:${e.lineNumber}: console.error ${(e.arguments || []).map(String).join(" ")}`));
 """
+# The import window of every Firefox looks for the PC's other browsers and reports one that is only
+# half there (GitHub's Windows has a Chrome that never ran). The walk sees a PC without others.
+LOCAL_DATA = """
+const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+f.initWithPath(%s);
+Services.dirsvc.get("LocalAppData", Ci.nsIFile);
+Services.dirsvc.undefine("LocalAppData");
+Services.dirsvc.set("LocalAppData", f);
+"""
 # One step of the walk: an async chrome script with a few helpers; it returns r.
 STEP = """const done = arguments[arguments.length - 1];
 const SITE = %s, ADDON = %s;
@@ -414,6 +423,8 @@ with tempfile.TemporaryDirectory(prefix="unused-", ignore_cleanup_errors=True) a
                                             encoding="utf-8")
     profile = t / "profile"
     profile.mkdir()
+    local = t / "local"
+    (local / "Packages").mkdir(parents=True)
     prefs = {"browser.shell.checkDefaultBrowser": False, "remote.prefs.recommended": False,
              "termsofuse.bypassNotification": True, "browser.aboutwelcome.enabled": False,
              "network.proxy.type": 1, "network.proxy.no_proxies_on": "localhost, 127.0.0.1",
@@ -429,6 +440,8 @@ with tempfile.TemporaryDirectory(prefix="unused-", ignore_cleanup_errors=True) a
     try:
         f.start()
         f.wait_for_idle_startup()
+        if os.name == "nt":
+            f.chrome(LOCAL_DATA % json.dumps(str(local)))
         time.sleep(10)
         s = f.chrome(MODULES, asynchronous=True, timeout=10)
         found = removed_in(loaded(s))

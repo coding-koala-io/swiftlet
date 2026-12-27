@@ -291,6 +291,7 @@ function Get-PrivateCopy([string] $path) {
 # Sets System.AppUserModel.ID of a shortcut file through the shell's property store.
 function Set-LinkAppId([string] $lnk, [string] $id) {
   if (-not ("SwiftletLinkProps" -as [type])) {
+    $env:LIB = $null     # Add-Type fails when this developer setting names a folder that is gone
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;

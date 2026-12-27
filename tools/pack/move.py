@@ -6,6 +6,7 @@
   move.py list [--json] --store DIR [--firefox-dir DIR ...]
   move.py copy --from PROFILE --store DIR --patches DIR --version V [--launcher F --desktop F]
   move.py main --store DIR [--set NAME | --undo]
+  move.py shortcut --plan BASE64      (Windows: move.ps1 has its shortcuts made here)
   move.py menu ...      (Linux: asks which ones, copies, adds a start command and a menu entry)
   --install DIR         (Linux) instead of --store, --patches, --version, --launcher, --desktop:
                         the installed Swiftlet in DIR (its install.json)
@@ -28,7 +29,7 @@ sign-in (two browsers must not be the same Sync device; sign in again), and the 
 Swiftlet itself sets for speed and against reports. Privacy settings and the bar height the
 user chose are kept.
 """
-import argparse, configparser, contextlib, json, os, pathlib, re, shlex, shutil, sqlite3, sys, tempfile, time
+import argparse, base64, configparser, contextlib, json, os, pathlib, re, shlex, shutil, sqlite3, sys, tempfile, time
 
 WIN = sys.platform == "win32"
 SKIP = {"parent.lock", ".parentlock", "lock", "compatibility.ini", "cache2", "startupcache", "shader-cache",
@@ -257,6 +258,62 @@ def copy(source, store, patches, version):
     return dest, len(todo), need
 
 
+# ------------------------------------------------------------------- Windows
+def shortcut(files, target, folder, dir, icon, text, id):
+    """Shortcut files that start TARGET with the profile FOLDER, through the shell's own interface
+    (WScript.Shell loses letters outside the PC's code page). Nothing is compiled: Windows does not
+    let PowerShell's Add-Type start its compiler in every session."""
+    import ctypes
+    from ctypes import byref, c_void_p, c_wchar_p
+    ole = ctypes.OleDLL("ole32")
+
+    def guid(s):
+        g = (ctypes.c_byte * 16)()
+        ole.CLSIDFromString(c_wchar_p(s), byref(g))
+        return g
+
+    def call(o, slot, *args):       # a method by its place in the interface; an error raises OSError
+        table = ctypes.cast(o, ctypes.POINTER(ctypes.POINTER(c_void_p)))[0]
+        return ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *(type(a) for a in args))(table[slot])(o, *args)
+
+    def other(o, iid):
+        r = c_void_p()
+        call(o, 0, ctypes.pointer(guid(iid)), ctypes.pointer(r))
+        return r
+
+    def release(o):
+        table = ctypes.cast(o, ctypes.POINTER(ctypes.POINTER(c_void_p)))[0]
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(table[2])(o)
+
+    class Key(ctypes.Structure):
+        _fields_ = [("f", ctypes.c_byte * 16), ("pid", ctypes.c_uint32)]
+
+    class Var(ctypes.Structure):
+        _fields_ = [("vt", ctypes.c_uint16), ("r", ctypes.c_uint16 * 3), ("p", c_wchar_p), ("p2", c_void_p)]
+
+    ole.CoInitializeEx(None, 2)
+    link = c_void_p()
+    ole.CoCreateInstance(byref(guid("{00021401-0000-0000-C000-000000000046}")), None, 1,
+                         byref(guid("{000214F9-0000-0000-C000-000000000046}")), byref(link))    # IShellLinkW
+    props = other(link, "{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")       # IPropertyStore
+    file = other(link, "{0000010B-0000-0000-C000-000000000046}")        # IPersistFile
+    try:
+        call(link, 20, c_wchar_p(target))                               # SetPath
+        call(link, 11, c_wchar_p(f'-profile "{folder}"'))               # SetArguments
+        call(link, 9, c_wchar_p(dir))                                   # SetWorkingDirectory
+        call(link, 17, c_wchar_p(icon), ctypes.c_int(0))                # SetIconLocation
+        call(link, 7, c_wchar_p(text))                                  # SetDescription
+        call(link, 15, ctypes.c_int(7))                                 # SetShowCmd: minimized
+        key = Key(guid("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5)    # System.AppUserModel.ID
+        call(props, 6, ctypes.pointer(key), ctypes.pointer(Var(vt=31, p=id)))   # SetValue (VT_LPWSTR)
+        call(props, 7)                                                  # Commit
+        for f in files:
+            call(file, 6, c_wchar_p(f), ctypes.c_int(1))                # Save
+    finally:
+        for o in (file, props, link):
+            release(o)
+
+
 # ------------------------------------------------------------------- Linux
 def add_entry(name, dest, launcher, desktop):
     """~/.local/bin/swiftlet-<name> and a menu entry "Swiftlet <name>", from the installed ones."""
@@ -327,14 +384,14 @@ def installed(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("list", "copy", "main", "menu"))
+    ap.add_argument("what", choices=("list", "copy", "main", "shortcut", "menu"))
     ap.add_argument("--store")
     ap.add_argument("--install")
     ap.add_argument("--firefox-dir", action="append", help="tests: look here instead of the usual places")
     ap.add_argument("--from", dest="source")
     ap.add_argument("--set")
     ap.add_argument("--undo", action="store_true")
-    for n in ("patches", "version", "launcher", "desktop", "choose", "name"):
+    for n in ("patches", "version", "launcher", "desktop", "choose", "name", "plan"):
         ap.add_argument("--" + n)
     a = ap.parse_args()
     try:
@@ -361,6 +418,10 @@ def main():
                 set_main(store, None if a.undo else a.set)
             print(json.dumps({"ok": True, "main": main_copy(store)}))
             return 0
+        if a.what == "shortcut":
+            shortcut(**json.loads(base64.b64decode(a.plan)))
+            print(json.dumps({"ok": True}))
+            return 0
         if a.install:
             store.mkdir(mode=0o700, parents=True, exist_ok=True)
         dest, n, size = copy(a.source, store, a.patches, a.version)
@@ -370,7 +431,7 @@ def main():
         print(json.dumps(r))
         return 0
     except (Stop, OSError) as e:
-        print(json.dumps({"ok": False, "why": str(e)}) if a.what in ("copy", "main") else f"STOPPED: {e}")
+        print(json.dumps({"ok": False, "why": str(e)}) if a.what in ("copy", "main", "shortcut") else f"STOPPED: {e}")
         return 1
 
 

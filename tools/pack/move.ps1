@@ -93,61 +93,22 @@ function New-Store {
   Set-Content -LiteralPath $marker -Value $me -Encoding ascii
 }
 
-# Shortcuts through the shell's own interface: WScript.Shell loses letters outside the PC's code page.
-# (Made when the first shortcut is made: compiling it takes a second.)
-$SHORTCUT_TYPE = @"
-using System;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
-public static class SwiftletShortcut {
-  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
-  [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IShellLinkW {
-    void GetPath(IntPtr a, int b, IntPtr c, uint d); void GetIDList(out IntPtr a); void SetIDList(IntPtr a);
-    void GetDescription(IntPtr a, int b); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
-    void GetWorkingDirectory(IntPtr a, int b); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
-    void GetArguments(IntPtr a, int b); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
-    void GetHotkey(out short a); void SetHotkey(short a); void GetShowCmd(out int a); void SetShowCmd(int a);
-    void GetIconLocation(IntPtr a, int b, out int c); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
-    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r); void Resolve(IntPtr a, uint b);
-    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
-  }
-  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Key { public Guid f; public uint pid; }
-  [StructLayout(LayoutKind.Sequential)] struct Var { public ushort vt, r1, r2, r3; public IntPtr p, p2; }
-  [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IPropertyStore {
-    void GetCount(out uint c); void GetAt(uint i, out Key k); void GetValue(ref Key k, out Var v);
-    void SetValue(ref Key k, ref Var v); void Commit();
-  }
-  public static void Make(string lnk, string target, string args, string dir, string icon, string text, string id) {
-    object o = new ShellLink();
-    try {
-      IShellLinkW l = (IShellLinkW)o;
-      l.SetPath(target); l.SetArguments(args); l.SetWorkingDirectory(dir); l.SetIconLocation(icon, 0);
-      l.SetDescription(text); l.SetShowCmd(7);
-      Key k = new Key { f = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
-      Var v = new Var { vt = 31, p = Marshal.StringToCoTaskMemUni(id) };
-      try { ((IPropertyStore)o).SetValue(ref k, ref v); ((IPropertyStore)o).Commit(); }
-      finally { Marshal.FreeCoTaskMem(v.p); }
-      ((IPersistFile)o).Save(lnk, true);
-    } finally { Marshal.ReleaseComObject(o); }
-  }
-}
-"@
-
 # ($who, not $name: PowerShell does not tell $name from $NAME.)
 function Add-Shortcuts([string] $who, [string] $folder) {
   # no letters a file name cannot have, no writing-direction marks, at most 60 letters
   $safe = ($who -replace '[\\/:*?"<>|\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]', ' ' -replace '\s+', ' ').Trim(" .")
   if ($safe.Length -gt 60) { $safe = $safe.Substring(0, 60).Trim(" .") }
   if (-not $safe) { $safe = "profile" }
-  if (-not ("SwiftletShortcut" -as [type])) { Add-Type -TypeDefinition $SHORTCUT_TYPE }
   $label = "$NAME $safe"
   for ($n = 2; @($DesktopDir, $StartMenuDir | Where-Object { Test-Path -LiteralPath (Join-Path $_ "$label.lnk") }).Count; $n++) { $label = "$NAME $safe $n" }
-  foreach ($d in @($DesktopDir, $StartMenuDir)) {
-    [SwiftletShortcut]::Make((Join-Path $d "$label.lnk"), $startCmd, "-profile `"$folder`"", $Target,
-      (Join-Path $Target "$NAME.ico"), "Start $NAME with the profile $who", $TASKBAR_ID)
+  # (as base64: Windows PowerShell loses quotes in what it hands to a program)
+  $plan = ConvertTo-Json -Compress @{
+    files = @(@($DesktopDir, $StartMenuDir) | ForEach-Object { Join-Path $_ "$label.lnk" })
+    target = $startCmd; folder = $folder; dir = $Target; icon = (Join-Path $Target "$NAME.ico")
+    text = "Start $NAME with the profile $who"; id = $TASKBAR_ID
   }
+  $r = Invoke-Move @("shortcut", "--plan", [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($plan)))
+  if (-not $r.ok) { throw $r.why }
   return $label
 }
 
