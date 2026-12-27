@@ -7,6 +7,21 @@
   old website data that Firefox put aside and never reads again stays behind.
 - `move.ps1 -Choose` (copying without a window) works; it always stopped with an error.
 - Check this site no longer says that words need JavaScript when tags follow each other without a space.
+- Google searches and suggestions no longer carry a code that tells Google where they come from. Bing
+  suggestions neither.
+- Perplexity is no longer a built-in search engine. If it was your default, Google is the default now.
+- No "Search Image with Google Lens" in the image menu.
+- No "help" action in the address bar, no "About translations" in the translations menus, no "Learn more"
+  in the Reset window, the PDF alt-text boxes and three rare error pages.
+- Settings, Downloads: when Swiftlet itself is the system's default for a file type, it says "Use system
+  default" instead of "Use Firefox (default)".
+- When part of a page crashes, the bar only says so: no "Learn more", no "Submit report".
+- about:mozilla and moz:// addresses no longer open Mozilla pages.
+- Settings no longer asks the add-ons site for its list of languages, and has no "Download more
+  dictionaries" link (right-click in a text field, "Add Dictionaries", still works).
+- Sync's help links ("Don't see your device?", send tab help) open the project page.
+- The default theme no longer names Mozilla as its author.
+- Mozilla's help site and tour have no special rights in the browser any more.
 
 ## 0.2.0
 

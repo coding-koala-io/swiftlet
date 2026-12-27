@@ -21,6 +21,31 @@ const done = arguments[arguments.length - 1];
   done({id: e.id, url: e.getSubmission("weather in paris").uri.spec});
 })().catch(e => done(String(e)));
 """
+# Every built-in engine (leftovers, 28 Dec 2026): the exact address of a search and of a
+# suggestion, so that no source code (Google's channel=entpr/fen/ftr, Bing's form=OSDJAS),
+# partner code or partner engine (Perplexity) goes unnoticed. client=firefox on Google's
+# suggestions stays: it selects the form of the answer, which the address bar reads.
+ENGINES = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { SearchService } = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+  await SearchService.init();
+  const out = {};
+  for (const e of await SearchService.getVisibleEngines()) {
+    const sub = t => e.getSubmission("abc def", t)?.uri.spec ?? null;
+    out[e.id] = [sub(), sub("application/x-suggestions+json")];
+  }
+  done(out);
+})().catch(e => done(String(e)));
+"""
+EXACT = {
+    "google": ["https://www.google.com/search?q=abc+def",
+               "https://www.google.com/complete/search?client=firefox&q=abc+def"],
+    "bing": ["https://www.bing.com/search?q=abc+def", "https://www.bing.com/osjson.aspx?query=abc+def"],
+    "ddg": ["https://duckduckgo.com/?q=abc+def", "https://ac.duckduckgo.com/ac/?type=list&q=abc+def"],
+    "wikipedia": ["https://en.wikipedia.org/wiki/Special:Search?search=abc+def",
+                  "https://en.wikipedia.org/w/api.php?action=opensearch&search=abc+def"],
+}
 STATE = """
 const { BrowserUsageTelemetry } = ChromeUtils.importESModule("resource:///modules/BrowserUsageTelemetry.sys.mjs");
 const { SearchSERPTelemetry } = ChromeUtils.importESModule("moz-src:///browser/components/search/SearchSERPTelemetry.sys.mjs");
@@ -98,6 +123,10 @@ def run(variant):
             # group tests
             s = pm.chrome_args(ff, SEARCH, [], timeout=20)
             res["search_no_partner_code"] = ("client=firefox-b" not in s["url"] and "q=weather" in s["url"], s)
+            en = tried(lambda: pm.chrome_args(ff, ENGINES, [], timeout=20))
+            res["search_engines_exact_addresses"] = (en == EXACT, {"got": en, "wrong": sorted(
+                k for k in set(en if isinstance(en, dict) else {}) | set(EXACT)
+                if (en.get(k) if isinstance(en, dict) else None) != EXACT.get(k))})
             st = ff.chrome(STATE)
             res["no_serp_or_usage_counting"] = (st["usage"] is False and st["serp"] is False and st["actor"] == "absent", st)
             res["no_push_connection_at_start"] = ("push.services.mozilla.com:443" not in hosts, sorted(hosts))
@@ -123,6 +152,7 @@ def run(variant):
             time.sleep(3)
             su = [r["u"] for r in ff.chrome(pm.NETDUMP) if r["k"] == "o" and "/search?" in r["u"]]
             res["use_search_goes_to_engine"] = (bool(su) and "q=weather+in+paris" in su[0], su[:1])
+            res["typed_search_exact_address"] = (su[:1] == ["https://www.google.com/search?q=weather+in+paris"], su[:1])
             ff.navigate(f"http://127.0.0.1:{port}/article")
             res["use_page_loads"] = (lambda t: (t["duration_ms"] > 0, t["duration_ms"]))(ff.completed_page(f"http://127.0.0.1:{port}/article"))
             d = tried(lambda: pm.chrome_args(ff, pm.DOWNLOAD, [f"http://127.0.0.1:{port}/dl/setup.exe", ""], timeout=40))

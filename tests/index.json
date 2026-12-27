@@ -127,7 +127,7 @@
   {
    "id": "a.partner.checks",
    "kind": "a",
-   "achievement": "Partner, revenue and reporting services removed; security lists still update; normal use works (16 checks)",
+   "achievement": "Partner, revenue and reporting services removed; security lists still update; normal use works (18 checks; leftovers, 28 Dec 2026: the exact search and suggestion address of every built-in engine, no channel, form or partner code and no Perplexity, and the exact address of a typed search)",
    "change": "partner",
    "steps": [
     {
@@ -1137,6 +1137,23 @@
     }
    ],
    "provesLoss": "Build of this copy without the change (unused-work/base-firefox, 28 Dec 2026): 9 of 26 fail, exit 1"
+  },
+  {
+   "id": "a.leftovers.check",
+   "kind": "a",
+   "achievement": "The default permissions give Mozilla's sites no tour or troubleshooting right (the add-on store keeps install); 10 changed parts hold no address of Mozilla's help or developer site; the default theme names no author; Settings > Downloads does not show \"Firefox\" for this browser as the OS default; no Google Lens, no language list from the add-ons site, Sync help on the project page, 19 promotion addresses empty; no remote-troubleshooting channel or permission; no help quick action; the image menu has no Google Lens item; no About translations; the Reset dialog has no Learn more; the sub-frame crash bar has no buttons or request to submit; about:mozilla blocked and moz:// leads to no Mozilla page; Settings and its Languages pane ask no add-ons site and have no Download more dictionaries (Add Dictionaries stays in the text menu); a signed-in account menu shows no Monitor, Relay, VPN or phone promotion and its help links open the project page; a restart with Perplexity as the default starts with Google; no console error (25 checks)",
+   "change": "leftovers",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/leftovers/test_leftovers.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "Build before the change (next/work/build, 28 Dec 2026): 21 of 25 fail, exit 1"
   }
  ]
 }

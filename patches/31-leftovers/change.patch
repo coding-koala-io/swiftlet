@@ -1,0 +1,612 @@
+diff --git a/browser/app/permissions b/browser/app/permissions
+index d93c7b8f665ae1433a58ec000ce03578eb21495d..719fb2f129e19b5d0d87ab8871cfce3408a306d1 100644
+--- a/browser/app/permissions
++++ b/browser/app/permissions
+@@ -7,20 +7,9 @@
+ # Permissions defined here will also be set for private browsing.
+ # See PermissionManager.cpp for more...
+ 
+-# UITour
+-origin	uitour	1	https://www.mozilla.org
+-origin	uitour	1	https://support.mozilla.org
+-origin	uitour	1	about:home
+-origin	uitour	1	about:newtab
+-# Bug 1942328: firefox.com needs the same privileges as mozilla.org
+-origin	uitour	1	https://www.firefox.com
+-
+ # XPInstall
+ origin	install	1	https://addons.mozilla.org
+ 
+-# Remote troubleshooting
+-origin	remote-troubleshooting	1	https://support.mozilla.org
+-
+ # autoplay video/audio
+ origin	autoplay-media	1	about:welcome
+ 
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 1de77c0c2551c2c2031d19de2fdf1a9b135f0b77..d680f828fda395fbdd85d1c45685786d0688620a 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4309,3 +4309,32 @@ pref("toolkit.shopping.ohttpRelayURL", "");
+ pref("dap.ohttp.relayURL", "");
+ pref("toolkit.telemetry.dap.helper.url", "");
+ pref("toolkit.telemetry.dap.leader.url", "");
++// Swiftlet (leftovers): no "Search Image with Google Lens" in the image menu.
++pref("browser.search.visualSearch.featureGate", false);
++// Swiftlet (leftovers): Settings does not ask the add-ons site for its list of languages; a
++// language pack can still be installed from the add-ons site.
++pref("intl.multilingual.downloadEnabled", false);
++// Swiftlet (leftovers): Sync's help links open the project page.
++pref("identity.sendtab.deviceissues.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("identity.sendtabpromo.url", "https://github.com/coding-koala-io/swiftlet#");
++// Swiftlet (leftovers): promotion addresses of features that are off (Monitor, VPN and phone
++// app cards on about:protections, the weather suggestion, the tour, the AI window, Relay).
++pref("browser.contentblocking.report.monitor.url", "");
++pref("browser.contentblocking.report.monitor.how_it_works.url", "");
++pref("browser.contentblocking.report.monitor.sign_in_url", "");
++pref("browser.contentblocking.report.monitor.preferences_url", "");
++pref("browser.contentblocking.report.monitor.home_page_url", "");
++pref("browser.contentblocking.report.vpn.url", "");
++pref("browser.contentblocking.report.vpn-promo.url", "");
++pref("browser.contentblocking.report.vpn-android.url", "");
++pref("browser.contentblocking.report.vpn-ios.url", "");
++pref("browser.contentblocking.report.mobile-ios.url", "");
++pref("browser.contentblocking.report.mobile-android.url", "");
++pref("browser.urlbar.merino.weather.reportEndpointURL", "");
++pref("browser.urlbar.merino.weather.hourlyEndpointURL", "");
++pref("browser.uitour.url", "");
++pref("browser.smartwindow.firstrun.explainerURL", "");
++pref("signon.firefoxRelay.learn_more_url", "");
++pref("signon.firefoxRelay.manage_url", "");
++pref("signon.firefoxRelay.privacy_policy_url", "");
++pref("signon.firefoxRelay.terms_of_service_url", "");
+diff --git a/browser/base/content/browser-sets.js b/browser/base/content/browser-sets.js
+index ecf40f41d82ef1464a8d37e4d2394605fab6e068..f4a5484aac775f2b0f9050c2829345ef8aded64c 100644
+--- a/browser/base/content/browser-sets.js
++++ b/browser/base/content/browser-sets.js
+@@ -7,6 +7,11 @@ document.addEventListener(
+   () => {
+     // Swiftlet (unused): there is no AI chatbot; its key is free for pages.
+     document.getElementById("viewGenaiChatSidebarKb")?.remove();
++    // Swiftlet (leftovers): no "About translations" items, which open Mozilla's help site.
++    document.getElementById("translations-panel-about")?.remove();
++    document
++      .getElementById("select-translations-panel-about-translations-menuitem")
++      ?.remove();
+     const lazy = {};
+     ChromeUtils.defineESModuleGetters(lazy, {
+       TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
+diff --git a/browser/base/content/browser-sync.js b/browser/base/content/browser-sync.js
+index 1a63034ef4b2f8f1f474298ae05fb012c87da00b..3f47ac57f0135ef5fb8e2d9991e92d479b728e86 100644
+--- a/browser/base/content/browser-sync.js
++++ b/browser/base/content/browser-sync.js
+@@ -1934,11 +1934,6 @@ var gSync = {
+ 
+   onCommand(button) {
+     switch (button.id) {
+-      case "PanelUI-fxa-menu-get-firefox-mobile":
+-        this.emitFxaToolbarTelemetry("get_firefox_for_mobile_cta", button);
+-        this.openGetFirefoxMobile();
+-        break;
+-
+       case "PanelUI-fxa-menu-sendtab-connect-device-button":
+       // fall through
+       case "PanelUI-fxa-menu-secure-sync-add-device":
+@@ -3840,23 +3835,14 @@ var gSync = {
+   },
+ 
+   openDeviceMissingHelp() {
++    // Swiftlet (leftovers): the project page instead of Mozilla's help site.
+     switchToTabHavingURI(
+-      "https://support.mozilla.org/kb/fxa-managing-devices",
++      Services.urlFormatter.formatURLPref("app.support.baseURL"),
+       true,
+       { replaceQueryString: true }
+     );
+   },
+ 
+-  openGetFirefoxMobile() {
+-    switchToTabHavingURI(
+-      "https://www.firefox.com/mobile/?utm_medium=firefox-desktop&utm_source=toolbar&utm_campaign=desktop-account-menu",
+-      true,
+-      {
+-        replaceQueryString: true,
+-      }
+-    );
+-  },
+-
+   openSyncedTabsPanel() {
+     let placement = CustomizableUI.getPlacementOfWidget("sync-button");
+     let area = placement?.area;
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index 13dcc43c8a8a438053f3887e1b9532d82aad4ce2..e408feae413f30588deffb5404c4f7e4544a09cf 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -70,7 +70,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
+     "resource://gre/modules/TelemetryReportingPolicy.sys.mjs",
+   TRRRacer: "resource:///modules/TRRPerformance.sys.mjs",
+   WeaveService: "moz-src:///services/sync/Weave.sys.mjs",
+-  WebChannel: "resource://gre/modules/WebChannel.sys.mjs",
+   WebProtocolHandlerRegistrar:
+     "moz-src:///browser/components/protocolhandler/WebProtocolHandlerRegistrar.sys.mjs",
+   setTimeout: "resource://gre/modules/Timer.sys.mjs",
+@@ -795,27 +794,8 @@ BrowserGlue.prototype = {
+ 
+   // the first browser window has finished initializing
+   _onFirstWindowLoaded: function BG__onFirstWindowLoaded(aWindow) {
+-    // A channel for "remote troubleshooting" code...
+-    let channel = new lazy.WebChannel(
+-      "remote-troubleshooting",
+-      "remote-troubleshooting"
+-    );
+-    channel.listen((id, data, target) => {
+-      if (data.command == "request") {
+-        let { Troubleshoot } = ChromeUtils.importESModule(
+-          "resource://gre/modules/Troubleshoot.sys.mjs"
+-        );
+-        Troubleshoot.snapshot().then(snapshotData => {
+-          // for privacy we remove crash IDs and all preferences (but bug 1091944
+-          // exists to expose prefs once we are confident of privacy implications)
+-          delete snapshotData.crashes;
+-          delete snapshotData.modifiedPreferences;
+-          delete snapshotData.printingPreferences;
+-          channel.send(snapshotData, target);
+-        });
+-      }
+-    });
+-
++    // Swiftlet (leftovers): no "remote troubleshooting" channel, through which Mozilla's
++    // help site could read about:support's data.
+     this._checkForOldBuildUpdates();
+ 
+     // Check if Sync is configured
+diff --git a/browser/components/preferences/config/downloads.mjs b/browser/components/preferences/config/downloads.mjs
+index 9f4c2aa665d8ba9d8eb444f2e7b06312a0854d3f..89037dd59aca7b9117a47478c31cefe245e78e0c 100644
+--- a/browser/components/preferences/config/downloads.mjs
++++ b/browser/components/preferences/config/downloads.mjs
+@@ -935,7 +935,13 @@ class ApplicationListItem {
+     // If an internal option is available, don't show the application
+     // name for the OS default to prevent two options from appearing
+     // that may both say "Firefox".
+-    if (this._isInternalMenuItem(handlerInfo)) {
++    // Swiftlet (leftovers): nor when the OS default is this browser itself: Windows names
++    // it from its program file, which is Mozilla's firefox.exe and says "Firefox".
++    let isThisBrowser = false;
++    try {
++      isThisBrowser = handlerInfo.wrappedHandlerInfo.isCurrentAppOSDefault();
++    } catch (e) {}
++    if (this._isInternalMenuItem(handlerInfo) || isThisBrowser) {
+       document.l10n.setAttributes(
+         defaultMenuItem,
+         "applications-use-os-default"
+diff --git a/browser/components/preferences/config/languages.mjs b/browser/components/preferences/config/languages.mjs
+index 3e873df5b8585a0a9e567ecdb8756590798a6ad7..44f3716497fdac3160beee93d247c64be5e9c9c8 100644
+--- a/browser/components/preferences/config/languages.mjs
++++ b/browser/components/preferences/config/languages.mjs
+@@ -843,10 +843,6 @@ Preferences.addSetting({
+   set: val => (val ? 1 : 0),
+ });
+ 
+-Preferences.addSetting({
+-  id: "downloadDictionaries",
+-});
+-
+ Preferences.addSetting({
+   id: "spellCheckPromo",
+ });
+@@ -980,16 +976,6 @@ SettingGroupManager.registerGroups({
+         l10nId: "check-user-spelling",
+         supportPage: "how-do-i-use-firefox-spell-checker",
+       },
+-      {
+-        id: "downloadDictionaries",
+-        l10nId: "spellcheck-download-dictionaries",
+-        control: "moz-box-link",
+-        controlAttrs: {
+-          href: Services.urlFormatter.formatURLPref(
+-            "browser.dictionaries.download.url"
+-          ),
+-        },
+-      },
+       {
+         id: "spellCheckPromo",
+         l10nId: "spellcheck-promo",
+diff --git a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
+index 1208f16c8c9b7c8c963bbb97693fa0e57c82b170..0db5cbd5725153e6079ba83522024c9b1812491d 100644
+--- a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
++++ b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
+@@ -132,14 +132,6 @@ const DEFAULT_ACTIONS = {
+     label: "quickactions-extensions",
+     onPick: openAddonsUrl("addons://list/extension"),
+   },
+-  help: {
+-    l10nCommands: ["quickactions-cmd-help"],
+-    icon: "chrome://global/skin/icons/help.svg",
+-    label: "quickactions-help",
+-    onPick: openUrlFun(
+-      "https://support.mozilla.org/products/firefox?as=u&utm_source=inproduct"
+-    ),
+-  },
+   firefoxview: {
+     l10nCommands: ["quickactions-cmd-firefoxview"],
+     icon: "chrome://browser/skin/firefox-view.svg",
+diff --git a/browser/locales/en-US/browser/contentCrash.ftl b/browser/locales/en-US/browser/contentCrash.ftl
+index dfe6a1984469c47414d4687ce3b3c01c0dae5d22..14f027ac0fe0efc61318af4716be12d1f0d94bbc 100644
+--- a/browser/locales/en-US/browser/contentCrash.ftl
++++ b/browser/locales/en-US/browser/contentCrash.ftl
+@@ -4,12 +4,12 @@
+ 
+ ## Subframe crash notification
+ 
+-crashed-subframe-message = <strong>Part of this page crashed.</strong> To let { -brand-product-name } know about this issue and get it fixed faster, please submit a report.
++crashed-subframe-message = <strong>Part of this page crashed.</strong>
+ 
+ # The string for crashed-subframe-title.title should match crashed-subframe-message,
+ # but without any markup.
+ crashed-subframe-title =
+-  .title = Part of this page crashed. To let { -brand-product-name } know about this issue and get it fixed faster, please submit a report.
++  .title = Part of this page crashed.
+ crashed-subframe-learnmore-link =
+   .value = Learn more
+ crashed-subframe-submit =
+diff --git a/browser/modules/ContentCrashHandlers.sys.mjs b/browser/modules/ContentCrashHandlers.sys.mjs
+index 4f2164236998061ee84832e96c97755fc2e5b544..153aaba0626251020d2e5c13acfbfb14f1541209 100644
+--- a/browser/modules/ContentCrashHandlers.sys.mjs
++++ b/browser/modules/ContentCrashHandlers.sys.mjs
+@@ -45,8 +45,6 @@ const EXIT_CODE_CONTENT_CRASHED = 245;
+ 
+ const TABCRASHED_ICON_URI = "chrome://browser/skin/tab-crashed.svg";
+ 
+-const SUBFRAMECRASH_LEARNMORE_URI =
+-  "https://support.mozilla.org/kb/firefox-crashes-troubleshoot-prevent-and-get-help";
+ 
+ /**
+  * BrowserWeakMap is exactly like a WeakMap, but expects <xul:browser>
+@@ -408,26 +406,9 @@ export var TabCrashHandler = {
+       "browser/contentCrash.ftl"
+     );
+ 
+-    let buttons = [
+-      {
+-        "l10n-id": "crashed-subframe-learnmore-link",
+-        popup: null,
+-        link: SUBFRAMECRASH_LEARNMORE_URI,
+-      },
+-      {
+-        "l10n-id": "crashed-subframe-submit",
+-        popup: null,
+-        callback: async () => {
+-          if (dumpID) {
+-            UnsubmittedCrashHandler.submitReports(
+-              [dumpID],
+-              lazy.CrashSubmit.SUBMITTED_FROM_CRASH_TAB
+-            );
+-          }
+-          closeAllNotifications();
+-        },
+-      },
+-    ];
++    // Swiftlet (leftovers): no "Learn more" (Mozilla's help site) and no "Submit report"
++    // (to Mozilla); the bar only says that a part of the page crashed.
++    let buttons = [];
+ 
+     notification = await notificationBox.appendNotification(
+       value,
+diff --git a/toolkit/components/mozprotocol/MozProtocolHandler.sys.mjs b/toolkit/components/mozprotocol/MozProtocolHandler.sys.mjs
+index 8dc41e85536bab716e468db63d48bf2500d5e807..17e135f016f739bda781c5096c9f0084aa86894d 100644
+--- a/toolkit/components/mozprotocol/MozProtocolHandler.sys.mjs
++++ b/toolkit/components/mozprotocol/MozProtocolHandler.sys.mjs
+@@ -2,32 +2,17 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+-
+-import { NetUtil } from "resource://gre/modules/NetUtil.sys.mjs";
+-
+-export function MozProtocolHandler() {
+-  XPCOMUtils.defineLazyPreferenceGetter(
+-    this,
+-    "urlToLoad",
+-    "toolkit.mozprotocol.url",
+-    "https://www.mozilla.org/about/manifesto/"
+-  );
+-}
++export function MozProtocolHandler() {}
+ 
+ MozProtocolHandler.prototype = {
+   scheme: "moz",
+   defaultPort: -1,
+   protocolFlags: Ci.nsIProtocolHandler.URI_DANGEROUS_TO_LOAD,
+ 
+-  newChannel(uri, loadInfo) {
+-    const kCanada = "https://community.mozilla.org/groups/?country=CA";
+-    let realURL = NetUtil.newURI(
+-      uri && uri.spec == "moz://eh" ? kCanada : this.urlToLoad
+-    );
+-    let channel = Services.io.newChannelFromURIWithLoadInfo(realURL, loadInfo);
+-    loadInfo.resultPrincipalURI = realURL;
+-    return channel;
++  // Swiftlet (leftovers): moz:// addresses opened Mozilla's web pages (its manifesto, a
++  // community page); they lead nowhere now.
++  newChannel() {
++    throw Components.Exception("", Cr.NS_ERROR_UNKNOWN_PROTOCOL);
+   },
+ 
+   QueryInterface: ChromeUtils.generateQI(["nsIProtocolHandler"]),
+diff --git a/toolkit/components/pdfjs/content/web/viewer.html b/toolkit/components/pdfjs/content/web/viewer.html
+index 0afc039c026d2e0ce63d7dcdf0abf047c40749d5..90ebba2e39a3645a82ed5f4c3053224e10b7619e 100644
+--- a/toolkit/components/pdfjs/content/web/viewer.html
++++ b/toolkit/components/pdfjs/content/web/viewer.html
+@@ -955,7 +955,7 @@ See https://github.com/adobe-type-tools/cmap-resources
+                     <div>
+                       <span data-l10n-id="pdfjs-editor-new-alt-text-disclaimer1"></span>
+                       <a
+-                        href="https://support.mozilla.org/en-US/kb/pdf-alt-text"
++                        hidden
+                         target="_blank"
+                         rel="noopener noreferrer"
+                         id="newAltTextLearnMore"
+@@ -1025,7 +1025,7 @@ See https://github.com/adobe-type-tools/cmap-resources
+                   <div id="createModelDescription" class="description">
+                     <span data-l10n-id="pdfjs-editor-alt-text-settings-create-model-description"></span>
+                     <a
+-                      href="https://support.mozilla.org/en-US/kb/pdf-alt-text"
++                      hidden
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       id="altTextSettingsLearnMore"
+diff --git a/toolkit/components/satchel/megalist/content/MegalistAlpha.mjs b/toolkit/components/satchel/megalist/content/MegalistAlpha.mjs
+index edfd2742ae5d6feb9a6143b5fe7867a623ab75b4..d4bb3bd0eafda73a6842a83bc7a795d29764a62e 100644
+--- a/toolkit/components/satchel/megalist/content/MegalistAlpha.mjs
++++ b/toolkit/components/satchel/megalist/content/MegalistAlpha.mjs
+@@ -899,19 +899,6 @@ export class MegalistAlpha extends MozLitElement {
+             class="no-logins-card-heading"
+             data-l10n-id="contextual-manager-primary-password-reauth-header"
+           ></strong>
+-          <a
+-            is="moz-support-link"
+-            data-l10n-id="contextual-manager-primary-password-learn-more-link"
+-            support-page="primary-password-stored-logins"
+-            @click=${e => {
+-              e.preventDefault();
+-              this.#sendCommand("OpenLink", {
+-                value:
+-                  "https://support.mozilla.org/en-US/kb/use-primary-password-protect-stored-logins",
+-              });
+-            }}
+-          >
+-          </a>
+           <div class="no-logins-card-buttons">
+             <moz-button
+               class="empty-state-import-from-browser"
+diff --git a/toolkit/components/search/ConfigSearchEngine.sys.mjs b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+index b22acab0f00b2bcdc52b3e01b8398ef3b4714986..7f40a818a1cd3f1756dc24fe4af83232d9a3e348 100644
+--- a/toolkit/components/search/ConfigSearchEngine.sys.mjs
++++ b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+@@ -773,9 +773,13 @@ export class ConfigSearchEngine extends SearchEngine {
+       let isEnterprise = Services.policies.isEnterprise;
+       // Own name: no fixed value that names Mozilla or Firefox as the sender (for example
+       // form=MOZLBR for Bing). Google's client=firefox on suggestions stays: it selects the
+-      // form of the answer, which the address bar reads.
++      // form of the answer, which the address bar reads. No source codes either: Google's
++      // channel (entpr, set because Swiftlet ships a policies file, fen on suggestions, ftr
++      // on trending) and Bing's form (OSDJAS on suggestions).
+       const namesMozilla = p =>
+-        p.name != "client" && /^(moz|firefox)/i.test(p.value ?? "");
++        p.name == "channel" ||
++        p.name == "form" ||
++        (p.name != "client" && /^(moz|firefox)/i.test(p.value ?? ""));
+       if (!Services.prefs.getBoolPref("browser.search.partnerCodes", true)) {
+         urlData = {
+           ...urlData,
+diff --git a/toolkit/components/search/SearchEngineSelector.sys.mjs b/toolkit/components/search/SearchEngineSelector.sys.mjs
+index 22ba3a7859b28e1fa6bf976034d2b5d875733dc4..582a98e704e22e2de70089ab36c6aab3bb199640 100644
+--- a/toolkit/components/search/SearchEngineSelector.sys.mjs
++++ b/toolkit/components/search/SearchEngineSelector.sys.mjs
+@@ -43,6 +43,17 @@ const lazy = XPCOMUtils.declareLazy({
+  * search engines and returns the applicable engines depending
+  * on their region + locale.
+  */
++// Swiftlet (leftovers): Perplexity is a partner engine of Mozilla and not built in. A
++// profile that had it as its default gets the application default (Google) and the
++// usual note that the engine was removed.
++const PARTNER_ENGINES = ["perplexity"];
++function withoutPartnerEngines(records) {
++  if (Services.prefs.getBoolPref("browser.search.partnerCodes", true)) {
++    return records;
++  }
++  return records.filter(r => !PARTNER_ENGINES.includes(r.identifier));
++}
++
+ export class SearchEngineSelector {
+   /**
+    * @param {() => void} listener
+@@ -378,7 +389,7 @@ export class SearchEngineSelector {
+       // Now call this again.
+       return this.#getConfiguration(false);
+     }
+-    return result;
++    return withoutPartnerEngines(result);
+   }
+ 
+   /**
+@@ -396,7 +407,7 @@ export class SearchEngineSelector {
+    *   The new configuration object
+    */
+   _onConfigurationUpdated({ data: { current } }) {
+-    this.#configuration = current;
++    this.#configuration = withoutPartnerEngines(current);
+ 
+     if (lazy.SearchUtils.configV3FeatureGate) {
+       this.#selector.setSearchConfigV3(
+diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+index 6b7ef15d4a8f7221d7202b59142b4b9037dfe0ba..aa817f7ab962006676d49cd8afa1c8b11fe3f168 100644
+--- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
++++ b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+@@ -41,4 +41,6 @@ TelemetryStartup.prototype.observe = function () {
+   blockAboutPage(null, "about:smartformfillreview");
+   blockAboutPage(null, "about:smartpage");
+   blockAboutPage(null, "about:smartwindowtasks");
++  // Swiftlet (leftovers): about:mozilla is Mozilla's own page.
++  blockAboutPage(null, "about:mozilla");
+ };
+diff --git a/toolkit/content/errors/net-errors.mjs b/toolkit/content/errors/net-errors.mjs
+index f2f18aa11b2a3d681d9006486ced702b50e09fe7..40d3ffac7e5bc52bf943dadfba3311d7fe431a81 100644
+--- a/toolkit/content/errors/net-errors.mjs
++++ b/toolkit/content/errors/net-errors.mjs
+@@ -9,12 +9,7 @@
+ 
+ import { NET_ERROR_ILLUSTRATIONS } from "chrome://global/content/errors/net-error-illustrations.mjs";
+ 
+-export const HTTPS_UPGRADES_MDN_DOCS =
+-  "https://developer.mozilla.org/docs/Web/Security/HTTPS-Only_Mode";
+-export const COOP_MDN_DOCS =
+-  "https://developer.mozilla.org/docs/Web/HTTP/Headers/Cross-Origin-Opener-Policy";
+-export const COEP_MDN_DOCS =
+-  "https://developer.mozilla.org/docs/Web/HTTP/Headers/Cross-Origin-Embedder-Policy";
++// Swiftlet (leftovers): no links to Mozilla's developer site on these error pages.
+ 
+ export const DESCRIPTION_PARTS_MAP = {
+   dnsNotFoundDescription(context) {
+@@ -112,11 +107,6 @@ export const NET_ERRORS = [
+     },
+     descriptionParts: [
+       { tag: "p", dataL10nId: "certerror-blocked-by-corp-headers-description" },
+-      {
+-        tag: "a",
+-        dataL10nId: "certerror-coop-learn-more",
+-        href: COOP_MDN_DOCS,
+-      },
+     ],
+     buttons: {
+       showTryAgain: false,
+@@ -126,8 +116,6 @@ export const NET_ERRORS = [
+       titleL10nId: "fp-certerror-body-title",
+       whyDidThisHappenL10nId: "fp-neterror-coop-coep-why-did-this-happen-body",
+       whyDidThisHappenL10nArgs: { hostname: null },
+-      learnMoreL10nId: "certerror-coop-learn-more",
+-      learnMoreSupportPage: COOP_MDN_DOCS,
+       showErrorCode: true,
+     },
+     hasNoUserFix: true,
+@@ -164,11 +152,6 @@ export const NET_ERRORS = [
+     },
+     descriptionParts: [
+       { tag: "p", dataL10nId: "certerror-blocked-by-corp-headers-description" },
+-      {
+-        tag: "a",
+-        dataL10nId: "certerror-coep-learn-more",
+-        href: COEP_MDN_DOCS,
+-      },
+     ],
+     buttons: {
+       showTryAgain: false,
+@@ -178,8 +161,6 @@ export const NET_ERRORS = [
+       titleL10nId: "fp-certerror-body-title",
+       whyDidThisHappenL10nId: "fp-neterror-coop-coep-why-did-this-happen-body",
+       whyDidThisHappenL10nArgs: { hostname: null },
+-      learnMoreL10nId: "certerror-coep-learn-more",
+-      learnMoreSupportPage: COEP_MDN_DOCS,
+       showErrorCode: true,
+     },
+     hasNoUserFix: true,
+@@ -197,11 +178,6 @@ export const NET_ERRORS = [
+         dataL10nId: "neterror-basic-http-auth",
+         dataL10nArgs: { hostname: null },
+       },
+-      {
+-        tag: "a",
+-        dataL10nId: "neterror-learn-more-link",
+-        href: HTTPS_UPGRADES_MDN_DOCS,
+-      },
+     ],
+     buttons: {
+       showTryAgain: false,
+@@ -216,10 +192,6 @@ export const NET_ERRORS = [
+       whatCanYouDo: {
+         dataL10nId: "fp-neterror-http-auth-disabled-what-can-you-do-body",
+       },
+-      learnMore: {
+-        dataL10nId: "fp-learn-more-about-https-connections",
+-        supportPage: HTTPS_UPGRADES_MDN_DOCS,
+-      },
+     },
+     hasNoUserFix: false,
+   },
+diff --git a/toolkit/content/resetProfile.js b/toolkit/content/resetProfile.js
+index e00ccf73c2e7904156d8e20687fb2cf0e231b0a1..23b60a77a38f4889e602a7de9accc77677cb9ebe 100644
+--- a/toolkit/content/resetProfile.js
++++ b/toolkit/content/resetProfile.js
+@@ -5,14 +5,6 @@
+ "use strict";
+ 
+ document.addEventListener("dialogaccept", onResetProfileAccepted);
+-document
+-  .getElementById("refreshProfileLearnMore")
+-  .addEventListener("click", e => {
+-    e.preventDefault();
+-    let retVals = window.arguments[0];
+-    retVals.learnMore = true;
+-    window.close();
+-  });
+ 
+ document.addEventListener("DOMContentLoaded", function () {
+   document
+diff --git a/toolkit/content/resetProfile.xhtml b/toolkit/content/resetProfile.xhtml
+index 518cbfebea4cb0d00ee4b2ad0668702ef28d2390..acf79529066020452599f19b55b327446adf14e7 100644
+--- a/toolkit/content/resetProfile.xhtml
++++ b/toolkit/content/resetProfile.xhtml
+@@ -56,13 +56,6 @@
+             noinitialfocus="true"
+             data-l10n-id="refresh-profile-dialog-description"
+           />
+-          <xul:description id="learnMoreDescription"
+-            ><a
+-              id="refreshProfileLearnMore"
+-              data-l10n-id="refresh-profile-learn-more"
+-              href=""
+-            ></a
+-          ></xul:description>
+         </div>
+       </div>
+     </div>
+diff --git a/toolkit/modules/ResetProfile.sys.mjs b/toolkit/modules/ResetProfile.sys.mjs
+index 33a2060ffbeb5934c2dfb9192739986640749067..b078113da6c3d2db3af8819c043b8166c4d5b01e 100644
+--- a/toolkit/modules/ResetProfile.sys.mjs
++++ b/toolkit/modules/ResetProfile.sys.mjs
+@@ -94,7 +94,6 @@ export var ResetProfile = {
+     }
+ 
+     let params = {
+-      learnMore: false,
+       reset: false,
+     };
+ 
+@@ -112,14 +111,6 @@ export var ResetProfile = {
+       );
+     }
+ 
+-    if (params.learnMore) {
+-      win.openTrustedLinkIn(
+-        "https://support.mozilla.org/kb/refresh-firefox-reset-add-ons-and-settings",
+-        "tab"
+-      );
+-      return;
+-    }
+-
+     if (!params.reset) {
+       return;
+     }
+diff --git a/toolkit/mozapps/extensions/default-theme/manifest.json b/toolkit/mozapps/extensions/default-theme/manifest.json
+index 7855445ac45292a7da6e2f1156c5e80d81d32539..2dac2f04dbc7c86297232fff7f2c372f723f81d8 100644
+--- a/toolkit/mozapps/extensions/default-theme/manifest.json
++++ b/toolkit/mozapps/extensions/default-theme/manifest.json
+@@ -9,7 +9,6 @@
+ 
+   "name": "System theme — auto",
+   "description": "Follow the operating system setting for buttons, menus, and windows.",
+-  "author": "Mozilla",
+   "version": "1.4.2",
+ 
+   "icons": { "32": "icon.svg" },

@@ -376,6 +376,8 @@ made no internet request we could see; official Firefox made 5):
   the safety lists: harmful add-ons, cancelled website certificates, tracker lists, leaked
   passwords. A new profile fetches them at once; after that from 2 minutes after start, at an idle
   moment. Without them these protections would stop being updated, so they stay.
+- **Translations** fetch their language models from Mozilla's settings server (the same server as
+  above) when you translate a page or a selection, once per language.
 - **Mozilla's push server** (`push.services.mozilla.com`), only if you allow a website to send
   notifications or sign in to sync.
 - **Encrypted name lookup** (Cloudflare or another provider Firefox chooses), only when Firefox
