@@ -231,6 +231,9 @@ class ProcessTree:
                 else:
                     marker = self.marker(pid)
                     if marker is None:
+                        if self.has_ended(pid):   # only its entry in the process list is left
+                            self.uncertain.pop(pid, None)
+                            continue
                         self.uncertain[pid] = "its launch token cannot be read"
                         continue
                     if marker != self.token:
@@ -274,6 +277,14 @@ class ProcessTree:
                 for member in self.members.values() if member.alive]
         rows += [f"{pid} (ownership uncertain: {reason})" for pid, reason in self.uncertain.items()]
         return rows
+
+    def has_ended(self, pid):
+        try:
+            return not self.is_live(psutil.Process(pid))
+        except psutil.NoSuchProcess:
+            return True
+        except psutil.AccessDenied:
+            return False
 
     @staticmethod
     def is_live(process):
