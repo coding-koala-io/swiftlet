@@ -887,11 +887,16 @@ fn t2_modern_app_discover_listen_and_headers() {
     println!("T2 offline discover: {}", d["result"]);
     assert_eq!(d["result"]["supportedVersions"][0], MODERN);
     assert_eq!(d["result"]["resultType"], "complete");
+    // Required by 2026-07-28; Codex refuses the connection without them.
+    assert_eq!(d["result"]["ttlMs"], 0);
+    assert_eq!(d["result"]["cacheScope"], "private");
     h.send(json!({"jsonrpc":"2.0","id":"sub","method":"subscriptions/listen","params":{"_meta":meta,"notifications":{"toolsListChanged":true}}}));
     let ack = h.wait_for(5, |v| v["method"] == "notifications/subscriptions/acknowledged").unwrap();
     println!("T2 ack: {ack}");
     h.send(json!({"jsonrpc":"2.0","id":"l1","method":"tools/list","params":{"_meta":meta}}));
-    h.response(json!("l1"), 5);
+    let l = h.response(json!("l1"), 5);
+    assert_eq!(l["result"]["ttlMs"], 0);
+    assert_eq!(l["result"]["cacheScope"], "private");
     // wrong version offline -> UnsupportedProtocolVersion
     h.send(json!({"jsonrpc":"2.0","id":"v","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}));
     let e = h.response(json!("v"), 5);
@@ -1141,6 +1146,50 @@ fn t9_stored_tools_forgotten_after_refusal_or_removal() {
     assert!(!l.contains(&"echo".to_string()), "not set up: the stored list is gone");
     f3.stop();
     h.check_clean();
+}
+
+/// Without --profile and --profiles-ini nothing is looked up: the profile list of an installed
+/// Mozilla Firefox is another browser's, even when it has a token file for this app.
+#[test]
+fn t7b_never_the_profiles_of_an_installed_firefox() {
+    let p = profile("t7c", Some("test"));
+    let home = p.ini.parent().unwrap();
+    for list in ["Mozilla/Firefox", ".mozilla/firefox", ".config/mozilla/firefox"] {
+        let d = home.join(list);
+        std::fs::create_dir_all(&d).unwrap();
+        let text = format!("[Profile0]\nName=default\nIsRelative=0\nPath={}\n", p.dir.display());
+        std::fs::write(d.join("profiles.ini"), text).unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swiftlet-agent"))
+        .args(["--client", "test"])
+        .env("APPDATA", home)
+        .env("HOME", home)
+        .env_remove("XDG_CONFIG_HOME")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    for m in [
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        call(1, "echo", json!({})),
+    ] {
+        writeln!(stdin, "{m}").unwrap();
+    }
+    let answer = loop {
+        let mut line = String::new();
+        assert!(out.read_line(&mut line).unwrap() > 0, "the helper ended without an answer");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        if v["id"] == json!(1) {
+            break v;
+        }
+    };
+    drop(stdin);
+    child.wait().unwrap();
+    assert!(text_of(&answer).contains("not set up"), "{answer}");
 }
 
 /// An unsigned 401 to the hello proves nothing: any program that holds the

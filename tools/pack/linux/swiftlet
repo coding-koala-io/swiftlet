@@ -8,6 +8,8 @@
 #   other way round); it is also the program name, so the Wayland app id is "swiftlet".
 # --class: the X11 window class, so the bar matches the windows to swiftlet.desktop and
 #   shows our icon.
+# MOZ_CRASHREPORTER_DISABLE: no crash reports to Mozilla (the Windows start file does the same).
 MOZ_APP_REMOTINGNAME=swiftlet
-export MOZ_APP_REMOTINGNAME
+MOZ_CRASHREPORTER_DISABLE=1
+export MOZ_APP_REMOTINGNAME MOZ_CRASHREPORTER_DISABLE
 exec "@PROGRAM@/firefox/firefox" --class=swiftlet --profile "@PROFILE@" "$@"

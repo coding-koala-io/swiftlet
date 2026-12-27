@@ -7,7 +7,9 @@ Install Swiftlet: it is BUILT on this PC from your installed official Firefox
 (nothing of Mozilla's is in this download) into one new folder of its own,
 which this Windows user can read and run but not change, and its profile in a
 second new folder that only this user, SYSTEM and Administrators can open.
-No administrator rights, no registry changes, not made the default browser.
+No administrator rights, not made the default browser. This script writes nothing
+to the registry; Mozilla's program itself notes start times of its folder under
+HKCU\Software\Mozilla\Firefox at every start, and uninstall.ps1 removes those.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
       [-Target "%LOCALAPPDATA%\<NAME>"] [-ProfileDir "<Target> profile"]

@@ -5,8 +5,8 @@
 
   python -B test_welcome.py FIREFOX_DIR [--wait SECONDS]     exit = number of failed checks
 
-A new profile that does NOT skip the welcome window (Mozilla's Terms of Use window, shown on
-a real user's first start): no termsofuse.bypassNotification, no browser.preonboarding.enabled,
+A new profile that does NOT skip the welcome window (Mozilla's Terms of Use window, which
+Swiftlet no longer shows): termsofuse.bypassNotification false, no browser.preonboarding.enabled,
 and remote.prefs.recommended false so that Marionette does not switch the window off either.
 Only the proxy prefs (every request goes to a local counting proxy that answers 502 to
 everything that is not a local test site) and the Start-menu guard are set.
@@ -54,6 +54,9 @@ PREFS = {
     "browser.warnOnQuit": False, "browser.tabs.warnOnClose": False,
     # Marionette's own "recommended" prefs switch the welcome window off; a real user has none.
     "remote.prefs.recommended": False,
+    # Swiftlet does not show the window (change "notrace", tested by a.notrace.screens). It is
+    # switched on here, so that its usage-report fixes stay proven in case it ever comes back.
+    "termsofuse.bypassNotification": False,
 }
 
 WINDOW = r"""
@@ -153,6 +156,25 @@ def crash_program_upload(folder):
     return value
 
 
+def link_or_copy(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def with_mozilla_name(folder, parent):
+    """Linux: Mozilla shows the window only where its own distribution.ini is, which Swiftlet
+    leaves out. A temporary copy of the browser with that file; the tested one stays as it is."""
+    copy = pathlib.Path(tempfile.mkdtemp(prefix="welcome-app-", dir=parent)) / "firefox"
+    shutil.copytree(folder, copy, copy_function=link_or_copy)
+    (copy / "distribution").mkdir(exist_ok=True)
+    os.chmod(copy / "distribution", 0o755)
+    (copy / "distribution/distribution.ini").write_text(
+        "[Global]\nid=mozilla-official\nversion=1.0\nabout=test\n", encoding="utf-8")
+    return copy
+
+
 def queued(profile):
     d = profile / "datareporting"
     if not d.exists():
@@ -190,6 +212,10 @@ def main():
     seen = crash_program_upload(exe.parent)
     check("Mozilla's crash program finds usage reports off in the Firefox folder (no crash ping)",
           seen is False, f"it finds {seen!r}")
+    app = None
+    if sys.platform == "linux":
+        app = with_mozilla_name(exe.parent, B.WORK)
+        exe = app / exe.name
     try:
         ff = fb.Firefox(exe, profile, PREFS, True)
         t_start = time.time()
@@ -260,6 +286,8 @@ def main():
             ff.close()
     finally:
         shutil.rmtree(profile, ignore_errors=True)
+        if app:
+            shutil.rmtree(app.parent, ignore_errors=True)
     print(f"{fails} failed")
     return fails
 

@@ -2,7 +2,7 @@
  {
   "name": "base",
   "dir": "patches/00-base",
-  "sha256": "8c5491663048c31d39c1969d42aace78c95e2853580bea5c7cdab0c42939d713",
+  "sha256": "144c9dff6821f7e61928f5260146bbb1c490dd33e423888970e536f59af5c5bf",
   "came_from": "ai-control (src-ai working files, frozen 24 Dec 2026)",
   "group": "ai",
   "purpose": "Built-in AI control: an agent connects through the helper swiftlet-agent.exe, off until switched on, only from this PC, each client approved, visible sign and stop button.",

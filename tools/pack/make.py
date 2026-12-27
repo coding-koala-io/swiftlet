@@ -143,7 +143,7 @@ def leave_out():
             if m:
                 addons.append(m.group(1))
                 continue
-            m = re.match(r"^([\w./-]+\.(?:exe|dll))\s{2,}", line)
+            m = re.match(r"^([\w./-]+)\s{2,}", line)
             if m:
                 files.append(m.group(1))
     return sorted(set(files)), sorted(set(addons))
@@ -312,10 +312,11 @@ def plan_all(official, lo_addons):
     return replace, add, drop
 
 
-def binary_files(official, replace):
+def binary_files(official, replace, lo_files=()):
     """Binary archive entries and loose files of changes (binary.json, written by
     tools/ff.py from a series entry's "files"). An archive entry may only REPLACE an
-    official entry; a loose file may only be ADDED (never over an official file)."""
+    official entry; a loose file may only be ADDED (never over an official file, unless a
+    leave-out list leaves that file out: then ours stands in its place)."""
     f = PKG / "binary.json"
     loose = {}
     if not f.exists():
@@ -335,7 +336,7 @@ def binary_files(official, replace):
         data = (PKG / rec["file"]).read_bytes()
         if sha(data) != rec["sha256"]:
             fail(f"loose file {rec['file']} does not have the hash of binary.json")
-        if (OFFICIAL / rel).exists():
+        if (OFFICIAL / rel).exists() and rel not in lo_files:
             plain_stop(f"the file {rel} (it now ships its own; ours would replace an official file)")
         loose[rel] = (data, rec["change"])
     report["binaryFiles"] = {"omni": {k: sorted(spec.get("omni", {}).get(k, {})) for k in ("gre", "browser")},
@@ -449,7 +450,7 @@ def verify_files(root, helper, lo_files, loose=None):
     make.check("every official file is there except the ones left out", not missing, str(missing[:5]))
     make.check("no files beyond omni.ja, policies.json, swiftlet-agent.exe"
                + (" and the loose files of changes" if loose else ""), not extra, str(extra[:5]))
-    make.check("left-out files are not there", not any(f in cpy for f in lo_files), str(lo_files))
+    make.check("left-out files are not there", not any(f in cpy for f in lo_files if f not in loose), str(lo_files))
     # policies.json is ours (checked below), also when the official folder already has one
     diff = [r for r in sorted(expected - {"omni.ja", "browser/omni.ja", "distribution/policies.json"})
             if off[r].stat().st_size != cpy[r].stat().st_size or off[r].read_bytes() != cpy[r].read_bytes()]
@@ -648,7 +649,7 @@ def main():
     official = make.read_official()
     check_writer(official)
     replace, add, drop = plan_all(official, lo_addons)
-    loose = binary_files(official, replace)
+    loose = binary_files(official, replace, lo_files)
     for k in ("gre", "browser"):
         for n, v in replace[k].items():
             print(f"  {k}: patch   {n} <- {v[1]}")
@@ -665,6 +666,11 @@ def main():
         n for n in names
         if make.left_out((pathlib.Path(d) / n).relative_to(OFFICIAL).as_posix())
         or (pathlib.Path(d) / n).relative_to(OFFICIAL).as_posix() in lo_files])
+    for rel in lo_files:  # no empty folder where the only files were left out
+        d = (NEW / rel).parent
+        while d != NEW and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+            d = d.parent
     for k, rel in (("gre", "omni.ja"), ("browser", "browser/omni.ja")):
         write_omni(official[k], NEW / rel, replace[k], add[k], drop[k])
     (NEW / "distribution").mkdir(exist_ok=True)

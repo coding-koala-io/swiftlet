@@ -1,0 +1,527 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 7c3c40585e5f449f3cbfe502daac559601ff8cd8..0d9afa176a7a2bf6266ea780cf6418c09e60d021 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4145,7 +4145,7 @@ pref("browser.linkspeed.prefetch", true);
+ // downloaded (experiments, partner tiles and sites, search-ad counting, search
+ // configuration updates, AI prompts, messages, VPN, devtools lists). The copy
+ // shipped with the browser is used. Security lists keep updating.
+-pref("services.settings.partner.skip", "nimbus-desktop-experiments,nimbus-secure-experiments,search-telemetry-v2,search-categorization,search-config-v2,search-config-v3,search-config-icons,search-default-override-allowlist,top-sites,tippytop,sites-classification,newtab-sections-ordering,newtab-section-layouts,ai-window-prompts,cfr,message-groups,quicksuggest,content-relevancy,captcha-detection,vpn-serverlist,devtools-compatibility-browsers,devtools-devices");
++pref("services.settings.partner.skip", "nimbus-desktop-experiments,nimbus-secure-experiments,search-telemetry-v2,search-categorization,search-config-v2,search-config-v3,search-config-icons,search-default-override-allowlist,top-sites,tippytop,sites-classification,newtab-sections-ordering,newtab-section-layouts,ai-window-prompts,cfr,message-groups,quicksuggest,content-relevancy,captcha-detection,vpn-serverlist,devtools-compatibility-browsers,devtools-devices,ms-action-allowlists,mfcdm-origins-list,crash-reports-ondemand,moz-essential-domain-fallbacks");
+ // Push: no permanent connection to Mozilla's push server until a site has a
+ // push subscription. Remote settings then update daily, not at every start.
+ pref("dom.push.connectOnlyWithSubscriptions", true);
+@@ -4187,7 +4187,7 @@ pref("services.settings.partner.failBackoff", true);
+ // these protection lists are updated. Lost: unread data is refreshed when
+ // first read (one full check then), not in advance.
+ pref("services.settings.partner.onlyRead", true);
+-pref("services.settings.partner.alwaysSync", "addons-bloomfilters,gfx,url-classifier-skip-urls,url-classifier-exceptions,anti-tracking-url-decoration,hijack-blocklists,password-recipes,password-rules,remote-permissions,query-stripping,partitioning-exempt-urls,third-party-cookie-blocking-exempt-urls,fingerprinting-protection-overrides,bounce-tracking-protection-exceptions,cookie-banner-rules-list,addons-data-leak-blocker-domains,moz-essential-domain-fallbacks,url-parser-default-unknown-schemes-interventions,websites-with-shared-credential-backends");
++pref("services.settings.partner.alwaysSync", "addons-bloomfilters,gfx,url-classifier-skip-urls,url-classifier-exceptions,anti-tracking-url-decoration,hijack-blocklists,password-recipes,password-rules,remote-permissions,query-stripping,partitioning-exempt-urls,third-party-cookie-blocking-exempt-urls,fingerprinting-protection-overrides,bounce-tracking-protection-exceptions,cookie-banner-rules-list,addons-data-leak-blocker-domains,url-parser-default-unknown-schemes-interventions,websites-with-shared-credential-backends");
+ // A new reader asks for the full change list only if it missed the last
+ // update. Lost: nothing (same data, smaller requests).
+ pref("services.settings.partner.smartInvalidate", true);
+@@ -4208,3 +4208,39 @@ pref("browser.bypassAutoTriggerActions", true);
+ pref("browser.uidensity", 1);
+ pref("browser.compactmode.show", true);
+ pref("extensions.unifiedExtensions.button.always_visible", false);
++// Own name: no contact with Mozilla that a user of Swiftlet has no use for. Kept: Sync, the
++// safety lists (Mozilla's settings server), add-ons, protected-video plug-ins, web push.
++// Crash reports: Mozilla cannot ask for old ones, and the crashed-tab page does not have
++// "send a report" ticked. Lost: nothing for the user.
++pref("browser.crashReports.onDemand", false);
++pref("browser.tabs.crashReporting.sendReport", false);
++// No test connection to a Mozilla server from the "unknown issuer" error page. Lost: the page
++// no longer recognizes by itself that an antivirus or company proxy signs the connections.
++pref("security.certerrors.mitm.priming.enabled", false);
++// No second try at Mozilla's backup addresses when one of its servers cannot be reached.
++// Lost: list updates in a network that blocks mozilla.org.
++pref("network.essential_domains_fallback", false);
++// Own name: the visible part. No window with Mozilla's terms at the first start (nothing is
++// accepted or recorded; usage reports are off anyway).
++pref("termsofuse.bypassNotification", true);
++// Help, feedback and "what's new" open the Swiftlet project page instead of Mozilla's sites.
++// Lost: Mozilla's help pages about single settings.
++pref("app.support.baseURL", "https://github.com/coding-koala-io/swiftlet#");
++pref("app.feedback.baseURL", "https://github.com/coding-koala-io/swiftlet/issues");
++// (app.releaseNotesURL is set in Mozilla's branding file, which is read after this one.)
++pref("swiftlet.releaseNotesURL", "https://github.com/coding-koala-io/swiftlet/releases");
++// No "report this extension to Mozilla", no page of add-ons Mozilla recommends, no card for
++// Mozilla's phone apps on about:protections. Searching and installing add-ons stays.
++pref("extensions.abuseReport.enabled", false);
++pref("extensions.getAddons.showPane", false);
++pref("browser.contentblocking.report.show_mobile_app", false);
++// No choice of Firefox logos as the browser's icon (Settings, Appearance; Windows).
++pref("browser.shell.customIcon.enabled", false);
++// The "learn more" links there and on the local network question.
++pref("browser.contentblocking.report.lockwise.how_it_works.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.contentblocking.report.social.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.contentblocking.report.cookie.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.contentblocking.report.tracker.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.contentblocking.report.fingerprinter.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.contentblocking.report.cryptominer.url", "https://github.com/coding-koala-io/swiftlet#");
++pref("browser.lna.warning.infoURL", "https://github.com/coding-koala-io/swiftlet#");
+diff --git a/browser/base/content/aboutDialog.js b/browser/base/content/aboutDialog.js
+index 9ce7aa058ce2156bcb213984416282da05d7e69b..c3c82b7d89c19551863fda4fa90a0a0e33045ac5 100644
+--- a/browser/base/content/aboutDialog.js
++++ b/browser/base/content/aboutDialog.js
+@@ -90,11 +90,11 @@ function init() {
+   // Show a release notes link if we have a URL.
+   let relNotesLink = document.getElementById("releasenotes");
+   let relNotesPrefType = Services.prefs.getPrefType(
+-    "app.releaseNotesURL.aboutDialog"
++    "swiftlet.releaseNotesURL"
+   );
+   if (relNotesPrefType != Services.prefs.PREF_INVALID) {
+     let relNotesURL = Services.urlFormatter.formatURLPref(
+-      "app.releaseNotesURL.aboutDialog"
++      "swiftlet.releaseNotesURL"
+     );
+     if (relNotesURL != "about:blank") {
+       relNotesLink.href = relNotesURL;
+@@ -123,7 +123,8 @@ function init() {
+     "browser.referrals.enabled",
+     false
+   );
+-  document.getElementById("contributeDesc").hidden = referralsEnabled;
++  // Own name: no "make a donation or get involved" line for Mozilla.
++  document.getElementById("contributeDesc").hidden = true;
+   let contributeDescReferrals = document.getElementById(
+     "contributeDescReferrals"
+   );
+diff --git a/browser/base/content/aboutDialog.xhtml b/browser/base/content/aboutDialog.xhtml
+index d32f09066530dec43e42ce975366cd06aea581c8..36f847f1a595c77d3f394eee9bffb68a0f88d998 100644
+--- a/browser/base/content/aboutDialog.xhtml
++++ b/browser/base/content/aboutDialog.xhtml
+@@ -126,8 +126,7 @@
+             </description>
+           </vbox>
+           <description class="text-blurb" id="communityDesc" data-l10n-id="community-2">
+-            <label is="text-link" href="https://www.mozilla.org/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="community-mozillaLink"/>
+-            <label is="text-link" useoriginprincipal="true" href="about:credits" data-l10n-name="community-creditsLink"/>
++            <label is="text-link" href="https://github.com/coding-koala-io/swiftlet" data-l10n-name="community-projectLink"/>
+           </description>
+           <description class="text-blurb" id="contributeDesc" data-l10n-id="helpus">
+             <label is="text-link" href="https://foundation.mozilla.org/?form=firefox-about" data-l10n-name="helpus-donateLink"/>
+@@ -145,8 +144,6 @@
+     <vbox id="bottomBox">
+       <hbox pack="center">
+         <label is="text-link" class="bottom-link" useoriginprincipal="true" href="about:license" data-l10n-id="bottomLinks-license"/>
+-        <label is="text-link" class="bottom-link" href="https://www.mozilla.org/about/legal/terms/firefox/" data-l10n-id="bottom-links-terms"/>
+-        <label is="text-link" class="bottom-link" href="https://www.mozilla.org/privacy/firefox/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-id="bottom-links-privacy"/>
+       </hbox>
+       <description id="trademark" data-l10n-id="trademarkInfo"></description>
+     </vbox>
+diff --git a/browser/base/content/utilityOverlay.js b/browser/base/content/utilityOverlay.js
+index 397864627f0cd0adb382450ce320fad6c15aadf2..d21a94df543b59ae4deb67ebd9286cbf4e6037d4 100644
+--- a/browser/base/content/utilityOverlay.js
++++ b/browser/base/content/utilityOverlay.js
+@@ -545,6 +545,9 @@ function openSwitchingDevicesPage() {
+ }
+ 
+ function buildHelpMenu() {
++  // Own name: this page is only about moving to another Mozilla Firefox.
++  document.getElementById("helpSwitchDevice").hidden = true;
++
+   document.getElementById("feedbackPage").disabled =
+     !Services.policies.isAllowed("feedbackCommands");
+ 
+diff --git a/browser/components/preferences/config/about-firefox.mjs b/browser/components/preferences/config/about-firefox.mjs
+index 0d2135d28bfc7d956a8cb118e58208fbd516ccbb..0c879851d46196abe535703d116948ed3011cb96 100644
+--- a/browser/components/preferences/config/about-firefox.mjs
++++ b/browser/components/preferences/config/about-firefox.mjs
+@@ -225,10 +225,10 @@ Preferences.addSetting({
+     version += ` (${arch})`;
+ 
+     // Show a release notes link if we have a URL.
+-    let relNotesPrefType = Services.prefs.getPrefType("app.releaseNotesURL");
++    let relNotesPrefType = Services.prefs.getPrefType("swiftlet.releaseNotesURL");
+     if (relNotesPrefType != Services.prefs.PREF_INVALID) {
+       let relNotesURL = Services.urlFormatter.formatURLPref(
+-        "app.releaseNotesURL"
++        "swiftlet.releaseNotesURL"
+       );
+       if (relNotesURL != "about:blank") {
+         releaseNotesURL = relNotesURL;
+@@ -482,7 +482,7 @@ Preferences.addSetting({
+     return () =>
+       Services.obs.removeObserver(emitChange, "intl:app-locales-changed");
+   },
+-  visible: () => NEWSLETTER_LOCALES.has(Services.locale.appLocaleAsBCP47),
++  visible: () => false, // Own name: it is the Mozilla newsletter.
+ });
+ 
+ SettingGroupManager.registerGroups({
+@@ -594,7 +594,7 @@ SettingGroupManager.registerGroups({
+             l10nId: "support-share-ideas",
+             control: "moz-box-link",
+             controlAttrs: {
+-              href: "https://connect.mozilla.org/",
++              href: Services.urlFormatter.formatURLPref("app.feedback.baseURL"),
+             },
+           },
+         ],
+diff --git a/browser/components/preferences/config/privacy.mjs b/browser/components/preferences/config/privacy.mjs
+index 3cbbc8b989619f96f9962f60760192813580ce7e..cb6c354a27adb6328d371fe5c2158cd1e7158e5c 100644
+--- a/browser/components/preferences/config/privacy.mjs
++++ b/browser/components/preferences/config/privacy.mjs
+@@ -2474,7 +2474,8 @@ Preferences.addSetting({
+   id: "relayIntegration",
+   deps: ["savePasswords", "relayFeature"],
+   visible: () => {
+-    return lazy.FirefoxRelay.isAvailable;
++    // Own name: Relay is a Mozilla service that is switched off; no box to switch it on.
++    return false;
+   },
+   disabled: ({ savePasswords, relayFeature }) => {
+     return !savePasswords.value || relayFeature.pref.locked;
+diff --git a/browser/components/preferences/preferences.js b/browser/components/preferences/preferences.js
+index 3d1fb3e7de7a0e8e42155cc12170c8c8fbe141f5..334e69dcc8c42756891b55d8437c4f30003458b4 100644
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -398,7 +398,9 @@ const CONFIG_PANES = Object.freeze({
+   permissionsData: {
+     l10nId: "permissions-data-section",
+     iconSrc: "chrome://browser/skin/permissions.svg",
+-    groupIds: ["notificationsEntry", "permissions", "dataCollection"],
++    // Own name: without "dataCollection" (usage reports, studies and crash reports to Mozilla):
++    // they are switched off, and nobody else would get them.
++    groupIds: ["notificationsEntry", "permissions"],
+     module: "chrome://browser/content/preferences/config/permissions-data.mjs",
+     visible: () => srdSectionEnabled("permissionsData"),
+   },
+diff --git a/browser/locales/en-US/browser/aboutDialog.ftl b/browser/locales/en-US/browser/aboutDialog.ftl
+index 0330f5efa1d01af8097b3abc60da9f603fc07a1d..92c63342dc438c06bb1aba865a31ead341b5092a 100644
+--- a/browser/locales/en-US/browser/aboutDialog.ftl
++++ b/browser/locales/en-US/browser/aboutDialog.ftl
+@@ -78,7 +78,7 @@ aboutdialog-submit-feedback = Submit Feedback
+ 
+ community-exp = <label data-l10n-name="community-exp-mozillaLink">{ -vendor-short-name }</label> is a <label data-l10n-name="community-exp-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
+ 
+-community-2 = { -brand-short-name } is made by the Swiftlet project, based on Mozilla Firefox, which is designed by <label data-l10n-name="community-mozillaLink">{ -vendor-short-name }</label>, a <label data-l10n-name="community-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
++community-2 = { -brand-short-name } is made by the <label data-l10n-name="community-projectLink">Swiftlet project</label>.
+ 
+ helpus = Want to help? <label data-l10n-name="helpus-donateLink">Make a donation</label> or <label data-l10n-name="helpus-getInvolvedLink">get involved!</label>
+ 
+diff --git a/browser/locales/en-US/browser/addonNotifications.ftl b/browser/locales/en-US/browser/addonNotifications.ftl
+index a042ad58017e3eca50098eaf73e65b72bb0773da..363e636f7ea01a129712b6006be6412c7e83f2cf 100644
+--- a/browser/locales/en-US/browser/addonNotifications.ftl
++++ b/browser/locales/en-US/browser/addonNotifications.ftl
+@@ -136,7 +136,7 @@ addon-local-install-no-addon-name-error-file-access = The add-on could not be in
+ # Variables:
+ #   $appVersion (String): the application version.
+ addon-install-error-incompatible = { $addonName } could not be installed because it is not compatible with { -brand-short-name } { $appVersion }.
+-addon-install-error-hard-blocked = { $addonName } violates Mozilla’s policies and can’t be installed on { -brand-short-name }.
++addon-install-error-hard-blocked = { $addonName } is on the list of harmful add-ons and can’t be installed on { -brand-short-name }.
+ addon-install-error-soft-blocked2 = { $addonName } is restricted and can’t be installed on { -brand-short-name }.
+ # Enterprise policies is a feature aimed at system administrators who want to deploy custom settings for Firefox.
+ addon-install-error-admin-install-only = You cannot install { $addonName } as an end user, it can only be installed by an organization using enterprise policies.
+diff --git a/browser/locales/en-US/browser/appExtensionFields.ftl b/browser/locales/en-US/browser/appExtensionFields.ftl
+index edbb8fbf470e7d006a4c2248d5604db3751a2b5e..0beda0424aa20aa3e9c2c0669c1267e57a6885fd 100644
+--- a/browser/locales/en-US/browser/appExtensionFields.ftl
++++ b/browser/locales/en-US/browser/appExtensionFields.ftl
+@@ -14,7 +14,7 @@ extension-firefox-compact-light-description=A theme with a light color scheme.
+ extension-firefox-compact-dark-name=Dark
+ extension-firefox-compact-dark-description=A theme with a dark color scheme.
+ 
+-extension-firefox-alpenglow-name=Firefox Alpenglow
++extension-firefox-alpenglow-name=Alpenglow
+ extension-firefox-alpenglow-description=Use a colorful appearance for buttons, menus, and windows.
+ 
+ ## Theme names shown in the Firefox Themes picker in about:addons and theme add-on card,
+diff --git a/browser/locales/en-US/browser/browser.ftl b/browser/locales/en-US/browser/browser.ftl
+index b9c1f3c6b3e1d71a1451189514e572a0dee785ca..f970909185a4caef0f9e4bc9951d83ad67906565 100644
+--- a/browser/locales/en-US/browser/browser.ftl
++++ b/browser/locales/en-US/browser/browser.ftl
+@@ -469,7 +469,7 @@ identity-connection-file = This page is stored on your computer.
+ identity-connection-associated = This page is loaded from another page.
+ identity-extension-page = This page is loaded from an extension.
+ identity-active-blocked = { -brand-short-name } has blocked parts of this page that are not secure.
+-identity-custom-root = Connection verified by a certificate issuer that is not recognized by Mozilla.
++identity-custom-root = Connection verified by a certificate issuer that is not on the browser’s own list.
+ identity-passive-loaded = Parts of this page are not secure (such as images).
+ identity-active-loaded = You have disabled protection on this page.
+ identity-weak-encryption = This page uses weak encryption.
+@@ -499,7 +499,7 @@ identity-ev-owner-label2 = Certificate issued to
+ identity-verifier-label2 = Verified by
+ # "qualified" here refers to the qualified website authentication certificate presented by the site.
+ identity-etsi = Qualified as specified in Regulation (EU) 2024/1183.
+-identity-description-custom-root2 = Mozilla does not recognize this certificate issuer. It may have been added from your operating system or by an administrator.
++identity-description-custom-root2 = This certificate issuer is not on the browser’s own list. It may have been added from your operating system or by an administrator.
+ identity-cert-exception-overridden = You have added a security exception for this site.
+ identity-remove-cert-exception =
+     .label = Remove Exception
+@@ -976,7 +976,7 @@ urlbar-view-context-menu-skip-menu-with-tab = Skip this menu when using the tab
+ # A label shown above the "Firefox Suggest" (bookmarks/history) group in the
+ # urlbar results.
+ urlbar-group-firefox-suggest =
+-  .label = { -firefox-suggest-brand-name }
++  .label = From this browser
+ 
+ # A label shown above the search suggestions group in the urlbar results. It
+ # should use sentence case.
+diff --git a/browser/locales/en-US/browser/extensionsUI.ftl b/browser/locales/en-US/browser/extensionsUI.ftl
+index a37a1ba6adc1e5656e8a818510255f9d24f54ff5..e863e5408b12a0f7d4d3da7742490b12c83e1ff6 100644
+--- a/browser/locales/en-US/browser/extensionsUI.ftl
++++ b/browser/locales/en-US/browser/extensionsUI.ftl
+@@ -28,7 +28,7 @@ webext-quarantine-confirmation-title =
+ webext-quarantine-confirmation-line-1 =
+     To protect your data, this extension is not allowed on this site.
+ webext-quarantine-confirmation-line-2 =
+-    Allow this extension if you trust it to read and change your data on sites restricted by { -vendor-short-name }.
++    Allow this extension if you trust it to read and change your data on restricted sites.
+ 
+ webext-quarantine-confirmation-allow =
+     .label = Allow
+diff --git a/browser/locales/en-US/browser/originControls.ftl b/browser/locales/en-US/browser/originControls.ftl
+index 14b55c3ec64003ff0240c250b278c1af9d3a3761..7687cce8223ebfaac4081fa12c998c50b725b04c 100644
+--- a/browser/locales/en-US/browser/originControls.ftl
++++ b/browser/locales/en-US/browser/originControls.ftl
+@@ -37,7 +37,7 @@ origin-controls-option-always-on =
+ 
+ origin-controls-state-no-access = Can’t read and change data on this site
+ 
+-origin-controls-state-quarantined = Not allowed by { -vendor-short-name } on this site
++origin-controls-state-quarantined = Not allowed on this site
+ 
+ origin-controls-state-always-on = Can always read and change data on this site
+ 
+@@ -73,4 +73,4 @@ origin-controls-toolbar-button-quarantined =
+     .label = { $extensionTitle }
+     .tooltiptext =
+         { $extensionTitle }
+-        Not allowed by { -vendor-short-name } on this site
++        Not allowed on this site
+diff --git a/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl b/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
+index 517d4f4690c6188b2b0d8b00b500c5062755d0f4..1a849102575d7de3bb08137952eaef2ec1c980fe 100644
+--- a/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
++++ b/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
+@@ -23,19 +23,19 @@ safeb-palm-see-details-label = See details
+ 
+ safeb-blocked-phishing-page-error-desc-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as a deceptive site</a>. You can <a data-l10n-name='report_detection'>report a detection problem</a> or <a data-l10n-name='ignore_warning_link'>ignore the risk</a> and go to this unsafe site.
+ safeb-blocked-phishing-page-error-desc-no-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as a deceptive site</a>. You can <a data-l10n-name='report_detection'>report a detection problem</a>.
+-safeb-blocked-phishing-page-learn-more = Learn more about deceptive sites and phishing at <a data-l10n-name='learn_more_link'>www.antiphishing.org</a>. Learn more about { -brand-short-name }’s Phishing and Malware Protection at <a data-l10n-name='firefox_support'>support.mozilla.org</a>.
++safeb-blocked-phishing-page-learn-more = Learn more about deceptive sites and phishing at <a data-l10n-name='learn_more_link'>www.antiphishing.org</a>. Learn more about { -brand-short-name }’s Phishing and Malware Protection on <a data-l10n-name='firefox_support'>its project page</a>.
+ 
+ safeb-blocked-malware-page-error-desc-override-sumo = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing malicious software</a>. You can <a data-l10n-name='ignore_warning_link'>ignore the risk</a> and go to this unsafe site.
+ safeb-blocked-malware-page-error-desc-no-override-sumo = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing malicious software</a>.
+-safeb-blocked-malware-page-learn-more-sumo = Learn more about { -brand-short-name }’s Phishing and Malware Protection at <a data-l10n-name='firefox_support'>support.mozilla.org</a>.
++safeb-blocked-malware-page-learn-more-sumo = Learn more about { -brand-short-name }’s Phishing and Malware Protection on <a data-l10n-name='firefox_support'>its project page</a>.
+ 
+ safeb-blocked-unwanted-page-error-desc-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing harmful software</a>. You can <a data-l10n-name='ignore_warning_link'>ignore the risk</a> and go to this unsafe site.
+ safeb-blocked-unwanted-page-error-desc-no-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing harmful software</a>.
+-safeb-blocked-unwanted-page-learn-more = Learn more about harmful and unwanted software at <a data-l10n-name='learn_more_link'>Unwanted Software Policy</a>. Learn more about { -brand-short-name }’s Phishing and Malware Protection at <a data-l10n-name='firefox_support'>support.mozilla.org</a>.
++safeb-blocked-unwanted-page-learn-more = Learn more about harmful and unwanted software at <a data-l10n-name='learn_more_link'>Unwanted Software Policy</a>. Learn more about { -brand-short-name }’s Phishing and Malware Protection on <a data-l10n-name='firefox_support'>its project page</a>.
+ 
+ safeb-blocked-harmful-page-error-desc-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing a potentially harmful application</a>. You can <a data-l10n-name='ignore_warning_link'>ignore the risk</a> and go to this unsafe site.
+ safeb-blocked-harmful-page-error-desc-no-override = <span data-l10n-name='sitename'>{ $sitename }</span> has been <a data-l10n-name='error_desc_link'>reported as containing a potentially harmful application</a>.
+-safeb-blocked-harmful-page-learn-more = Learn more about { -brand-short-name }’s Phishing and Malware Protection at <a data-l10n-name='firefox_support'>support.mozilla.org</a>.
++safeb-blocked-harmful-page-learn-more = Learn more about { -brand-short-name }’s Phishing and Malware Protection on <a data-l10n-name='firefox_support'>its project page</a>.
+ 
+ ## Variables:
+ ##  $addonName (string) - the name of the harmful add-on
+diff --git a/browser/locales/en-US/browser/search.ftl b/browser/locales/en-US/browser/search.ftl
+index 716e62d6392d701f75dd41432d2dde5d3bfc9d3b..adbda561affdcecd1b5fbacd74480a3ba94a9d7a 100644
+--- a/browser/locales/en-US/browser/search.ftl
++++ b/browser/locales/en-US/browser/search.ftl
+@@ -77,7 +77,7 @@ add-engine-suggest-url = Suggestions URL with %s in place of search term (option
+ ## The following placeholders are shown in the inputs when adding a new engine.
+ 
+ add-engine-name-placeholder =
+-    .placeholder = e.g., Mozilla Developer Network
++    .placeholder = e.g., Weather
+ add-engine-url-placeholder =
+     .placeholder = e.g., https://developer.mozilla.com/search?q=%s
+ add-engine-keyword-placeholder =
+diff --git a/browser/locales/en-US/browser/unifiedExtensions.ftl b/browser/locales/en-US/browser/unifiedExtensions.ftl
+index 0ee9dd480c4cb211059eca69d311a2e7e00f4bea..7443697a6164256dedc4568e7acf41e3464bd821 100644
+--- a/browser/locales/en-US/browser/unifiedExtensions.ftl
++++ b/browser/locales/en-US/browser/unifiedExtensions.ftl
+@@ -62,7 +62,7 @@ unified-extensions-notice-safe-mode =
+ # .heading is processed by moz-message-bar to be used as a heading attribute
+ unified-extensions-mb-quarantined-domain-message-3 =
+     .heading = Some extensions are not allowed
+-    .message = To protect your data, some extensions can’t read or change data on this site. Use the extension’s settings to allow on sites restricted by { -vendor-short-name }.
++    .message = To protect your data, some extensions can’t read or change data on this site. Use the extension’s settings to allow on restricted sites.
+ 
+ unified-extensions-mb-quarantined-domain-learn-more = Learn more
+     .aria-label = Learn more: Some extensions are not allowed
+@@ -82,7 +82,7 @@ unified-extensions-mb-blocklist-warning-single2 =
+ unified-extensions-mb-blocklist-error-single =
+     .heading = { $extensionName } disabled
+     .message =
+-        This extension violates Mozilla’s policies and has been disabled.
++        This extension is on the list of harmful add-ons and has been disabled.
+ 
+ # Variables:
+ #   $extensionsCount (Number) - Number of extensions disabled through both soft and hard-blocks (always going to be greater than 1)
+@@ -103,4 +103,4 @@ unified-extensions-mb-blocklist-error-multiple =
+             *[other] { $extensionsCount } extensions disabled
+         }
+     .message =
+-        Some of your extensions have been disabled for violating Mozilla’s policies.
++        Some of your extensions have been disabled because they are on the list of harmful add-ons.
+diff --git a/security/manager/locales/en-US/chrome/pipnss/pipnss.properties b/security/manager/locales/en-US/chrome/pipnss/pipnss.properties
+index b0dbea12c4abfd49d042cb0a0890e4d7337aa5f1..cac6cc40ade79cd2a387a5244d3716dc4aedd764 100644
+--- a/security/manager/locales/en-US/chrome/pipnss/pipnss.properties
++++ b/security/manager/locales/en-US/chrome/pipnss/pipnss.properties
+@@ -104,9 +104,9 @@ certErrorNotYetValidNow=The certificate will not be valid until %1$S. The curren
+ 
+ certErrorMitM=Websites prove their identity via certificates, which are issued by certificate authorities.
+ # LOCALIZATION NOTE (certErrorMitM2): %S is brandShortName
+-certErrorMitM2=%S is backed by the non-profit Mozilla, which administers a completely open certificate authority (CA) store. The CA store helps ensure that certificate authorities are following best practices for user security.
++certErrorMitM2=%S brings its own open list of certificate authorities (CA store). The CA store helps ensure that certificate authorities are following best practices for user security.
+ # LOCALIZATION NOTE (certErrorMitM3): %S is brandShortName
+-certErrorMitM3=%S uses the Mozilla CA store to verify that a connection is secure, rather than certificates supplied by the user’s operating system. So, if an antivirus program or a network is intercepting a connection with a security certificate issued by a CA that is not in the Mozilla CA store, the connection is considered unsafe.
++certErrorMitM3=%S uses its own CA store to verify that a connection is secure, rather than certificates supplied by the user’s operating system. So, if an antivirus program or a network is intercepting a connection with a security certificate issued by a CA that is not in this CA store, the connection is considered unsafe.
+ 
+ certErrorSymantecDistrustAdministrator=You may notify the website’s administrator about this problem.
+ 
+diff --git a/toolkit/components/search/ConfigSearchEngine.sys.mjs b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+index ca0845694b19cb89acecd1623566f04d68182e95..b22acab0f00b2bcdc52b3e01b8398ef3b4714986 100644
+--- a/toolkit/components/search/ConfigSearchEngine.sys.mjs
++++ b/toolkit/components/search/ConfigSearchEngine.sys.mjs
+@@ -771,6 +771,17 @@ export class ConfigSearchEngine extends SearchEngine {
+ 
+     if (urlData.params) {
+       let isEnterprise = Services.policies.isEnterprise;
++      // Own name: no fixed value that names Mozilla or Firefox as the sender (for example
++      // form=MOZLBR for Bing). Google's client=firefox on suggestions stays: it selects the
++      // form of the answer, which the address bar reads.
++      const namesMozilla = p =>
++        p.name != "client" && /^(moz|firefox)/i.test(p.value ?? "");
++      if (!Services.prefs.getBoolPref("browser.search.partnerCodes", true)) {
++        urlData = {
++          ...urlData,
++          params: urlData.params.filter(p => !namesMozilla(p)),
++        };
++      }
+       let enterpriseParams = urlData.params
+         .filter(p => p.enterpriseValue != undefined)
+         .map(p => p.name);
+diff --git a/toolkit/content/widgets/moz-support-link/moz-support-link.mjs b/toolkit/content/widgets/moz-support-link/moz-support-link.mjs
+index 20d93a76e59d36e56e768402cfaabf10390915e0..4c2c1e162ac929594700f4daa2540a01a3fde849 100644
+--- a/toolkit/content/widgets/moz-support-link/moz-support-link.mjs
++++ b/toolkit/content/widgets/moz-support-link/moz-support-link.mjs
+@@ -60,6 +60,9 @@ export class MozSupportLink extends StylesMixin(HTMLAnchorElement, styles) {
+ 
+   connectedCallback() {
+     super.connectedCallback();
++    // Own name: these links go to pages of Mozilla's help site about one setting. Swiftlet has
++    // no such pages, so the link is not shown. "Get help" opens the project page.
++    this.style.setProperty("display", "none", "important");
+     this.#register();
+     this.#setHref();
+     this.setAttribute("target", "_blank");
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+index 3b7cce7f435548b464d034c50c8372c8dc5c473d..c763d2bfebd7758793b5d07a460cf5d8cd15aba7 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+@@ -5,7 +5,7 @@
+ addons-page-title = Add-ons Manager
+ 
+ search-header =
+-    .placeholder = Search addons.mozilla.org
++    .placeholder = Search for add-ons
+     .searchbuttonlabel = Search
+ 
+ ## Variables
+@@ -328,7 +328,7 @@ discopane-intro3 =
+     Extensions and themes let you customize { -brand-product-name }. They can boost privacy,
+     enhance productivity, improve media, change the way { -brand-product-name } looks, and
+     so much more. These small software programs are often developed by a third party. Here’s
+-    a selection Firefox <a data-l10n-name="learn-more-trigger">recommends</a> for
++    a selection <a data-l10n-name="learn-more-trigger">recommended</a> for
+     exceptional security, performance, and functionality.
+ 
+ # Notice to make user aware that the recommendations are personalized.
+@@ -476,7 +476,7 @@ addon-detail-group-label-private-browsing =
+ # Used as a description for the option to allow or block an add-on on quarantined domains.
+ addon-detail-quarantined-domains-label = Run on sites with restrictions
+ # Used as help text part of the quarantined domains UI controls row.
+-addon-detail-quarantined-domains-help = When allowed, the extension will have access to sites restricted by { -vendor-short-name }. Allow only if you trust this extension.
++addon-detail-quarantined-domains-help = When allowed, the extension will have access to restricted sites. Allow only if you trust this extension.
+ # Used as label and tooltip text on the radio inputs associated to the quarantined domains UI controls.
+ addon-detail-quarantined-domains-allow = Allow
+ addon-detail-quarantined-domains-disallow = Don’t Allow
+@@ -493,7 +493,7 @@ addon-detail-group-label-quarantined-domains =
+ # recommendation. As such, we hard code "Firefox" and avoid personalising
+ # language like the words "our" or "we".
+ addon-badge-recommended4 =
+-  .title = Firefox only recommends extensions that meet standards for security and performance
++  .title = Recommended: meets standards for security and performance
+ # We hard code "Mozilla" in the string below because the extensions are built
+ # by Mozilla and we don't want forks to display "by Fork".
+ addon-badge-line4 =
+@@ -535,7 +535,7 @@ addon-sitepermissions-required = Grants the following capabilities to <span data
+ 
+ # A recommendation for the Firefox Color theme shown at the bottom of the theme
+ # list view. The "Firefox Color" name itself should not be translated.
+-recommended-theme-1 = Feeling creative? <a data-l10n-name="link">Build your own theme with Firefox Color.</a>
++recommended-theme-1 = Feeling creative? <a data-l10n-name="link">Build your own theme.</a>
+ 
+ ## Page headings
+ 
+@@ -551,10 +551,10 @@ shortcuts-heading = Manage Extension Shortcuts
+ 
+ default-heading-search-label = Find more add-ons
+ addons-heading-search-input =
+-    .placeholder = Search addons.mozilla.org
++    .placeholder = Search for add-ons
+ addons-heading-search-button =
+-    .title = Search addons.mozilla.org
+-    .aria-label = Search addons.mozilla.org
++    .title = Search for add-ons
++    .aria-label = Search for add-ons
+ 
+ addon-page-options-button =
+     .title = Tools for all add-ons
+@@ -575,9 +575,9 @@ details-notification-unsigned2 =
+     .message = { $name } could not be verified for use in { -brand-short-name }. Proceed with caution.
+ 
+ details-notification-hard-blocked-extension =
+-    .message = This extension is blocked for violating Mozilla’s policies and has been disabled.
++    .message = This extension is on the list of harmful add-ons and has been disabled.
+ details-notification-hard-blocked-other =
+-    .message = This add-on is blocked for violating Mozilla’s policies and has been disabled.
++    .message = This add-on is on the list of harmful add-ons and has been disabled.
+ details-notification-blocked-link2 = See Details
+ 
+ details-notification-soft-blocked-extension-disabled2 =
+@@ -599,7 +599,7 @@ plugins-gmp-license-info = License information
+ plugins-gmp-privacy-info = Privacy Information
+ 
+ plugins-openh264-name = OpenH264 Video Codec provided by Cisco Systems, Inc.
+-plugins-openh264-description = This plugin is automatically installed by Mozilla to comply with the WebRTC specification and to enable WebRTC calls with devices that require the H.264 video codec. Visit https://www.openh264.org/ to view the codec source code and learn more about the implementation.
++plugins-openh264-description = This plugin is installed automatically to comply with the WebRTC specification and to enable WebRTC calls with devices that require the H.264 video codec. Visit https://www.openh264.org/ to view the codec source code and learn more about the implementation.
+ 
+ plugins-widevine-name = Widevine Content Decryption Module provided by Google Inc.
+ plugins-widevine-description = This plugin enables playback of encrypted media in compliance with the Encrypted Media Extensions specification. Encrypted media is typically used by sites to protect against copying of premium media content. Visit https://www.w3.org/TR/encrypted-media/ for more information on Encrypted Media Extensions.
+diff --git a/toolkit/locales/en-US/toolkit/branding/brandings.ftl b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+index 66cc84020d6c4631cd9d355fac317de245958edc..4ab733c61d3c38736ec42b074731a49508708df4 100644
+--- a/toolkit/locales/en-US/toolkit/branding/brandings.ftl
++++ b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+@@ -23,7 +23,7 @@
+ -screenshots-brand-name = Swiftlet Screenshots
+ -mozilla-vpn-brand-name = Mozilla VPN
+ -profiler-brand-name = Firefox Profiler
+--translations-brand-name = Firefox Translations
++-translations-brand-name = Swiftlet Translations
+ -relay-brand-name = Firefox Relay
+ -relay-brand-short-name = Relay
+ -fakespot-brand-name = Fakespot
+diff --git a/toolkit/locales/en-US/toolkit/neterror/certError.ftl b/toolkit/locales/en-US/toolkit/neterror/certError.ftl
+index e0433267c21db82df42310305b7ee5386179cee7..67a2c6da9b6dddaa4aaf87cfd7dfc864c295e296 100644
+--- a/toolkit/locales/en-US/toolkit/neterror/certError.ftl
++++ b/toolkit/locales/en-US/toolkit/neterror/certError.ftl
+@@ -8,9 +8,9 @@ cert-error-intro = { $hostname } uses an invalid security certificate.
+ 
+ cert-error-mitm-intro = Websites prove their identity via certificates, which are issued by certificate authorities.
+ 
+-cert-error-mitm-mozilla = { -brand-short-name } is backed by the non-profit Mozilla, which administers a completely open certificate authority (CA) store. The CA store helps ensure that certificate authorities are following best practices for user security.
++cert-error-mitm-mozilla = { -brand-short-name } brings its own open list of certificate authorities (CA store). The CA store helps ensure that certificate authorities are following best practices for user security.
+ 
+-cert-error-mitm-connection = { -brand-short-name } uses the Mozilla CA store to verify that a connection is secure, rather than certificates supplied by the user’s operating system. So, if an antivirus program or a network is intercepting a connection with a security certificate issued by a CA that is not in the Mozilla CA store, the connection is considered unsafe.
++cert-error-mitm-connection = { -brand-short-name } uses its own CA store to verify that a connection is secure, rather than certificates supplied by the user’s operating system. So, if an antivirus program or a network is intercepting a connection with a security certificate issued by a CA that is not in this CA store, the connection is considered unsafe.
+ 
+ cert-error-trust-unknown-issuer-intro = Someone could be trying to impersonate the site and you should not continue.
+ 

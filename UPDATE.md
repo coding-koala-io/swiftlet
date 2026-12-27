@@ -4,6 +4,8 @@ For an AI coding agent (Claude Code, Codex, ...) and for a person. Every command
 the project folder with Python 3 (`python -I -B tools/ff.py ...`). Paths outside the project
 come only from `config.json` (copy of `config.example.json`).
 
+The short version, with a diagram and where it usually breaks: `docs/MERGE-FROM-FIREFOX.md`.
+
 ## Words used here
 
 - **official Firefox**: Mozilla's own build for Windows (a folder with `firefox.exe`) or Linux

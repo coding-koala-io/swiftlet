@@ -2,7 +2,7 @@
  {
   "name": "base",
   "dir": "patches/00-base",
-  "sha256": "8c5491663048c31d39c1969d42aace78c95e2853580bea5c7cdab0c42939d713",
+  "sha256": "144c9dff6821f7e61928f5260146bbb1c490dd33e423888970e536f59af5c5bf",
   "came_from": "ai-control (src-ai working files, frozen 24 Dec 2026)",
   "group": "ai",
   "purpose": "Built-in AI control: an agent connects through the helper swiftlet-agent.exe, off until switched on, only from this PC, each client approved, visible sign and stop button.",
@@ -729,6 +729,243 @@
     "upstream": "upstream/source (Linux copy)",
     "what": "tests only: test_AIControl_lifecycle.js checks a symbolic link in place of the folder on Linux (was: returned without a check, Windows junction only); test_HttpListener_send.js uses 12 MiB on Linux for the answer that does not fit the socket (Linux takes about 10 MiB per local connection into its own buffers, so 4 MiB never stayed waiting); product files unchanged"
    }
+  ]
+ },
+ {
+  "name": "light",
+  "dir": "patches/18-light",
+  "sha256": "ed86b07c0fa502d4d67c6b7840af135f4ef30e881443ae7cc8eb5c24f7d6e7b8",
+  "came_from": "lighter look (27 Dec 2026)",
+  "group": "light",
+  "purpose": "Lighter look: compact, flat, neutral bars without the colour gradient; the account, all-tabs and extensions buttons show only when they are needed; no sidebar button by default (size and sidebar button can be chosen in Customize Toolbar).",
+  "achieves": "Browser bars 72 px high instead of 84 (Linux: 73 instead of 85); 6 toolbar buttons at start instead of 9.",
+  "tests": [
+   "a.light.look"
+  ]
+ },
+ {
+  "name": "notrace",
+  "dir": "patches/19-notrace",
+  "sha256": "a9d4b4b410673ec97b95e24f99e7fed3ba0749f8d6e29f50ac261d264b776714",
+  "came_from": "Mozilla trace audit (27 Dec 2026)",
+  "group": "brand",
+  "purpose": "No needless trace of Mozilla: files Swiftlet has no use for are left out; no terms window, crash reports, certificate test connection or backup addresses by default; no Mozilla codes in search addresses, no Mozilla bookmarks, logos, promotions or help links; neutral texts. Sync, the safety lists and add-ons stay.",
+  "achieves": "14 Mozilla files fewer on Windows; no screen a user meets names Mozilla or Firefox, except sync and the \"Based on\" line.",
+  "tests": [
+   "a.notrace.check",
+   "a.notrace.screens"
+  ],
+  "files": [
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/br-kit-with-heart.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/br-kit-with-heart.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/mr-kit-smart-window.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/mr-kit-smart-window.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/activity-stream/data/content/assets/splash-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/activity-stream/data/content/assets/splash-logo.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/aiwindow/assets/agent-watch-kit.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/aiwindow/assets/agent-watch-kit.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/aiwindow/assets/aitab-error-kit.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/aiwindow/assets/aitab-error-kit.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/aiwindow/assets/kit.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/aiwindow/assets/kit.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/assets/focus-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/assets/focus-logo.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/assets/moz-vpn.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/assets/moz-vpn.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/assets/vpn-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/assets/vpn-logo.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/default-bookmarks.html",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/default-bookmarks.html",
+    "sha256": "5e06dbe9f63be0c1034985c084c1e72a29a2fd04c705dc37b40eda70a9cec807"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/ipprotection/assets/cfr-mozilla-vpn-dark.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/ipprotection/assets/cfr-mozilla-vpn-dark.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/ipprotection/assets/cfr-mozilla-vpn-light.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/ipprotection/assets/cfr-mozilla-vpn-light.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/ipprotection/assets/mozilla-vpn-promo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/ipprotection/assets/mozilla-vpn-promo.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/ipprotection/assets/vpn-settings-get-started.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/ipprotection/assets/vpn-settings-get-started.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/firefox-enterprise.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/firefox-enterprise.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/lockwise.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/lockwise.svg",
+    "sha256": "787aec020ec8990de7fedb9084c024738f50a9c9ea45e02ee9b67e7a06e8c841"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/vpn-promo-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/vpn-promo-logo.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/logos/vpn.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/logos/vpn.svg",
+    "sha256": "9ee95d6c2451256a5f8f7bffa21184eba093b07312c54ce763ffcceab968d5dc"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/content/browser/preferences/more-from-mozilla-qr-code-simple.svg",
+    "file": "files/browser/omni.ja/chrome/browser/content/browser/preferences/more-from-mozilla-qr-code-simple.svg",
+    "sha256": "2fa6ea507e901f14e4750823c2b2fe60350cdd6acb9dc8db78a740cdd3a08f86"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/preferences/mozilla-16.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/preferences/mozilla-16.svg",
+    "sha256": "201577fdca35b5361d596c3f82859c48333507d44aa57709e51adac8efe9502a"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/preferences/mozilla-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/preferences/mozilla-logo.svg",
+    "sha256": "21ebe1b71612ec292a62c7d01a66eac210ae6ac08a79b8e21858d63113776cb4"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/preferences/vpn-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/preferences/vpn-logo.svg",
+    "sha256": "e14c0e2fea90e33979590453b4072d59e6d7e96f1b45f69a65ed426a740cacb4"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/privatebrowsing/pbm-logo.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/privatebrowsing/pbm-logo.svg",
+    "sha256": "37b5e05738c006b1677aa64613ddd56491e94bfd5b329794d7872f14f86517b4"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-fenix-nightly.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-fenix-nightly.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-fenix.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-fenix.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-firefox-aurora.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-firefox-aurora.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-firefox-beta.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-firefox-beta.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-firefox-logo.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-firefox-logo.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/aboutdebugging-firefox-nightly.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/aboutdebugging-firefox-nightly.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/devtools/skin/images/fox-smiling.svg",
+    "file": "files/browser/omni.ja/chrome/devtools/skin/images/fox-smiling.svg",
+    "sha256": "981d087bdfa32f69734233250e917c795ca11aa2118a842a45fb8e153eabec43"
+   },
+   {
+    "to": "loose",
+    "path": "browser/VisualElements/VisualElements_70.png",
+    "file": "files/loose/browser/VisualElements/VisualElements_70.png",
+    "sha256": "685b34e537d2d51f6c99ec48910eb85b3f75f1f0415715065a4f455b4eb4d644",
+    "platforms": [
+     "win"
+    ]
+   },
+   {
+    "to": "omni.ja",
+    "entry": "chrome/toolkit/content/global/ml/mozilla-logo.webp",
+    "file": "files/omni.ja/chrome/toolkit/content/global/ml/mozilla-logo.webp",
+    "sha256": "8ec1bc76308f075a1e7aed6d4739a73592c6858de5eb718ac57c267650aac71c"
+   }
+  ]
+ },
+ {
+  "name": "wintrace",
+  "dir": "patches/20-wintrace",
+  "sha256": "5225e9d8784b42f4015da27637039218ad130d552581b292a934b63bdb4e916f",
+  "came_from": "Mozilla trace audit (27 Dec 2026)",
+  "group": "brand",
+  "purpose": "Windows only: Mozilla's installer settings are not copied into the registry (Software\\Mozilla\\Firefox\\Installer); only Mozilla's own installer reads them.",
+  "achieves": "One registry key fewer named after Mozilla at each start.",
+  "tests": [
+   "a.notrace.check"
+  ],
+  "platforms": [
+   "win"
   ]
  }
 ]

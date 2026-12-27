@@ -1,0 +1,15 @@
+diff --git a/browser/components/installerprefs/InstallerPrefs.sys.mjs b/browser/components/installerprefs/InstallerPrefs.sys.mjs
+index dd76d44f354b23efd523728d1ddb594cf1cce82c..bc68323367e11bec3ddf27aa1f2e41a3d2ed5bbb 100644
+--- a/browser/components/installerprefs/InstallerPrefs.sys.mjs
++++ b/browser/components/installerprefs/InstallerPrefs.sys.mjs
+@@ -29,7 +29,9 @@ const INSTALLER_PREFS_BRANCH = "installer.";
+ // current use (e.g., currently active experiments).
+ // Only add prefs to this list which are in INSTALLER_PREFS_BRANCH;
+ // any others will be ignored.
+-const INSTALLER_PREFS_LIST = ["installer.taskbarpin.win10.enabled"];
++// Own name: none, so no key under Software\Mozilla\Firefox\Installer is written (it is read
++// only by Mozilla's own installer, which is not used here).
++const INSTALLER_PREFS_LIST = [];
+ 
+ import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+ 

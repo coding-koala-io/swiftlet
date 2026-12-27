@@ -63,28 +63,6 @@ pub fn valid_client_name(s: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-' || *c == b'_')
 }
 
-fn default_ini_paths() -> Vec<PathBuf> {
-    let mut v = Vec::new();
-    #[cfg(windows)]
-    if let Some(a) = std::env::var_os("APPDATA") {
-        v.push(PathBuf::from(a).join("Mozilla").join("Firefox").join("profiles.ini"));
-    }
-    #[cfg(unix)]
-    {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let xdg = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| home.as_ref().map(|h| h.join(".config")));
-        if let Some(x) = xdg {
-            v.push(x.join("mozilla").join("firefox").join("profiles.ini"));
-        }
-        if let Some(h) = home {
-            v.push(h.join(".mozilla").join("firefox").join("profiles.ini"));
-        }
-    }
-    v
-}
-
 struct IniProfile {
     name: String,
     dir: PathBuf,
@@ -147,15 +125,12 @@ pub fn token_path(dir: &Path, client: &str) -> PathBuf {
 
 /// Picks the profile folder.
 /// 1. `--profile <folder>`: used as is.
-/// 2. `--profile <name>`: the profile with that Name (or folder name) in profiles.ini.
-/// 3. Otherwise: the only profile that has a token file for this client.
+/// 2. `--profile <name>`: the profile with that Name (or folder name) in `--profiles-ini`.
+/// 3. Otherwise: the only profile in `--profiles-ini` that has a token file for this client.
+/// Never the profile list of an installed Mozilla Firefox: that is another browser.
 pub fn find_profile(cfg: &Config) -> Result<PathBuf, Problem> {
-    let inis = match &cfg.profiles_ini {
-        Some(p) => vec![p.clone()],
-        None => default_ini_paths(),
-    };
     let mut all: Vec<IniProfile> = Vec::new();
-    for ini in &inis {
+    if let Some(ini) = &cfg.profiles_ini {
         for p in parse_profiles_ini(ini) {
             if !all.iter().any(|q| q.dir == p.dir) {
                 all.push(p);

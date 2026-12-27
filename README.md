@@ -3,15 +3,17 @@
 **Based on Mozilla Firefox source code. Not made by, affiliated with or endorsed by Mozilla.**
 "Firefox" is Mozilla's trademark and is used here only to say what Swiftlet is built from.
 
-**Version 0.1.0, an early version.** 0.1.0 needs Firefox 162.0.2. Expect rough edges; please
+**Version 0.1.1, an early version.** 0.1.1 needs Firefox 162.0.2. Expect rough edges; please
 report problems (see "Report a problem" below).
 
 Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and less processor
 time, blocks ads, and has a built-in AI control that an AI app on your own computer can use, but
 only when you turn it on.
 
+![Swiftlet showing its own project page](docs/images/page-light.png)
+
 Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
-`swiftlet-0.1.0-windows-x64.zip`, `swiftlet-0.1.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+`swiftlet-0.1.1-windows-x64.zip`, `swiftlet-0.1.1-linux-x86_64.tar.xz` and `SHA256SUMS`.
 
 ## What it is, and what it is not
 
@@ -28,7 +30,15 @@ Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releas
   - fewer background jobs and no partner or reporting services at start;
   - an ad list, made on your PC from public lists;
   - the AI control (off until you turn it on);
+  - a lighter look: lower, flat bars and fewer buttons;
   - its own name and icon.
+
+The same page in Firefox and in Swiftlet:
+
+![The top bars of Firefox and Swiftlet compared](docs/images/bars-compared.png)
+
+Firefox's size and the sidebar button are one choice away: right-click the toolbar, Customize
+Toolbar.
 
 ## Measured numbers
 
@@ -71,7 +81,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 ## What you need
 
 - **Windows 10 or 11, 64-bit**, or **Linux x86_64**.
-- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.1.0 needs
+- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.1.1 needs
   Firefox 162.0.2. Each release says its Firefox version in its release notes and in
   `CHANGELOG.md`; the file name holds only Swiftlet's own version.
   - Windows: the normal installed Firefox (`C:\Program Files\Mozilla Firefox`).
@@ -91,7 +101,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 `SHA256SUMS` (on the Releases page) holds the SHA-256 of each release file. Put it in the same
 folder as the file you downloaded, then:
 
-- Windows (PowerShell): `Get-FileHash .\swiftlet-0.1.0-windows-x64.zip -Algorithm SHA256`
+- Windows (PowerShell): `Get-FileHash .\swiftlet-0.1.1-windows-x64.zip -Algorithm SHA256`
   and compare the result with the line for that file in `SHA256SUMS` (the case of the letters
   does not matter).
 - Linux: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK` for your file.
@@ -117,7 +127,8 @@ Swiftlet now has:
   Only you, SYSTEM and Administrators can open it;
 - a "Swiftlet" shortcut on your desktop and in your Start menu.
 
-No administrator rights, no registry changes, and it is not made your default browser.
+No administrator rights, and it is not made your default browser. Mozilla's program notes a few
+start times for its folder in your own part of the Windows registry; uninstalling removes them.
 Options: `-Target "<folder>"` for another folder, `-Firefox "<folder>"` if Firefox is elsewhere,
 `-Python "<folder of python.exe>"`, `-NoShortcuts`. `-Help` lists them all. Installing again
 keeps your profile.
@@ -169,9 +180,20 @@ be undone. Swiftlet must be closed first.
 
 ## Connect an AI app
 
-1. In Swiftlet, click the "AI control" button in the toolbar, or open `about:ai-control`.
-2. Turn AI control on and pick your app. The page shows the exact command or settings block,
-   with your folders filled in. Copy it from there. It never contains a key.
+1. In Swiftlet, click the "AI control" button in the toolbar.
+2. Click **Connect** next to your app.
+3. Restart the AI app, or start a new session in it.
+
+That is all, and it stays that way after a restart. Connect adds Swiftlet to the settings of that
+app, approves it and turns AI control on. The list shows the AI apps found on this computer.
+
+![The AI control panel before and after Connect, and in dark mode](docs/images/ai-connect.png)
+
+To do it by hand, or for another app:
+
+1. In that panel click "Other apps and settings" (or open `about:ai-control`) and turn AI control on.
+2. Pick your app. The page shows the exact command or settings block, with your folders filled in.
+   Copy it from there. It never contains a key.
 3. With the default folders it looks like this:
    - Claude Code, Windows:
 
@@ -183,16 +205,20 @@ be undone. Swiftlet must be closed first.
 
    - On Linux the helper is `~/.local/opt/swiftlet/firefox/swiftlet-agent` and the profile
      `~/.local/share/swiftlet/profile`.
-4. Restart the AI app. Each new app must be approved once in Swiftlet.
+4. Restart the AI app. An app connected by hand must be approved once in Swiftlet.
 
 While the AI is connected, Swiftlet shows a visible sign and a stop button. Before paying or
 sending anything, the AI must ask you. The AI cannot open addresses on your own PC (localhost and
 the like) unless you list them in the hidden setting `browser.aicontrol.allowedLocalAddresses`
 (about:config, for example `127.0.0.1:3000,localhost:3000`).
 
-Tested: Claude Code controlling Swiftlet through this helper, started with a temporary connection.
-Not tested with the real apps: the `claude mcp add` command itself, Codex, and other apps (only
-the helper with a test client).
+Tested with the real apps (27 Dec 2026, Windows): Claude Code and Codex each read a table, filled
+in and sent a form, read a public site, and were refused a payment, after one click on Connect
+and a restart of Swiftlet. Claude Desktop and Antigravity are not tested with the real apps yet. Codex needs Swiftlet 0.1.1 or newer.
+
+![The AI control page](docs/images/ai-control.png)
+
+Without a window: `docs/HEADLESS.md`.
 
 ## What it still contacts
 
@@ -204,21 +230,30 @@ made no internet request we could see; official Firefox made 5):
   address bar, as in official Firefox.
 - **Google Safe Browsing**, to warn about dangerous sites and downloads, through the key built
   into Mozilla's Firefox (`safebrowsing.googleapis.com`, `sb-ssl.google.com`). It stays on.
-- **Crash reports to Mozilla**, only if Firefox's crash window appears and you send one (in
-  Mozilla's crash window the box to send the report is ticked; untick it before you close the
-  window if you do not want to send), or if you tick "Automatically send crash reports" in the
-  welcome window. Swiftlet does not change the crash program, and does not ask about unsent
-  reports.
-- **Mozilla's Terms of Use and Privacy Notice** (`mozilla.org`), only if you open them from
-  the welcome window on first start. Pressing Continue there leaves usage reports off.
+- **Crash reports to Mozilla**: not from the Swiftlet shortcut, which switches Mozilla's crash
+  program off. If you start `firefox.exe` directly and it crashes, Mozilla's crash window can
+  appear; its box to send the report is ticked, so untick it if you do not want to send.
 - **The add-ons site** (`addons.mozilla.org` and its update check) when you look for, install
   or update add-ons, and Firefox's add-on block list.
 - **Mozilla account and sync** (`accounts.firefox.com`), only if you sign in.
 - **DRM**: when a site needs protected video, Firefox's plug-in check (`aus5.mozilla.org`) and
   the Widevine download from Google (Windows; DRM is off on Linux).
-- **Mozilla's settings server** for the security lists Firefox keeps up to date (for example
-  the add-on block list), from 2 minutes after start, at an idle moment.
+- **Mozilla's settings server** (`firefox.settings.services.mozilla.com` and its two helpers,
+  `firefox-settings-attachments.cdn.mozilla.net` and `content-signature-2.cdn.mozilla.net`) for
+  the safety lists: harmful add-ons, cancelled website certificates, tracker lists, leaked
+  passwords. A new profile fetches them at once; after that from 2 minutes after start, at an idle
+  moment. Without them these protections would stop being updated, so they stay.
+- **Mozilla's push server** (`push.services.mozilla.com`), only if you allow a website to send
+  notifications or sign in to sync.
+- **Encrypted name lookup** (Cloudflare or another provider Firefox chooses), only when Firefox
+  turns it on for your country, as in official Firefox.
 - **The ad lists**, from their publishers, at install and at each update.
+
+Where the name still shows: the About window says "Based on Mozilla Firefox" with its version, the
+licence page keeps Mozilla's notices (its licence asks for that), and websites are told
+"Firefox/162.0", because many sites refuse browsers they do not know. "Learn more" links to
+Mozilla's help pages are gone; "Get help" and "Feedback" open this project. The tools for web
+developers still link to Mozilla's documentation.
 
 Turned off: telemetry upload (also for Mozilla's crash program: no crash ping), studies and
 experiments, partner and sponsored suggestions, region lookup, captive-portal and connectivity
@@ -234,7 +269,8 @@ checks, and Firefox's own app update (Swiftlet updates by hand, see Update).
   libraries. Swiftlet does not fetch Mozilla's OpenH264 plug-in by itself. DRM video (some
   streaming sites) is off on Linux, as in official Firefox of the same build.
 - **Windows: Task Manager and file Properties still say Firefox**, because Mozilla's program
-  files are not changed. Shortcuts carry Swiftlet's icon.
+  files are not changed. Shortcuts carry Swiftlet's icon. For the same reason Mozilla's program
+  makes folders and registry entries under its own name (`Mozilla\Firefox`).
 - **Tabs sleep.** A sleeping tab reloads when shown; a form you had half filled in may be lost if
   the site does not keep it.
 
@@ -246,8 +282,9 @@ checks, and Firefox's own app update (Swiftlet updates by hand, see Update).
 
 ## For developers
 
-This folder is the source project. `CONTRIBUTING.md` says how to build and test it, `UPDATE.md`
-how to move it to a new Firefox version, `THIRD-PARTY.md` lists the parts made by others, and
+This folder is the source project. `CONTRIBUTING.md` says how to build and test it, `docs/ARCHITECTURE.md`
+how the parts fit together, `docs/MERGE-FROM-FIREFOX.md` and `UPDATE.md` how to move it to a new
+Firefox version, `THIRD-PARTY.md` lists the parts made by others, and
 `SECURITY.md` says how to report a security problem, `RELEASING.md` how a release is made.
 
 ## Licence

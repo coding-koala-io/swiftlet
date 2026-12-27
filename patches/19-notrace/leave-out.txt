@@ -1,0 +1,24 @@
+Mozilla files Swiftlet has no use for (paths relative to the Firefox folder; the reason after
+two or more spaces). A file that is not in Mozilla's Linux folder is simply not there.
+private_browsing.exe  starts a Firefox private window from its own pinned button
+private_browsing.VisualElementsManifest.xml  Start-menu tile of that program (Firefox pictures)
+firefox.VisualElementsManifest.xml  Start-menu tile of a shortcut to firefox.exe; ours has its own icon
+browser/VisualElements/PrivateBrowsing_70.png  Firefox picture
+browser/VisualElements/PrivateBrowsing_150.png  Firefox picture
+browser/VisualElements/VisualElements_150.png  Firefox picture
+browser/VisualElements/VisualElements_70.png  Firefox picture in Windows notifications; our bird takes its place
+desktop-launcher/desktop-launcher.exe  opens the installed official Firefox
+nmhproxy.exe  lets Chrome's Firefox Bridge add-on open Firefox; the bridge is off
+msixcomserver.dll  only for the Microsoft Store package
+installation_dir_layout/versioned/InstallationDirLayout.dll  only for Mozilla's updater
+update-settings.ini  names the update channel firefox-mozilla-release for Mozilla's updater
+precomplete  file list for Mozilla's updater
+removed-files  file list for Mozilla's updater
+platform.ini  build facts for Mozilla's test tools
+
+Linux (the same by their Linux names):
+update-settings.ini  names the update channel for Mozilla's updater
+precomplete  file list for Mozilla's updater
+removed-files  file list for Mozilla's updater
+platform.ini  build facts for Mozilla's test tools
+distribution/distribution.ini  makes the About window say "Mozilla Firefox Official Build"

@@ -6396,10 +6396,10 @@ index 0000000000000000000000000000000000000000..4d211ef5a89197d9a293b85cfe7b0021
 +}
 diff --git a/browser/components/aicontrol/MCPServer.sys.mjs b/browser/components/aicontrol/MCPServer.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..18495d9ce970d02da4e5ffffad6c8ab960c5159c
+index 0000000000000000000000000000000000000000..9adaa2ec70d9048f9016029d41d1a0b014c6859e
 --- /dev/null
 +++ b/browser/components/aicontrol/MCPServer.sys.mjs
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,642 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -6454,6 +6454,11 @@ index 0000000000000000000000000000000000000000..18495d9ce970d02da4e5ffffad6c8ab9
 +
 +// Legacy clients older than 2025-06-18 do not send MCP-Protocol-Version.
 +const VERSION_WITHOUT_HEADER = "2025-03-26";
++
++// The 2026-07-28 revision requires both in the results of server/discover and
++// tools/list; Codex refuses the connection without them. The tool list can
++// change at any time, so nothing may be kept.
++const NOT_CACHED = Object.freeze({ ttlMs: 0, cacheScope: "private" });
 +
 +const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
 +const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
@@ -6880,9 +6885,13 @@ index 0000000000000000000000000000000000000000..18495d9ce970d02da4e5ffffad6c8ab9
 +          supportedVersions: [...SUPPORTED_VERSIONS],
 +          capabilities: this.#capabilities(),
 +          instructions: this.#instructions,
++          ...NOT_CACHED,
 +        };
 +      case "tools/list":
-+        return this.#listTools(params);
++        return {
++          ...this.#listTools(params),
++          ...(context.modern ? NOT_CACHED : {}),
++        };
 +      case "tools/call":
 +        return this.#callTool(message.id, params, context);
 +    }
@@ -9990,10 +9999,10 @@ index 0000000000000000000000000000000000000000..78b0e99964ea650797623f066aa2e24b
 +    content/browser/aicontrol/setup/aboutAIControl.css   (setup/aboutAIControl.css)
 diff --git a/browser/components/aicontrol/moz.build b/browser/components/aicontrol/moz.build
 new file mode 100644
-index 0000000000000000000000000000000000000000..59984e567eacafe41cd131e6159d37bd71f2cc20
+index 0000000000000000000000000000000000000000..7ab424041af023cdb36578e713dbf527946b8452
 --- /dev/null
 +++ b/browser/components/aicontrol/moz.build
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,47 @@
 +# This Source Code Form is subject to the terms of the Mozilla Public
 +# License, v. 2.0. If a copy of the MPL was not distributed with this
 +# file, You can obtain one at http://mozilla.org/MPL/2.0/.
@@ -10012,6 +10021,7 @@ index 0000000000000000000000000000000000000000..59984e567eacafe41cd131e6159d37bd
 +    "HttpListener.sys.mjs",
 +    "MCPServer.sys.mjs",
 +    "setup/AboutAIControl.sys.mjs",
++    "setup/ConnectApps.sys.mjs",
 +    "setup/SetupCommands.sys.mjs",
 +    "ToolRegistry.sys.mjs",
 +    "tools/ActionPolicy.sys.mjs",
@@ -10127,9 +10137,328 @@ index 0000000000000000000000000000000000000000..8ff30c018e0d4df344e326fe4330daca
 +  registrar.registerFactory(CLASS_ID, "about:ai-control", CONTRACT, Factory);
 +  return true;
 +}
+diff --git a/browser/components/aicontrol/setup/ConnectApps.sys.mjs b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a87a9c2bff4856380adfa6a2161f30a91ea27dc4
+--- /dev/null
++++ b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
+@@ -0,0 +1,313 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * "Connect" in the AI control panel: finds the AI apps on this computer and
++ * adds the browser to one of them, so that the user copies nothing.
++ *
++ * Only AIControlUI.connectApp() uses this, after the user's own click on the
++ * button that names the app. Nothing here runs by itself.
++ *
++ * - Claude Code and Codex are asked to do it with their own command
++ *   ("mcp add"), so their settings files are only written by themselves.
++ * - Claude Desktop and Antigravity have no such command: one entry is added
++ *   to the "mcpServers" of their JSON file and everything else in it stays. A
++ *   file that is not plain JSON is left alone and the user gets an error.
++ *
++ * Program and arguments are passed as a list, never through a shell. No key
++ * is part of them (SetupCommands.sys.mjs).
++ */
++
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  APPS: "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs",
++  SERVER_NAME:
++    "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs",
++  Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
++  agentArgs:
++    "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const WIN = AppConstants.platform == "win";
++/** Longest time an app's own command may take. */
++const COMMAND_TIMEOUT_MS = 60000;
++
++async function exists(path) {
++  try {
++    return await IOUtils.exists(path);
++  } catch (e) {
++    // Not an absolute path, for example a damaged entry in PATH.
++    return false;
++  }
++}
++
++/**
++ * Run a program and wait for its end.
++ *
++ * @param {string[]} command
++ *     Full path of the program, then its arguments.
++ * @param {string} workdir
++ * @returns {Promise<{exitCode: number, output: string}>}
++ */
++async function runProgram([command, ...args], workdir) {
++  const proc = await lazy.Subprocess.call({
++    command,
++    arguments: args,
++    stderr: "stdout",
++    workdir,
++  });
++  proc.stdin.close().catch(() => {});
++  let timedOut = false;
++  const timer = lazy.setTimeout(() => {
++    timedOut = true;
++    proc.kill(0);
++  }, COMMAND_TIMEOUT_MS);
++  try {
++    let output = "";
++    for (let text; (text = await proc.stdout.readString()); ) {
++      output = (output + text).slice(-4000);
++    }
++    const { exitCode } = await proc.wait();
++    if (timedOut) {
++      throw new Error("The app's command did not end in time");
++    }
++    return { exitCode, output };
++  } finally {
++    lazy.clearTimeout(timer);
++  }
++}
++
++export class AppConnector {
++  #appData;
++  #home;
++  #localAppData;
++  #path;
++  #run;
++
++  /**
++   * @param {object} [options]
++   *     All for tests; the defaults are this computer's.
++   * @param {string} [options.home]
++   * @param {string} [options.appData]
++   * @param {string} [options.localAppData]
++   * @param {string} [options.path]
++   *     The PATH to search for programs.
++   * @param {function(string[], string): Promise} [options.run]
++   */
++  constructor({
++    home = Services.dirsvc.get("Home", Ci.nsIFile).path,
++    appData = WIN
++      ? Services.env.get("APPDATA")
++      : Services.env.get("XDG_CONFIG_HOME") || PathUtils.join(home, ".config"),
++    localAppData = WIN ? Services.env.get("LOCALAPPDATA") : "",
++    path = Services.env.get("PATH"),
++    run = runProgram,
++  } = {}) {
++    this.#home = home;
++    this.#appData = appData;
++    this.#localAppData = localAppData;
++    this.#path = path;
++    this.#run = run;
++  }
++
++  /**
++   * The AI apps found on this computer, in the order of APPS.
++   *
++   * @returns {Promise<Array<{id: string, name: string}>>}
++   */
++  async installed() {
++    const found = await Promise.all(lazy.APPS.map(app => this.#target(app.id)));
++    return lazy.APPS.filter((_app, i) => found[i]).map(({ id, name }) => ({
++      id,
++      name,
++    }));
++  }
++
++  /**
++   * Add the browser to an app, or bring its entry up to date.
++   *
++   * @param {string} id
++   *     Id of one of APPS.
++   * @param {object} helper
++   * @param {string} helper.agentPath
++   * @param {string} helper.profileDir
++   */
++  async connect(id, { agentPath, profileDir }) {
++    const target = await this.#target(id);
++    if (!target) {
++      throw new Error("The app was not found on this computer");
++    }
++    const args = lazy.agentArgs(id, profileDir);
++    if (target.file) {
++      await this.#addToFile(target.file, { command: agentPath, args });
++      return;
++    }
++    const name = lazy.SERVER_NAME;
++    const add = [...target.command, "mcp", "add"];
++    if (id == "claude-code") {
++      add.push("--transport", "stdio", "--scope", "user");
++    }
++    add.push(name, "--", agentPath, ...args);
++    let result = await this.#run(add, this.#home);
++    if (result.exitCode && id == "claude-code" && /already exists/i.test(result.output)) {
++      // Claude Code does not replace an entry (Codex does). The old one may
++      // name another folder.
++      await this.#run(
++        [...target.command, "mcp", "remove", name, "--scope", "user"],
++        this.#home
++      );
++      result = await this.#run(add, this.#home);
++    }
++    if (result.exitCode) {
++      throw new Error(result.output.trim().slice(-200) || `exit code ${result.exitCode}`);
++    }
++  }
++
++  /** How to reach an app: { command } or { file }, or null: not installed. */
++  async #target(id) {
++    switch (id) {
++      case "claude-code": {
++        const command =
++          (await this.#findProgram("claude", "@anthropic-ai/claude-code/bin/claude.exe")) ??
++          (await this.#claudeOfDesktopApp());
++        return command && { command };
++      }
++      case "codex": {
++        const command = await this.#findProgram("codex", "@openai/codex/bin/codex.js");
++        return command && { command };
++      }
++      case "claude-desktop": {
++        const folder = this.#appData && PathUtils.join(this.#appData, "Claude");
++        const file = folder && PathUtils.join(folder, "claude_desktop_config.json");
++        return file && (await exists(file)) ? { file } : null;
++      }
++      case "antigravity": {
++        const gemini = PathUtils.join(this.#home, ".gemini");
++        const file = PathUtils.join(gemini, "config", "mcp_config.json");
++        const signs = [file, PathUtils.join(gemini, "antigravity")];
++        if (this.#localAppData) {
++          signs.push(PathUtils.join(this.#localAppData, "Programs", "Antigravity"));
++        }
++        for (const sign of signs) {
++          if (await exists(sign)) {
++            return { file };
++          }
++        }
++      }
++    }
++    return null;
++  }
++
++  /**
++   * Find a command line app.
++   *
++   * On Windows npm puts a .cmd file in PATH, which only a shell can run;
++   * the program it starts is used instead.
++   *
++   * @param {string} name
++   * @param {string} npmFile
++   *     What npm's .cmd file starts, below node_modules.
++   * @returns {Promise<string[]|null>}
++   *     Program and first arguments.
++   */
++  async #findProgram(name, npmFile) {
++    const dirs = String(this.#path)
++      .split(WIN ? ";" : ":")
++      .map(dir => dir.trim().replace(/^"(.*)"$/, "$1"))
++      .filter(dir => PathUtils.isAbsolute(dir));
++    const local = PathUtils.join(this.#home, ".local", "bin");
++    for (const dir of [...dirs, local]) {
++      const program = PathUtils.join(dir, WIN ? `${name}.exe` : name);
++      if (await exists(program)) {
++        return [program];
++      }
++      if (WIN && (await exists(PathUtils.join(dir, `${name}.cmd`)))) {
++        const file = PathUtils.join(dir, "node_modules", ...npmFile.split("/"));
++        if (!(await exists(file))) {
++          continue;
++        }
++        if (!file.endsWith(".js")) {
++          return [file];
++        }
++        for (const nodeDir of [dir, ...dirs]) {
++          const node = PathUtils.join(nodeDir, "node.exe");
++          if (await exists(node)) {
++            return [node, file];
++          }
++        }
++      }
++    }
++    return null;
++  }
++
++  /** Claude Desktop brings its own Claude Code, in a folder per version. */
++  async #claudeOfDesktopApp() {
++    if (!this.#appData) {
++      return null;
++    }
++    const root = PathUtils.join(this.#appData, "Claude", "claude-code");
++    let folders;
++    try {
++      folders = await IOUtils.getChildren(root);
++    } catch (e) {
++      return null;
++    }
++    const version = path => PathUtils.filename(path);
++    folders = folders
++      .filter(path => /^\d+(\.\d+)+$/.test(version(path)))
++      .sort((a, b) => Services.vc.compare(version(b), version(a)));
++    for (const folder of folders) {
++      const program = PathUtils.join(folder, WIN ? "claude.exe" : "claude");
++      if (await exists(program)) {
++        return [program];
++      }
++    }
++    return null;
++  }
++
++  async #addToFile(path, server) {
++    let settings = {};
++    let permissions = 0o600;
++    if (await exists(path)) {
++      if (!WIN) {
++        // Write the file itself, not a link to it.
++        const file = await IOUtils.getFile(path);
++        file.normalize();
++        path = file.path;
++      }
++      ({ permissions } = await IOUtils.stat(path));
++      const text = (await IOUtils.readUTF8(path)).replace(/^\uFEFF/, "");
++      try {
++        settings = text.trim() ? JSON.parse(text) : {};
++      } catch (e) {
++        settings = null;
++      }
++    }
++    const isObject = v => !!v && typeof v == "object" && !Array.isArray(v);
++    if (!isObject(settings) || !isObject((settings.mcpServers ??= {}))) {
++      throw new Error("The app's settings file has an unknown format; it was not changed");
++    }
++    settings.mcpServers[lazy.SERVER_NAME] = server;
++    await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true });
++    // The whole file or nothing, and never readable for more people than
++    // before: it can hold keys of other servers.
++    const temp = `${path}.swiftlet-new`;
++    try {
++      await IOUtils.writeUTF8(temp, "");
++      if (!WIN) {
++        await IOUtils.setPermissions(temp, permissions, false);
++      }
++      await IOUtils.writeUTF8(temp, `${JSON.stringify(settings, null, 2)}\n`);
++      await IOUtils.move(temp, path);
++    } catch (e) {
++      await IOUtils.remove(temp, { ignoreAbsent: true }).catch(() => {});
++      throw e;
++    }
++  }
++}
 diff --git a/browser/components/aicontrol/setup/SetupCommands.sys.mjs b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f4d3b9c3ebba88d002d7848362481ca3528d1c3
+index 0000000000000000000000000000000000000000..334eb1e81ddc3da99f7bbee91adf39e5d2f11de9
 --- /dev/null
 +++ b/browser/components/aicontrol/setup/SetupCommands.sys.mjs
 @@ -0,0 +1,197 @@
@@ -10139,8 +10468,8 @@ index 0000000000000000000000000000000000000000..1f4d3b9c3ebba88d002d7848362481ca
 +
 +/**
 + * The setup text about:ai-control shows for each AI app: one command to
-+ * run, or one settings block to paste. The browser never writes into an
-+ * app's settings itself.
++ * run, or one settings block to paste. (The "Connect" button of the toolbar
++ * panel does the same without copying: ConnectApps.sys.mjs.)
 + *
 + * Every text starts the helper swiftlet-agent.exe (beside firefox.exe) with
 + * --client <id> --profile <this profile's folder>. The helper reads the
@@ -18090,10 +18419,10 @@ index 0000000000000000000000000000000000000000..a4432e4f0e02aa017d2ce7848903d047
 +}
 diff --git a/browser/components/aicontrol/test/browser_ui/browser.toml b/browser/components/aicontrol/test/browser_ui/browser.toml
 new file mode 100644
-index 0000000000000000000000000000000000000000..fbadc02c38c99aca0387db2a8e967062569e8afb
+index 0000000000000000000000000000000000000000..91ce837d06afeab93ae03d596d10728378129f3a
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_ui/browser.toml
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +[DEFAULT]
 +head = "head.js"
 +prefs = [
@@ -18103,6 +18432,8 @@ index 0000000000000000000000000000000000000000..fbadc02c38c99aca0387db2a8e967062
 +  "full-screen-api.warning.timeout=0",
 +]
 +support-files = ["cases.sjs"]
++
++["browser_aicontrol_ui_connect.js"]
 +
 +["browser_aicontrol_ui_mcp.js"]
 +
@@ -18115,6 +18446,165 @@ index 0000000000000000000000000000000000000000..fbadc02c38c99aca0387db2a8e967062
 +["browser_aicontrol_ui_windows.js"]
 +
 +["browser_aicontrol_ui_wins.js"]
+diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c773fcfb962461ab5296330aac5657b31edda4b8
+--- /dev/null
++++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js
+@@ -0,0 +1,153 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// The panel connects an AI app with one click, for good. A stand-in for the
++// connector is used, so no AI app of this computer is touched.
++
++const { getClientStore } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/Clients.sys.mjs"
++);
++const PREFS = ["enabled", "keepOn", "paused", "disconnected"].map(p => `browser.aicontrol.${p}`);
++const store = getClientStore();
++
++class FakeConnector {
++  calls = [];
++  error = null;
++  async installed() {
++    return [CLAUDE, CODEX];
++  }
++  async connect(id, helper) {
++    this.calls.push({ id, ...helper });
++    await this.hold;
++    if (this.error) {
++      throw this.error;
++    }
++  }
++}
++
++async function reset() {
++  await closePanel();
++  await AIControl.stop();
++  for (const pref of PREFS) {
++    Services.prefs.clearUserPref(pref);
++  }
++  for (const { id } of await store.list()) {
++    await store.revoke(id);
++  }
++  const connector = new FakeConnector();
++  AIControlUI.connector = connector;
++  return connector;
++}
++
++const row = (view, id) => view.querySelector(`#${VIEW_ID}-setup li[data-app="${id}"]`);
++const connectButton = (view, id) => row(view, id)?.querySelector('[data-action="connect"]');
++
++add_setup(function () {
++  ensureButtonPlaced();
++  registerCleanupFunction(async () => {
++    await reset();
++    AIControlUI.connector = null;
++  });
++});
++
++add_task(async function test_one_click() {
++  const connector = await reset();
++  let release;
++  connector.hold = new Promise(resolve => (release = resolve));
++  const view = await openPanel();
++  await waitFor(() => connectButton(view, "claude-code"), "Connect button");
++  Assert.equal(row(view, "claude-code").dataset.state, "new", "not connected yet");
++  Assert.equal(connector.calls.length, 0, "nothing happens by itself");
++  Assert.ok(!AIControl.running, "opening the panel does not turn AI control on");
++
++  await realClick(connectButton(view, "claude-code"));
++  await waitFor(() => connector.calls.length, "the app gets connected");
++  Assert.equal(row(view, "claude-code").dataset.state, "busy", "says that it is busy");
++  Assert.ok(connectButton(view, "claude-code").disabled, "no second click");
++  release();
++  await waitFor(() => row(view, "claude-code").dataset.state == "done", "done");
++
++  const [call] = connector.calls;
++  Assert.equal(call.id, "claude-code", "the right app");
++  Assert.equal(call.profileDir, PathUtils.profileDir, "this profile");
++  Assert.ok(PathUtils.filename(call.agentPath).startsWith("swiftlet-agent"), "the helper");
++  Assert.ok(AIControl.running, "AI control is on");
++  Assert.ok(Services.prefs.getBoolPref("browser.aicontrol.enabled"), "switched on");
++  Assert.ok(Services.prefs.getBoolPref("browser.aicontrol.keepOn"), "stays on after a restart");
++  const clients = await store.list();
++  Assert.deepEqual(clients.map(c => [c.id, c.approval]), [["claude-code", "always"]], "only this app is approved");
++  Assert.equal(AIControl.clients.decisionFor("claude-code"), "always", "no question for it");
++  Assert.equal(row(view, "codex").dataset.state, "new", "the other app is not connected");
++
++  const again = await openPanel();
++  await waitFor(() => row(again, "claude-code")?.dataset.state == "ready", "ready the next time");
++});
++
++add_task(async function test_keyboard() {
++  const connector = await reset();
++  const view = await openPanel();
++  const button = await waitFor(() => connectButton(view, "codex"), "Connect button");
++  await button.updateComplete;
++  button.focus();
++  pressKey(window, { key: "Enter", code: "Enter", keyCode: 13 });
++  await waitFor(() => row(view, "codex").dataset.state == "done", "connected with the Enter key");
++  Assert.equal(connector.calls[0].id, "codex", "the right app");
++});
++
++add_task(async function test_failure_leaves_nothing_behind() {
++  const connector = await reset();
++  connector.error = new Error("settings are locked");
++  const view = await openPanel();
++  await waitFor(() => connectButton(view, "codex"), "Connect button");
++  await realClick(connectButton(view, "codex"));
++  await waitFor(() => row(view, "codex").dataset.state == "failed", "failed");
++  await document.l10n.translateRoots();
++  Assert.stringContains(row(view, "codex").textContent, "settings are locked", "says why");
++  Assert.ok(!AIControl.running, "AI control stays off");
++  Assert.deepEqual(await store.list(), [], "no app is approved");
++  connector.error = null;
++  await realClick(connectButton(view, "codex"));
++  await waitFor(() => row(view, "codex").dataset.state == "done", "works the second time");
++});
++
++add_task(async function test_app_that_was_set_up_before() {
++  await reset();
++  await store.add({ id: "codex", name: "Codex" });
++  const view = await openPanel();
++  await waitFor(() => connectButton(view, "codex"), "Connect button");
++  Assert.equal(row(view, "codex").dataset.state, "new", "it would still ask, so Connect is offered");
++  await realClick(connectButton(view, "codex"));
++  await waitFor(() => row(view, "codex").dataset.state == "done", "connected");
++  Assert.equal((await store.list())[0].approval, "always", "it does not ask again");
++});
++
++add_task(async function test_connected_app_is_shown_once() {
++  await reset();
++  await startAIControl();
++  await callTool("ui_quick").promise;
++  const view = await openPanel();
++  await waitFor(() => row(view, "claude-code"), "the app that is not connected");
++  Assert.equal(view.querySelectorAll('li[data-app="codex"]').length, 1, "Codex once");
++  Assert.ok(!row(view, "codex"), "in the list of connected apps");
++  await closePanel();
++  await stopAIControl();
++});
++
++add_task(async function test_only_the_user_can_connect() {
++  const connector = await reset();
++  const view = await openPanel();
++  const button = await waitFor(() => connectButton(view, "codex"), "Connect button");
++  for (const event of [new MouseEvent("click", { view: window }), undefined]) {
++    const error = await AIControlUI.connectApp("codex", event).catch(e => e);
++    Assert.ok(
++      error instanceof UserInputRequiredError,
++      `refused without the user's click (${event ? "script-made event" : "no event"})`
++    );
++  }
++  button.click();
++  await wait(200);
++  Assert.equal(connector.calls.length, 0, "nothing was connected");
++  Assert.ok(!AIControl.running, "AI control stays off");
++});
 diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_mcp.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_mcp.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..6bf4f4327e9c3e79ce3c23092b6c44fa14c49d5e
@@ -19629,10 +20119,10 @@ index 0000000000000000000000000000000000000000..5849c52859e888ec03aa371bbcbc9459
 +});
 diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_wins.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_wins.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..5dda5107d00e012d5494b6e5c20b1d79b3d2fe05
+index 0000000000000000000000000000000000000000..c38398a4193300036ef9ac5b4461be15daccef69
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_wins.js
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,247 @@
 +/* Any copyright is dedicated to the Public Domain.
 + * http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -19735,11 +20225,11 @@ index 0000000000000000000000000000000000000000..5dda5107d00e012d5494b6e5c20b1d79
 +    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
 +  });
 +  await waitFor(
-+    () => tab.linkedBrowser.contentTitle == "Spinning page",
-+    "page loaded",
++    () => tab.linkedBrowser.contentTitle == "Busy page",
++    "page about to be busy",
 +    8000
 +  );
-+  // The script now keeps the page's process busy; reading the page waits.
++  // 200 ms after that title the script keeps the page's process busy; reading the page waits.
 +  await wait(1000);
 +  const reading = mcpSend(server, "tools/call", {
 +    name: "snapshot",
@@ -19768,6 +20258,44 @@ index 0000000000000000000000000000000000000000..5dda5107d00e012d5494b6e5c20b1d79
 +  );
 +  await resumeIn();
 +  gBrowser.removeTab(tab, { skipPermitUnload: true });
++  await stopAIControl();
++});
++
++// A window loads its notification bar on first use, so an older message can
++// arrive after a newer one. It must not stay beside it or in its place.
++add_task(async function test_a_late_banner_does_not_replace_paused() {
++  ensureButtonPlaced();
++  await stopAIControl();
++  await waitFor(() => !bannerIn(), "no message yet");
++  const box = window.gNotificationBox;
++  const append = box.appendNotification;
++  const late = Promise.withResolvers();
++  const appended = [];
++  box.appendNotification = function (...args) {
++    const ready = appended.length ? Promise.resolve() : late.promise;
++    const done = ready.then(() => append.apply(this, args));
++    appended.push(done);
++    return done;
++  };
++  registerCleanupFunction(() => delete box.appendNotification);
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  const server = makeMCPServer();
++  const calls = [mcpSend(server, "tools/call", { name: "ui_wait" })];
++  await waitFor(() => appended.length == 1, "the first message is on its way");
++  await waitFor(() => AIControl.tools.runningCalls.length == 1, "running");
++  await stopAndMeasure(calls, () => pressStopShortcut(window));
++  await waitFor(() => appended.length == 2, "the paused message is on its way");
++  await appended[1];
++  late.resolve();
++  await appended[0];
++  await waitFor(
++    () => box.allNotifications.filter(n => n.getAttribute("value") == BANNER_ID).length == 1,
++    "one message left"
++  );
++  Assert.ok((await bannerText()).includes("paused"), "it says paused");
++  delete box.appendNotification;
++  await resumeIn();
 +  await stopAIControl();
 +});
 +
@@ -19844,7 +20372,7 @@ index 0000000000000000000000000000000000000000..5dda5107d00e012d5494b6e5c20b1d79
 +});
 diff --git a/browser/components/aicontrol/test/browser_ui/cases.sjs b/browser/components/aicontrol/test/browser_ui/cases.sjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..a97fcf706b68c0494881997062ee9aa164e0b71f
+index 0000000000000000000000000000000000000000..d6a4e41875ca8e428db04f6dba82088cd0e211ff
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_ui/cases.sjs
 @@ -0,0 +1,56 @@
@@ -19895,7 +20423,7 @@ index 0000000000000000000000000000000000000000..a97fcf706b68c0494881997062ee9aa1
 +      response.write(
 +        PAGE(
 +          "Spinning page",
-+          `<p id="x">busy</p><script>setTimeout(() => { const end = Date.now() + ${ms}; while (Date.now() < end) {} document.title = "done"; }, 300);</script>`
++          `<p id="x">busy</p><script>setTimeout(() => { document.title = "Busy page"; setTimeout(() => { const end = Date.now() + ${ms}; while (Date.now() < end) {} document.title = "done"; }, 200); }, 300);</script>`
 +        )
 +      );
 +      return;
@@ -19906,10 +20434,10 @@ index 0000000000000000000000000000000000000000..a97fcf706b68c0494881997062ee9aa1
 +}
 diff --git a/browser/components/aicontrol/test/browser_ui/head.js b/browser/components/aicontrol/test/browser_ui/head.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..6197fd60c4420cd95b245d8164fd41cddfb22a6c
+index 0000000000000000000000000000000000000000..b448648853a4b2d0b98fea334835521d4a06f815
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_ui/head.js
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,428 @@
 +/* Any copyright is dedicated to the Public Domain.
 + * http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -19999,6 +20527,8 @@ index 0000000000000000000000000000000000000000..6197fd60c4420cd95b245d8164fd41cd
 +// results. The rules under test are the same: only the window the focus
 +// manager calls active gets them.
 +add_setup(async function () {
++  // The AI apps of this computer play no part in these tests.
++  AIControlUI.connector = { installed: async () => [] };
 +  Services.prefs.setBoolPref("focusmanager.testmode", true);
 +  registerCleanupFunction(() =>
 +    Services.prefs.clearUserPref("focusmanager.testmode")
@@ -23636,7 +24166,7 @@ index 0000000000000000000000000000000000000000..54eaeff1263c5bfe1d3d33fd5f137029
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_Clients.js b/browser/components/aicontrol/test/xpcshell/test_Clients.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7a53e86ce28d03603ae6b50a37d20b3545af604
+index 0000000000000000000000000000000000000000..49ad08a94646d25c3969040a15b0a124374859ce
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_Clients.js
 @@ -0,0 +1,212 @@
@@ -23851,6 +24381,223 @@ index 0000000000000000000000000000000000000000..d7a53e86ce28d03603ae6b50a37d20b3
 +    [["good", "Good", "ask"]],
 +    "Only well-formed entries are loaded, cleaned"
 +  );
++});
+diff --git a/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..cfb8e1d2ea88cb7c4b8347ec0ee16add310608b3
+--- /dev/null
++++ b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
+@@ -0,0 +1,211 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// "Connect" in the panel: which AI apps are found, and what is run or
++// written for each. Everything happens in temporary folders; the AI apps and
++// settings of this computer are never touched.
++
++const { AppConnector } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/setup/ConnectApps.sys.mjs"
++);
++const WIN = Services.appinfo.OS == "WINNT";
++const HELPER = {
++  agentPath: WIN ? "C:\\Our Browser\\swiftlet-agent.exe" : "/our browser/swiftlet-agent",
++  profileDir: WIN ? "C:\\my $profile%" : "/my $profile%",
++};
++const argsFor = id => ["--client", id, "--profile", HELPER.profileDir];
++
++let gNumber = 0;
++/** An empty computer: folders, and a connector that only sees them. */
++async function computer({ run } = {}) {
++  const root = await IOUtils.createUniqueDirectory(PathUtils.tempDir, `connect ${++gNumber}`);
++  registerCleanupFunction(() => IOUtils.remove(root, { recursive: true, ignoreAbsent: true }));
++  const at = (...parts) => PathUtils.join(root, ...parts);
++  const runs = [];
++  const connector = new AppConnector({
++    home: at("home"),
++    appData: at("appdata"),
++    localAppData: at("local"),
++    path: ["", "not a path", at("empty"), at("bin one"), at("bin2")].join(WIN ? ";" : ":"),
++    run:
++      run === undefined
++        ? async (command, workdir) => {
++            runs.push({ command, workdir });
++            return { exitCode: 0, output: "" };
++          }
++        : run ?? undefined,
++  });
++  await IOUtils.makeDirectory(at("home"));
++  const put = async (text, ...parts) => {
++    await IOUtils.makeDirectory(PathUtils.parent(at(...parts)), { ignoreExisting: true });
++    await IOUtils.writeUTF8(at(...parts), text);
++    return at(...parts);
++  };
++  return { at, connector, put, runs };
++}
++
++const ids = async connector => (await connector.installed()).map(a => a.id);
++
++add_task(async function test_nothing_installed() {
++  const { connector, runs } = await computer();
++  Assert.deepEqual(await ids(connector), [], "no app found");
++  await Assert.rejects(connector.connect("codex", HELPER), /not found/, "nothing to connect");
++  await Assert.rejects(connector.connect("something", HELPER), /not found/, "unknown app");
++  Assert.equal(runs.length, 0, "nothing was run");
++});
++
++add_task(async function test_programs_in_path() {
++  const { connector, put, runs, at } = await computer();
++  const claude = await put("x", "bin one", WIN ? "claude.exe" : "claude");
++  const codex = await put("x", "bin2", WIN ? "codex.exe" : "codex");
++  Assert.deepEqual(await ids(connector), ["claude-code", "codex"], "both found");
++  await connector.connect("claude-code", HELPER);
++  await connector.connect("codex", HELPER);
++  Assert.deepEqual(
++    runs[0].command,
++    [claude, "mcp", "add", "--transport", "stdio", "--scope", "user", "swiftlet", "--", HELPER.agentPath, ...argsFor("claude-code")],
++    "Claude Code's own command, for all its projects"
++  );
++  Assert.deepEqual(
++    runs[1].command,
++    [codex, "mcp", "add", "swiftlet", "--", HELPER.agentPath, ...argsFor("codex")],
++    "Codex's own command"
++  );
++  Assert.equal(runs[0].workdir, at("home"), "run in the home folder");
++});
++
++add_task(async function test_npm_on_windows() {
++  const { connector, put, runs } = await computer();
++  await put("x", "bin one", "claude.cmd");
++  await put("x", "bin one", "codex.cmd");
++  Assert.deepEqual(await ids(connector), [], "a .cmd file alone cannot be used");
++  if (!WIN) {
++    return;
++  }
++  const claude = await put("x", "bin one", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
++  const codex = await put("x", "bin one", "node_modules", "@openai", "codex", "bin", "codex.js");
++  Assert.deepEqual(await ids(connector), ["claude-code"], "Codex needs Node too");
++  const node = await put("x", "bin2", "node.exe");
++  Assert.deepEqual(await ids(connector), ["claude-code", "codex"], "both found");
++  await connector.connect("claude-code", HELPER);
++  await connector.connect("codex", HELPER);
++  Assert.equal(runs[0].command[0], claude, "the program itself, no shell");
++  Assert.deepEqual(runs[1].command.slice(0, 4), [node, codex, "mcp", "add"], "Node with Codex's script");
++});
++
++add_task(async function test_claude_code_of_the_desktop_app() {
++  const { connector, put, runs } = await computer();
++  const name = WIN ? "claude.exe" : "claude";
++  await put("x", "appdata", "Claude", "claude-code", "2.1.99", name);
++  const newest = await put("x", "appdata", "Claude", "claude-code", "2.1.355", name);
++  await put("x", "appdata", "Claude", "claude-code", "predownload-version", name);
++  await IOUtils.makeDirectory(PathUtils.join(PathUtils.parent(PathUtils.parent(newest)), "2.2.0"));
++  Assert.deepEqual(await ids(connector), ["claude-code"], "found");
++  await connector.connect("claude-code", HELPER);
++  Assert.equal(runs[0].command[0], newest, "the newest version that is there");
++});
++
++add_task(async function test_entry_exists_already() {
++  const calls = [];
++  const answers = [
++    { exitCode: 1, output: "MCP server swiftlet already exists in user config\n" },
++    { exitCode: 0, output: "Removed" },
++    { exitCode: 0, output: "Added" },
++  ];
++  const run = async command => {
++    calls.push(command.slice(1, 3).join(" "));
++    return answers[calls.length - 1];
++  };
++  const { connector, put } = await computer({ run });
++  await put("x", "bin2", WIN ? "claude.exe" : "claude");
++  await connector.connect("claude-code", HELPER);
++  Assert.deepEqual(calls, ["mcp add", "mcp remove", "mcp add"], "the old entry is replaced");
++});
++
++add_task(async function test_command_fails() {
++  const { connector, put } = await computer({
++    run: async () => ({ exitCode: 3, output: "config.toml is broken\n" }),
++  });
++  await put("x", "bin2", WIN ? "codex.exe" : "codex");
++  await Assert.rejects(connector.connect("codex", HELPER), /config\.toml is broken/, "the app's own words");
++});
++
++add_task(async function test_a_real_program_is_run() {
++  // The default runner (Subprocess) with a program of the system.
++  const { connector, put, at } = await computer({ run: null });
++  if (WIN) {
++    const where = PathUtils.join(Services.env.get("SystemRoot"), "System32", "where.exe");
++    await IOUtils.makeDirectory(at("bin2"));
++    await IOUtils.copy(where, at("bin2", "codex.exe"));
++    await Assert.rejects(connector.connect("codex", HELPER), /./, "its error arrives");
++    return;
++  }
++  const program = await put('#!/bin/sh\nfor a in "$@"; do echo "$a"; done > "$0.args"\n', "bin2", "codex");
++  await IOUtils.setPermissions(program, 0o755);
++  await connector.connect("codex", HELPER);
++  Assert.deepEqual(
++    (await IOUtils.readUTF8(`${program}.args`)).trim().split("\n"),
++    ["mcp", "add", "swiftlet", "--", HELPER.agentPath, ...argsFor("codex")],
++    "every argument arrives unchanged"
++  );
++});
++
++add_task(async function test_settings_files() {
++  const { connector, put, runs, at } = await computer();
++  const before = {
++    theme: "dark",
++    mcpServers: { hub: { command: "hub", env: { SECRET: "ü" } } },
++    last: [1, 2],
++  };
++  const desktop = await put(`\uFEFF${JSON.stringify(before)}`, "appdata", "Claude", "claude_desktop_config.json");
++  // Antigravity is installed but has no settings file yet.
++  await IOUtils.makeDirectory(at("home", ".gemini", "antigravity"));
++  const antigravity = at("home", ".gemini", "config", "mcp_config.json");
++  if (!WIN) {
++    await IOUtils.setPermissions(desktop, 0o600, false);
++  }
++  Assert.deepEqual(await ids(connector), ["claude-desktop", "antigravity"], "both found");
++
++  for (let round = 0; round < 2; round++) {
++    await connector.connect("claude-desktop", HELPER);
++    const after = await IOUtils.readJSON(desktop);
++    Assert.deepEqual(
++      after,
++      {
++        ...before,
++        mcpServers: {
++          ...before.mcpServers,
++          swiftlet: { command: HELPER.agentPath, args: argsFor("claude-desktop") },
++        },
++      },
++      "one entry added, everything else kept"
++    );
++    Assert.deepEqual(Object.keys(after), Object.keys(before), "same order");
++  }
++  if (!WIN) {
++    Assert.equal((await IOUtils.stat(desktop)).permissions, 0o600, "still private");
++  }
++  await connector.connect("antigravity", HELPER);
++  Assert.deepEqual(
++    await IOUtils.readJSON(antigravity),
++    { mcpServers: { swiftlet: { command: HELPER.agentPath, args: argsFor("antigravity") } } },
++    "a new file is made"
++  );
++  Assert.equal(runs.length, 0, "no program was run");
++  Assert.deepEqual(
++    await IOUtils.getChildren(PathUtils.parent(antigravity)),
++    [antigravity],
++    "no temporary file stays"
++  );
++});
++
++add_task(async function test_unknown_settings_are_left_alone() {
++  const { connector, put } = await computer();
++  for (const text of ['{ // my note\n "mcpServers": {} }', "[]", '{"mcpServers": []}', '"x"', '{"a": 1']) {
++    const file = await put(text, "appdata", "Claude", "claude_desktop_config.json");
++    await Assert.rejects(connector.connect("claude-desktop", HELPER), /not changed/, `refused: ${text}`);
++    Assert.equal(await IOUtils.readUTF8(file), text, "file unchanged");
++  }
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_HttpGuard.js b/browser/components/aicontrol/test/xpcshell/test_HttpGuard.js
 new file mode 100644
@@ -24629,10 +25376,10 @@ index 0000000000000000000000000000000000000000..1a64624a1f02919f70d077dbaf1c8319
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_MCPServer.js b/browser/components/aicontrol/test/xpcshell/test_MCPServer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..c803f6747c01bfcefb3ee809f83117b4fc7cd364
+index 0000000000000000000000000000000000000000..95d3eeb989164fa5c336d2aed3e809add93179fb
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/test_MCPServer.js
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,498 @@
 +/* Any copyright is dedicated to the Public Domain.
 + * http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -24791,6 +25538,8 @@ index 0000000000000000000000000000000000000000..c803f6747c01bfcefb3ee809f83117b4
 +  Assert.equal(discover.status, 200);
 +  const { result } = discover.json;
 +  Assert.equal(result.resultType, "complete");
++  Assert.equal(result.ttlMs, 0, "Required; Codex refuses a reply without it");
++  Assert.equal(result.cacheScope, "private");
 +  Assert.ok(result.supportedVersions.includes(MODERN));
 +  Assert.ok(result.supportedVersions.includes(LEGACY));
 +  Assert.deepEqual(result.capabilities, { tools: { listChanged: false } });
@@ -24805,6 +25554,8 @@ index 0000000000000000000000000000000000000000..c803f6747c01bfcefb3ee809f83117b4
 +    modernHeaders("tools/list")
 +  );
 +  Assert.equal(list.json.result.resultType, "complete");
++  Assert.equal(list.json.result.ttlMs, 0, "Required in 2026-07-28");
++  Assert.equal(list.json.result.cacheScope, "private");
 +  // Exactly what the registry offers: the two test tools and the browser's
 +  // own tools (which change as tools are added), each listed once.
 +  const listed = list.json.result.tools.map(t => t.name);
@@ -26743,10 +27494,10 @@ index 0000000000000000000000000000000000000000..0f26a081c3b202a1d5d25b18bb66c595
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/xpcshell.toml b/browser/components/aicontrol/test/xpcshell/xpcshell.toml
 new file mode 100644
-index 0000000000000000000000000000000000000000..2f9a167b7fcdf206ae1c60bf679593cc7eddc526
+index 0000000000000000000000000000000000000000..a2b32b3fa3575f6b55e3a19641021cc996cd4a58
 --- /dev/null
 +++ b/browser/components/aicontrol/test/xpcshell/xpcshell.toml
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,42 @@
 +[DEFAULT]
 +head = "head.js"
 +firefox-appdir = "browser"
@@ -26767,6 +27518,8 @@ index 0000000000000000000000000000000000000000..2f9a167b7fcdf206ae1c60bf679593cc
 +["test_ActivityLog_lastUse.js"]
 +
 +["test_SetupCommands.js"]
++
++["test_ConnectApps.js"]
 +
 +["test_HttpGuard.js"]
 +
@@ -32864,10 +33617,10 @@ index 0000000000000000000000000000000000000000..928f49d414077f233c67bd327ad15d52
 +];
 diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acbb457d85b
+index 0000000000000000000000000000000000000000..bc9455ad7f1293910f7d32fbe186a492a77ac948
 --- /dev/null
 +++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1333 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -32877,8 +33630,9 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 + *
 + * - The toolbar button (ai-control-button, defined lazily in
 + *   CustomizableWidgets.sys.mjs) with four looks: off, on, an app connected
-+ *   or acting, paused. Its panel turns AI control on and off, lists the
-+ *   connected apps and the running calls, and has Stop, Resume, Disconnect.
++ *   or acting, paused. Its panel connects the AI apps on this computer with
++ *   one click (connectApp), turns AI control on and off, lists the connected
++ *   apps and the running calls, and has Stop, Resume, Disconnect.
 + * - A banner (global notification bar, browser interface) while an AI app
 + *   is connected, with the app's name and a Stop button. Not dismissable.
 + *   In fullscreen the notification bar is hidden, so a small notice with a
@@ -32907,6 +33661,9 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +const lazy = {};
 +
 +ChromeUtils.defineESModuleGetters(lazy, {
++  APPROVAL_ALWAYS: "moz-src:///browser/components/aicontrol/Clients.sys.mjs",
++  AppConnector:
++    "moz-src:///browser/components/aicontrol/setup/ConnectApps.sys.mjs",
 +  AgentSession:
 +    "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs",
 +  CustomizableUI:
@@ -32915,7 +33672,13 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +  PanelMultiView:
 +    "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
 +  StopSwitch: "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
++  UserInputRequiredError:
++    "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
++  agentLocation:
++    "moz-src:///browser/components/aicontrol/setup/SetupCommands.sys.mjs",
 +  clearInterval: "resource://gre/modules/Timer.sys.mjs",
++  getClientStore: "moz-src:///browser/components/aicontrol/Clients.sys.mjs",
++  isUserGesture: "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
 +  setInterval: "resource://gre/modules/Timer.sys.mjs",
 +});
 +
@@ -32931,6 +33694,8 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +export const STYLESHEET = "chrome://browser/content/aicontrol/aicontrol-ui.css";
 +
 +export const PREF_ENABLED = "browser.aicontrol.enabled";
++export const PREF_KEEP_ON = "browser.aicontrol.keepOn";
++const SETUP_PAGE = "about:ai-control";
 +/** How long an app counts as connected after its last tool call. */
 +export const PREF_CONNECTED_SECONDS = "browser.aicontrol.ui.connectedSeconds";
 +export const CONNECTED_SECONDS = 120;
@@ -33017,6 +33782,12 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +  // The time one update() works with, so that icon, panel, banner and timer
 +  // agree when the connected window ends during an update.
 +  #frozenNow = null;
++  // The AI apps on this computer, read each time a panel opens:
++  // [{ id, name, ready }], or null before the first time.
++  #setupApps = null;
++  // App id -> "busy", "done" or { error }, of this run's Connect clicks.
++  #connecting = new Map();
++  #connector = null;
 +
 +  // --- state ---------------------------------------------------------
 +
@@ -33179,6 +33950,90 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      const { AIControl } = ChromeUtils.importESModule(AI_CONTROL_URL);
 +      await AIControl.stop();
 +    }
++  }
++
++  /** Finds and connects the AI apps. Tests put their own in its place. */
++  get connector() {
++    return (this.#connector ??= new lazy.AppConnector());
++  }
++
++  set connector(connector) {
++    if (!Cu.isInAutomation) {
++      throw new Error("Only for tests");
++    }
++    this.#connector = connector;
++    this.#setupApps = null;
++    this.#connecting.clear();
++  }
++
++  /** Read which AI apps there are and which are ready, for the panel. */
++  async loadSetupApps() {
++    const [apps, clients] = await Promise.all([
++      this.connector.installed(),
++      lazy.getClientStore().list(),
++    ]);
++    const ready = new Set(
++      clients.filter(c => c.approval == lazy.APPROVAL_ALWAYS).map(c => c.id)
++    );
++    this.#setupApps = apps.map(app => ({ ...app, ready: ready.has(app.id) }));
++    this.update();
++  }
++
++  /**
++   * "Connect": everything an app needs to use the browser, for good. The
++   * user's click on the button with the app's name is the approval, so the
++   * app does not have to ask again; AI control goes on and stays on after a
++   * restart. Questions before paying or sending stay.
++   *
++   * @param {string} id
++   *     Id of an app from the panel.
++   * @param {Event} event
++   *     The user's click or key press.
++   */
++  async connectApp(id, event) {
++    if (!lazy.isUserGesture(event)) {
++      throw new lazy.UserInputRequiredError();
++    }
++    const app = this.#setupApps?.find(a => a.id == id);
++    if (!app || this.#connecting.get(id) == "busy") {
++      return;
++    }
++    // Now, while this is still the user's click.
++    this.#instance?.stopSwitch.reconnect(id, event);
++    this.#connecting.set(id, "busy");
++    this.update();
++    const store = lazy.getClientStore();
++    let added = false;
++    try {
++      const agent = await lazy.agentLocation();
++      if (!agent.exists) {
++        throw new Error(`${agent.path} is missing`);
++      }
++      if (!(await store.list()).some(c => c.id == id)) {
++        await store.add({ id, name: app.name });
++        added = true;
++      }
++      await this.connector.connect(id, {
++        agentPath: agent.path,
++        profileDir: PathUtils.profileDir,
++      });
++      // Before the approval is stored, so a failure leaves nothing approved.
++      const { AIControl } = ChromeUtils.importESModule(AI_CONTROL_URL);
++      await AIControl.start();
++      await store.setApproval(id, lazy.APPROVAL_ALWAYS);
++      Services.prefs.setBoolPref(PREF_KEEP_ON, true);
++      Services.prefs.setBoolPref(PREF_ENABLED, true);
++      this.#connecting.set(id, "done");
++    } catch (e) {
++      console.error("AI control: could not connect an app", e);
++      if (added) {
++        await store.revoke(id).catch(console.error);
++      }
++      this.#connecting.set(id, {
++        error: String(e?.message ?? e).slice(0, 200),
++      });
++    }
++    await this.loadSetupApps();
 +  }
 +
 +  // --- events --------------------------------------------------------
@@ -33374,8 +34229,14 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +
 +    view.append(header, doc.createXULElement("toolbarseparator"), body);
 +    view.addEventListener("ViewShowing", () => {
++      for (const [id, result] of this.#connecting) {
++        if (result != "busy") {
++          this.#connecting.delete(id);
++        }
++      }
 +      this.#fillPanel(view, this.state);
 +      this.#startTimer();
++      this.loadSetupApps().catch(console.error);
 +    });
 +    view.addEventListener("ViewHiding", () => this.update());
 +    view.addEventListener("click", event => this.#onPanelClick(event));
@@ -33396,6 +34257,79 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +    }
 +    doc.l10n.setAttributes(button, l10nId, args);
 +    return button;
++  }
++
++  /** The AI apps on this computer, each with its Connect button. */
++  #setupSection(doc) {
++    const html = name => doc.createElementNS(HTML_NS, name);
++    if (!this.#setupApps) {
++      return [];
++    }
++    const heading = html("h2");
++    heading.id = `${VIEW_ID}-setup-heading`;
++    doc.l10n.setAttributes(heading, "ai-control-panel-setup-heading");
++    const list = html("ul");
++    list.className = "aicontrol-panel-list";
++    list.id = `${VIEW_ID}-setup`;
++    list.setAttribute("aria-labelledby", heading.id);
++    // An app that is using the browser now is in the list of connected apps.
++    const connected = new Set(this.connectedApps().map(app => app.id));
++    const apps = this.#setupApps.filter(app => !connected.has(app.id));
++    for (const app of apps) {
++      const result = this.#connecting.get(app.id);
++      const item = html("li");
++      item.dataset.app = app.id;
++      const text = html("div");
++      text.className = "aicontrol-panel-item-text";
++      const name = html("strong");
++      name.textContent = app.name;
++      text.append(name);
++      let detailId = null;
++      if (result == "busy") {
++        detailId = "ai-control-panel-connecting";
++      } else if (result?.error) {
++        detailId = "ai-control-panel-connect-failed";
++      } else if (result == "done") {
++        detailId = "ai-control-panel-connect-done";
++      } else if (app.ready) {
++        detailId = "ai-control-panel-app-ready";
++      }
++      item.dataset.state = result?.error ? "failed" : result || (app.ready ? "ready" : "new");
++      if (detailId) {
++        const detail = html("span");
++        detail.className = "aicontrol-panel-item-detail";
++        detail.setAttribute("role", "status");
++        doc.l10n.setAttributes(detail, detailId, {
++          appName: app.name,
++          reason: result?.error ?? "",
++        });
++        text.append(detail);
++      }
++      item.append(text);
++      if (result != "done") {
++        const again = app.ready || result?.error;
++        const button = this.#button(
++          doc,
++          "connect",
++          again ? "ai-control-panel-connect-again" : "ai-control-panel-connect",
++          { primary: !again, args: { appName: app.name }, appId: app.id }
++        );
++        button.disabled = result == "busy";
++        item.append(button);
++      }
++      list.append(item);
++    }
++    const parts = apps.length ? [heading, list] : [];
++    if (!this.#setupApps.length) {
++      const none = html("p");
++      none.className = "aicontrol-panel-empty";
++      doc.l10n.setAttributes(none, "ai-control-panel-setup-none");
++      parts.push(heading, none);
++    }
++    const more = this.#button(doc, "manage", "ai-control-panel-manage");
++    more.setAttribute("type", "ghost");
++    parts.push(more);
++    return parts;
 +  }
 +
 +  #fillPanel(view, state) {
@@ -33444,7 +34378,8 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      state == UIState.OFF
 +        ? "ai-control-panel-turn-on"
 +        : "ai-control-panel-turn-off",
-+      { primary: state == UIState.OFF }
++      // Connecting an app turns AI control on too.
++      { primary: state == UIState.OFF && this.#setupApps?.some(a => a.ready) }
 +    );
 +    toggle.id = `${VIEW_ID}-toggle`;
 +    if (blocked && state == UIState.OFF) {
@@ -33453,6 +34388,8 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      note.className = "aicontrol-panel-note";
 +      doc.l10n.setAttributes(note, "ai-control-panel-blocked-by-policy");
 +      parts.push(note);
++    } else {
++      parts.push(...this.#setupSection(doc));
 +    }
 +    parts.push(toggle);
 +
@@ -33465,7 +34402,7 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +        parts.push(resume);
 +      } else {
 +        const stop = this.#button(doc, "stop", "ai-control-panel-stop", {
-+          primary: true,
++          primary: apps.length > 0,
 +        });
 +        stop.id = `${VIEW_ID}-stop`;
 +        stop.classList.add("aicontrol-stop-button");
@@ -33473,16 +34410,11 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      }
 +
 +      // Connected apps.
-+      const appsHeading = html("h2");
-+      doc.l10n.setAttributes(appsHeading, "ai-control-panel-apps-heading");
-+      appsHeading.id = `${VIEW_ID}-apps-heading`;
-+      parts.push(appsHeading);
-+      if (!apps.length) {
-+        const none = html("p");
-+        none.className = "aicontrol-panel-empty";
-+        doc.l10n.setAttributes(none, "ai-control-panel-no-apps");
-+        parts.push(none);
-+      } else {
++      if (apps.length) {
++        const appsHeading = html("h2");
++        doc.l10n.setAttributes(appsHeading, "ai-control-panel-apps-heading");
++        appsHeading.id = `${VIEW_ID}-apps-heading`;
++        parts.push(appsHeading);
 +        const list = html("ul");
 +        list.className = "aicontrol-panel-list";
 +        list.id = `${VIEW_ID}-apps`;
@@ -33527,17 +34459,12 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      }
 +
 +      // Running calls.
-+      const callsHeading = html("h2");
-+      callsHeading.id = `${VIEW_ID}-calls-heading`;
-+      doc.l10n.setAttributes(callsHeading, "ai-control-panel-calls-heading");
-+      parts.push(callsHeading);
 +      const calls = this.runningCalls();
-+      if (!calls.length) {
-+        const none = html("p");
-+        none.className = "aicontrol-panel-empty";
-+        doc.l10n.setAttributes(none, "ai-control-panel-no-calls");
-+        parts.push(none);
-+      } else {
++      if (calls.length) {
++        const callsHeading = html("h2");
++        callsHeading.id = `${VIEW_ID}-calls-heading`;
++        doc.l10n.setAttributes(callsHeading, "ai-control-panel-calls-heading");
++        parts.push(callsHeading);
 +        const list = html("ul");
 +        list.className = "aicontrol-panel-list";
 +        list.id = `${VIEW_ID}-calls`;
@@ -33566,10 +34493,11 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +        parts.push(list);
 +      }
 +
-+      for (const id of [
++      const hints = [
 +        "ai-control-panel-shortcut-hint",
 +        "ai-control-panel-connected-hint",
-+      ]) {
++      ];
++      for (const id of apps.length ? hints : []) {
 +        const hint = html("p");
 +        hint.className = "aicontrol-panel-note";
 +        doc.l10n.setAttributes(hint, id);
@@ -33600,6 +34528,18 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +    }
 +    try {
 +      switch (button.dataset.action) {
++        case "connect":
++          this.connectApp(button.dataset.app, event).catch(console.error);
++          break;
++        case "manage": {
++          const win = button.ownerGlobal;
++          win.switchToTabHavingURI(SETUP_PAGE, true, {
++            triggeringPrincipal:
++              Services.scriptSecurityManager.getSystemPrincipal(),
++          });
++          button.closest("panel")?.hidePopup();
++          break;
++        }
 +        case "turn-on":
 +          this.setEnabled(true);
 +          break;
@@ -33888,8 +34828,9 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +    this.#prepareWindow(win);
 +    const box = win.gNotificationBox;
 +    const { id, args, paused } = this.#bannerContent();
++    const key = this.#lastBannerKey;
 +    const existing = box.getNotificationWithValue(BANNER_ID);
-+    if (existing?.dataset.aicontrolKey == this.#lastBannerKey) {
++    if (existing?.dataset.aicontrolKey == key) {
 +      return;
 +    }
 +    if (existing) {
@@ -33931,11 +34872,21 @@ index 0000000000000000000000000000000000000000..a596babe1d9ee9b413b288b1a29b4acb
 +      false
 +    );
 +    if (notification) {
-+      notification.dataset.aicontrolKey = this.#lastBannerKey;
-+      notification.classList.add("aicontrol-banner");
-+      if (!this.#bannerShown || !this.#instance) {
++      // The bar may take a moment in a new window: by now a newer message, or
++      // the same one, can be there already. Only one stays.
++      const outdated =
++        !this.#bannerShown ||
++        !this.#instance ||
++        key != this.#lastBannerKey ||
++        box.allNotifications.some(
++          n => n != notification && n.dataset.aicontrolKey == key
++        );
++      if (outdated) {
 +        box.removeNotification(notification, true);
++        return;
 +      }
++      notification.dataset.aicontrolKey = key;
++      notification.classList.add("aicontrol-banner");
 +    }
 +  }
 +
@@ -35067,10 +36018,10 @@ index 0000000000000000000000000000000000000000..e45d9357758d674a85d6b6808f5c9af1
 +aicontrol-setup-warning = What an app reads in its tabs is sent to the company that makes the app. A web page can try to trick an AI into doing something else, so watch what it does.
 diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
 new file mode 100644
-index 0000000000000000000000000000000000000000..03a4839a2102dcc545168acf33a40dfff321b462
+index 0000000000000000000000000000000000000000..28450070c6fc6ceeb82f16f12aeb98b4ce2812f4
 --- /dev/null
 +++ b/browser/locales-preview/aiControlUI.ftl
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,136 @@
 +# This Source Code Form is subject to the terms of the Mozilla Public
 +# License, v. 2.0. If a copy of the MPL was not distributed with this
 +# file, You can obtain one at http://mozilla.org/MPL/2.0/.
@@ -35122,7 +36073,7 @@ index 0000000000000000000000000000000000000000..03a4839a2102dcc545168acf33a40dff
 +
 +ai-control-panel-heading = AI control
 +ai-control-panel-status-off = Off. AI apps can’t use this browser.
-+ai-control-panel-status-on = On. No AI app is connected.
++ai-control-panel-status-on = On. No AI app is using this browser now.
 +ai-control-panel-status-connected = { $appName } is connected.
 +ai-control-panel-status-connected-many = { $count } AI apps are connected.
 +ai-control-panel-status-acting = { $appName } is acting now.
@@ -35132,13 +36083,28 @@ index 0000000000000000000000000000000000000000..03a4839a2102dcc545168acf33a40dff
 +    .label = Turn on AI control
 +ai-control-panel-turn-off =
 +    .label = Turn off AI control
++# The AI apps found on this computer. "Connect" sets everything up at once.
++ai-control-panel-setup-heading = Your AI apps
++ai-control-panel-setup-none = No AI app was found on this computer.
++ai-control-panel-connect =
++    .label = Connect
++    .aria-label = Connect { $appName }
++ai-control-panel-connect-again =
++    .label = Connect again
++    .aria-label = Connect { $appName } again
++ai-control-panel-connecting = Connecting…
++ai-control-panel-connect-done = Ready. Restart { $appName }, or start a new session in it.
++ai-control-panel-app-ready = Ready to use
++# $reason (String) - an error message, in English.
++ai-control-panel-connect-failed = Not connected: { $reason }
++ai-control-panel-manage =
++    .label = Other apps and settings
 +ai-control-panel-blocked-by-policy = Your organization has turned off AI control.
 +ai-control-panel-stop =
 +    .label = Stop all AI actions
 +ai-control-panel-resume =
 +    .label = Resume AI control
 +ai-control-panel-apps-heading = Connected apps
-+ai-control-panel-no-apps = None in the last 2 minutes.
 +ai-control-panel-app-acting =
 +    { $count ->
 +        [one] Acting now
@@ -35157,7 +36123,6 @@ index 0000000000000000000000000000000000000000..03a4839a2102dcc545168acf33a40dff
 +    .label = Reconnect
 +    .aria-label = Reconnect { $appName }
 +ai-control-panel-calls-heading = Running now
-+ai-control-panel-no-calls = Nothing.
 +# $tool (String) - the name of the action, for example "navigate".
 +# $seconds (Number) - how long it has been running.
 +ai-control-panel-call = { $appName }: { $tool } ({ $seconds } s)

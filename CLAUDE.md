@@ -3,6 +3,7 @@
 Official Mozilla Firefox for Windows and Linux (Mozilla's own builds, never compiled here) plus our changes to
 the JavaScript, CSS, HTML and settings packed in its two archives.
 
+- How it fits together: `docs/ARCHITECTURE.md`. New Firefox, the plan: `docs/MERGE-FROM-FIREFOX.md`.
 - Start here: `UPDATE.md` (taking a new Firefox version, repairing changes, what is never allowed).
 - The changes: `patches/README.md` and `patches/series.json` (order matters, one folder each).
 - Upstream (the official Firefox the changes are made for): `upstream.json`, `upstream/source`.

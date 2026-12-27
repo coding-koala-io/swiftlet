@@ -74,7 +74,7 @@
   {
    "id": "a.lean.welcome",
    "kind": "a",
-   "achievement": "A real first start (welcome window not skipped): the window has no pre-ticked usage-data box and does not say the browser sends data; after Continue usage reports and automatic crash reports stay off, nothing is queued or sent to Mozilla's data servers in 60 s, a new tab works, a second start does not show the window again; Mozilla's crash program finds usage reports off in the Firefox folder (15 checks)",
+   "achievement": "A first start with the welcome window switched on (Swiftlet does not show it): the window has no pre-ticked usage-data box and does not say the browser sends data; after Continue usage reports and automatic crash reports stay off, nothing is queued or sent to Mozilla's data servers in 60 s, a new tab works, a second start does not show the window again; Mozilla's crash program finds usage reports off in the Firefox folder (15 checks)",
    "change": "lean",
    "steps": [
     {
@@ -895,6 +895,57 @@
     }
    ],
    "provesLoss": "build without the brand change (15 changes, 25 Dec 2026): 5 of 5 fail, exit 5 (the private-shortcut decision called createShortcut on the fake)"
+  },
+  {
+   "id": "a.light.look",
+   "kind": "a",
+   "achievement": "Lighter look: bars at least 12 px lower than at Standard size, no colour gradient, account, all-tabs, extensions and sidebar buttons only when needed, Standard size can be chosen",
+   "change": "light",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/light/test_light.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "official 162.0.2: 7 of 9 fail, exit 1 (27 Dec 2026)"
+  },
+  {
+   "id": "a.notrace.check",
+   "kind": "a",
+   "achievement": "No needless trace of Mozilla: unused programs, lists and logo pictures gone; no crash reports, certificate test connection or backup addresses by default; no search address or bookmark names Mozilla; no installer key in the registry; Sync kept",
+   "change": "notrace",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/notrace/test_notrace.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "official 162.0.2: 6 of 9 fail, exit 1 (27 Dec 2026)"
+  },
+  {
+   "id": "a.notrace.screens",
+   "kind": "a",
+   "achievement": "No screen a user meets names Mozilla or Firefox (first start, Settings, add-ons, help, About), except Sync and the \"based on\" lines",
+   "change": "notrace",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/notrace/test_screens.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "official 162.0.2: nearly every screen fails, exit 1 (27 Dec 2026)"
   }
  ]
 }

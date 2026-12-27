@@ -1,12 +1,12 @@
 {
  "about": "The helper build the release ships (swiftlet-agent.exe beside firefox.exe). Built from this folder with tools/ff.py helper (offline, crates of the Firefox 162.0.2 source, local paths taken out with --remap-path-prefix, linked with /Brepro so that every build gives the same bytes); the build must give this hash, or the pin is changed on purpose.",
- "sha256": "3fb7e9a349065a3eb13e84ec9291aa188c3b163544ee37800b7659f52368d428",
- "size": 363520,
- "built": "26 Dec 2026, rustc 1.95.0 (x86_64-pc-windows-msvc)",
+ "sha256": "49246799028d881d5b59bbaf1b5993605d7cd974c310f2b6f6b76eb9471b6ba9",
+ "size": 363008,
+ "built": "27 Dec 2026, rustc 1.95.0 (x86_64-pc-windows-msvc)",
  "linux": {
   "about": "Linux x86_64 build (swiftlet-agent, ELF), built offline by tools/ff.py helper --platform linux.",
-  "sha256": "9d2bdb631b74303db332c0f6be2c65af80a359256de4a5de0900fd41e96498fa",
-  "size": 539544,
-  "built": "26 Dec 2026, rustc 1.100.1 (x86_64-unknown-linux-gnu)"
+  "sha256": "892586ec81b4ba2532930dc658fdd17777e5e18211c82754851800d5c3d6bc20",
+  "size": 538504,
+  "built": "27 Dec 2026, rustc 1.100.1 (x86_64-unknown-linux-gnu)"
  }
 }

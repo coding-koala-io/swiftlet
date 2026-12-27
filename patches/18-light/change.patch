@@ -1,0 +1,98 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index ee7748316bd0952ea9e9dc44c3b0bf1cff792755..7c3c40585e5f449f3cbfe502daac559601ff8cd8 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4203,3 +4203,8 @@ pref("dom.script_loader.bytecode_cache.strategy", -1);
+ // brand: no automatic pin or set-default request on a first start (the pin request
+ // writes "Firefox.lnk" into the user's Start menu)
+ pref("browser.bypassAutoTriggerActions", true);
++// Lighter look: compact bars by default, the size choice (Standard, Compact, Touch) shown
++// in Customize toolbar, and the extensions button only when an extension needs it.
++pref("browser.uidensity", 1);
++pref("browser.compactmode.show", true);
++pref("extensions.unifiedExtensions.button.always_visible", false);
+diff --git a/browser/base/content/browser.xhtml b/browser/base/content/browser.xhtml
+index 4e2689516d3bfb800a81fd61cd5822b6bc462f7c..98fe8ff7b2c438b03c08dad9d8b7d521fd68807d 100644
+--- a/browser/base/content/browser.xhtml
++++ b/browser/base/content/browser.xhtml
+@@ -59,6 +59,7 @@
+     rel="stylesheet"
+     href="chrome://global/content/resistfingerprinting/letterboxing.css"
+   />
++  <link rel="stylesheet" href="chrome://browser/content/light.css" />
+ 
+   <link rel="localization" href="branding/brand.ftl"/>
+   <link rel="localization" href="browser/allTabsMenu.ftl"/>
+diff --git a/browser/base/content/leannewtab.html b/browser/base/content/leannewtab.html
+index 09d14c86b600aa59e5470778ebc1b95672898ff7..190ddd40793313aab2c0a3179021bd74108530e6 100644
+--- a/browser/base/content/leannewtab.html
++++ b/browser/base/content/leannewtab.html
+@@ -20,7 +20,7 @@
+   <body>
+     <main>
+       <form id="search" role="search">
+-        <input id="q" type="search" autocomplete="off" aria-label="Search the web" />
++        <input id="q" type="search" autocomplete="off" aria-label="Search the web" placeholder="Search the web" />
+       </form>
+       <ul id="sites" aria-label="Most visited sites"></ul>
+     </main>
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..3171ec9950177ab1805b56c69df910e2e4fc120c
+--- /dev/null
++++ b/browser/base/content/light.css
+@@ -0,0 +1,30 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Lighter look: flat, neutral bars instead of a colour gradient, and buttons
++   that show only when they have something to do. Themes the person installs,
++   high-contrast colours and the desktop's own (native) theme stay as they are. */
++
++@media not ((forced-colors) or (-moz-native-theme)) {
++  :root:not([lwtheme], [privatebrowsingmode], [mini-window]) {
++    --toolbox-background-image: none;
++    --toolbox-background-gradient: none;
++    --toolbox-background-color: light-dark(#f1f2f4, #1b1c1e);
++    --toolbox-background-color-inactive: light-dark(#f6f7f8, #202123);
++    --toolbar-background-color: light-dark(#ffffff, #27282b);
++    --toolbarbutton-icon-fill: light-dark(#45484d, #d5d7da);
++    --chrome-content-separator-color: light-dark(#e2e4e7, #36383c);
++    --tab-border-color-selected-leading: light-dark(#d5d8dc, #44474c);
++    --tab-border-color-selected-trailing: light-dark(#d5d8dc, #44474c);
++  }
++}
++
++/* The account button: only once someone is signed in (sign in from the menu). */
++:root[fxastatus="not_configured"]:not([customizing]) #fxa-toolbar-menu-button,
++/* The list of all tabs: only when the tabs no longer fit, or one hidden plays sound. */
++:root:not([customizing])
++  #tabbrowser-tabs[orient="horizontal"]:not([overflow], [hiddensoundplaying])
++  ~ #alltabs-button {
++  display: none;
++}
+diff --git a/browser/base/jar.mn b/browser/base/jar.mn
+index 9773a3224a1191aa558304a404ac03cbaf175536..6f10297765369d11f7b44ac4b3991a5e15bc2db6 100644
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -37,6 +37,7 @@ browser.jar:
+         content/browser/leannewtab.html               (content/leannewtab.html)
+         content/browser/leannewtab.css                (content/leannewtab.css)
+         content/browser/leannewtab.js                 (content/leannewtab.js)
++        content/browser/light.css                     (content/light.css)
+         content/browser/browser.js                    (content/browser.js)
+ *       content/browser/browser.xhtml                 (content/browser.xhtml)
+         content/browser/browser-a11yUtils.js          (content/browser-a11yUtils.js)
+diff --git a/browser/components/customizableui/CustomizableUI.sys.mjs b/browser/components/customizableui/CustomizableUI.sys.mjs
+index eb8bedd6a285e3cac61196fac862820148c9f2c2..73a22d136d089005895858564aabff7e0dcf8d2a 100644
+--- a/browser/components/customizableui/CustomizableUI.sys.mjs
++++ b/browser/components/customizableui/CustomizableUI.sys.mjs
+@@ -359,7 +359,6 @@ var CustomizableUIInternal = {
+     );
+ 
+     let navbarPlacements = [
+-      lazy.sidebarRevampEnabled ? "sidebar-button" : null,
+       "back-button",
+       "forward-button",
+       "stop-reload-button",

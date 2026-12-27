@@ -16,6 +16,10 @@ What it removes:
     the Start menu), each only when it points at <Target>\<NAME>.cmd;
   - <Target>, only if install.ps1 made it (its marker file names this user,
     this user owns it, its permissions are the ones install.ps1 sets);
+  - the entries that Mozilla's program wrote for <Target> into this user's
+    part of the registry (HKCU\Software\Mozilla\Firefox; start times and the
+    like). Only entries whose name starts with <Target>\ go; those of an
+    installed Firefox stay;
   - with -RemoveProfile only: the profile folder named in
     <Target>\profile-folder.txt, only if install.ps1 made it (its own marker
     file). Without -RemoveProfile the profile is kept (bookmarks, settings,
@@ -23,7 +27,7 @@ What it removes:
 It stops before removing anything when a program of <Target> runs or the
 profile is in use, or when a folder was not made by install.ps1.
 Folders are removed with rmdir, which removes a link inside them as a link
-and never what it points to. No registry changes, no administrator rights.
+and never what it points to. No administrator rights.
 #>
 param(
   [string] $Target = "",
@@ -168,6 +172,16 @@ Set-Location -LiteralPath (Split-Path -Parent $Target)
 if ($LASTEXITCODE -ne 0) { Stop-Uninstall "could not open $Target for removal (icacls $LASTEXITCODE)" }
 Remove-Folder $Target
 Write-Host "removed $Target"
+$gone = 0
+foreach ($n in @("Launcher", "PreXULSkeletonUISettings", "DllPrefetchExperiment", "Default Browser Agent")) {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Software\Mozilla\Firefox\$n", $true)
+  if (-not $key) { continue }
+  foreach ($v in $key.GetValueNames()) {
+    if ($v.StartsWith("$Target\", [StringComparison]::OrdinalIgnoreCase)) { $key.DeleteValue($v, $false); $gone++ }
+  }
+  $key.Close()
+}
+Write-Host "removed $gone registry entries of $Target"
 if ($ProfileDir -and (Test-Path -LiteralPath $ProfileDir)) {
   if ($RemoveProfile) {
     Remove-Folder $ProfileDir

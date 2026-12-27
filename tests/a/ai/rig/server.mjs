@@ -90,7 +90,7 @@ const server = http.createServer((req, res) => {
     }
     case "spin": {
       const ms = Math.min(Number(params.get("ms")) || 8000, 20000);
-      return send(page("Spinning page", `<p id="x">busy</p><script>setTimeout(() => { const end = Date.now() + ${ms}; while (Date.now() < end) {} document.title = "done"; }, 300);</script>`));
+      return send(page("Spinning page", `<p id="x">busy</p><script>setTimeout(() => { document.title = "Busy page"; setTimeout(() => { const end = Date.now() + ${ms}; while (Date.now() < end) {} document.title = "done"; }, 200); }, 300);</script>`));
     }
     case "tall":
       return send(page("Tall", "", `<style>html,body{margin:0;background:rgb(0,128,0)}body{height:30000px;width:100%}</style>`));

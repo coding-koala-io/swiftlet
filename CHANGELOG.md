@@ -1,5 +1,34 @@
 # Changes
 
+## 0.1.1
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.1.0.
+
+- Connect an AI app with one click: the AI control button in the toolbar lists the AI apps on this
+  computer (Claude Code, Claude Desktop, Codex, Antigravity), each with a Connect button. It adds
+  Swiftlet to the app, approves the app and turns AI control on, also after a restart. Nothing has
+  to be copied. Before sending a form or paying, the AI still has to ask.
+- Fixed: Codex could not connect to AI control. Two fields that the newest version of the
+  connection standard (MCP 2026-07-28) requires were missing from Swiftlet's first reply.
+- Fixed: after Stop, a window could keep saying that an AI app is connected instead of "paused",
+  when the older message arrived late. The AI was stopped in either case.
+- A lighter look: lower, flat, neutral bars (on Windows 72 pixels high instead of 84, and no
+  colour gradient; on Linux 73 instead of 85). The account, all-tabs and extensions buttons show only when they are needed, and new
+  profiles have no sidebar button. The size and the sidebar
+  button can be chosen in Customize Toolbar.
+- No needless trace of Mozilla. Gone: the window with Mozilla's terms on first start, the "Firefox
+  Suggest" label, Mozilla's bookmarks, newsletter, donation and help links, the settings rows for
+  reports to Mozilla, the last pictures of Mozilla, Firefox and its fox, the choice of Firefox
+  logos as the browser's icon, 14 of Mozilla's files that Swiftlet does not use, Mozilla's codes in
+  search addresses, and test connections and backup addresses of Mozilla. Kept: sync, the safety
+  lists, add-ons, the licence page and one "Based on Mozilla Firefox" line.
+- Crash reports are also off when Swiftlet starts on Linux.
+- Uninstalling on Windows also removes the entries that Mozilla's program wrote into your part of
+  the registry for Swiftlet's folder.
+- The AI helper no longer looks at the profile list of an installed Firefox.
+- New guides with pictures: how Swiftlet is put together, how to take a new Firefox, and how to
+  use it without a window.
+
 ## 0.1.0 (first public release, an early version)
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64): 0.1.0 needs Firefox 162.0.2.

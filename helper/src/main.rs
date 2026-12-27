@@ -173,7 +173,7 @@ fn problem_text(p: &Problem, client: &str) -> String {
             "Several browser profiles ({}) have AI control set up for \"{client}\". Add --profile \"<name>\" to this app's swiftlet-agent command (about:ai-control shows it) and restart the app.",
             names.join(", ")
         ),
-        Problem::ProfileNotFound => "The browser profile named with --profile was not found. Check the name in about:profiles.".to_string(),
+        Problem::ProfileNotFound => "The browser profile folder named with --profile was not found. In the browser click the \"AI control\" button and connect this app again.".to_string(),
         Problem::NotRunning => "The browser is not running or AI control is off. Open the browser and turn on AI control (with the \"AI control\" button in the toolbar, or on the page about:ai-control), then try again.".to_string(),
         Problem::NotVerified => "The browser could not be confirmed at its saved address (it may have closed or crashed), so nothing was sent. Open the browser and turn on AI control, then try again.".to_string(),
         Problem::BadFile(why) => format!("The browser's AI control files are damaged ({why}). Turn AI control off and on again in the browser."),
@@ -689,13 +689,15 @@ fn offline_reply(app: &App, id: &Value, method: &str, _msg: &Value, proto: &str,
                 let mut st = app.st.lock().unwrap();
                 st.served_tools.get_or_insert_with(builtin_tools).clone()
             };
-            app.reply(id, json!({"tools": tools}));
+            app.reply(id, json!({"tools": tools, "ttlMs": 0, "cacheScope": "private"}));
         }
         "tools/call" => app.reply(id, tool_error(&text)),
         "server/discover" => app.reply(id, json!({
             "supportedVersions": [MODERN],
             "capabilities": {"tools": {"listChanged": true}},
-            "instructions": INSTRUCTIONS
+            "instructions": INSTRUCTIONS,
+            "ttlMs": 0,
+            "cacheScope": "private"
         })),
         _ => app.error(Some(id), -32603, &text, None),
     }
@@ -760,10 +762,10 @@ Connects an AI app (Claude Code, Claude Desktop, Codex, Antigravity) to the
 browser's AI control. Start it from the AI app as an MCP stdio server.
 
   --client <name>     the client name chosen in about:ai-control (a-z, 0-9, - and _)
-  --profile <p>       browser profile name (as in about:profiles) or its folder.
-                      Needed only when several profiles have AI control set up
-                      for this client.
-  --profiles-ini <f>  read this profiles.ini instead of the default one
+  --profile <p>       folder of the browser profile (the commands on about:ai-control
+                      and the Connect buttons fill it in), or its name in the
+                      list given with --profiles-ini.
+  --profiles-ini <f>  a list of profiles (profiles.ini) to find the profile in
   --version, --help
 ";
 
