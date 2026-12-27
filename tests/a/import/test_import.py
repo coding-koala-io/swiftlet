@@ -158,6 +158,15 @@ def unlink(at):
         os.rmdir(at) if WIN else at.unlink()
 
 
+def place_browser(at):
+    """The tested browser at another place."""
+    if WIN:
+        link(at, build)
+        links.append(at)
+    else:   # a real folder, as install.sh makes it: Linux names a linked program by its real place
+        shutil.copytree(build, at, symlinks=True)
+
+
 def browsers_with(profile):
     """Running main browser processes started with this profile folder."""
     found = []
@@ -222,11 +231,7 @@ try:
 
     # ---- a Swiftlet folder laid out as the installers lay it out
     target.mkdir()
-    if WIN:
-        link(target / "firefox", build)
-        links.append(target / "firefox")
-    else:   # a real folder, as install.sh makes it: Linux names a linked program by its real place
-        shutil.copytree(build, target / "firefox", symlinks=True)
+    place_browser(target / "firefox")
     pkg = target / "package"
     (pkg / "patches").mkdir(parents=True)
     for n in ("move.py", "move.ps1"):
@@ -526,7 +531,10 @@ return { first, tabs: tabs(), closed: dlg.closed };
     # ---- a Swiftlet that is not installed says how
     plain = tmp / "plain profile"
     plain.mkdir()
-    p2 = fb.Firefox(build / EXE, plain, NET, True)
+    alone = tmp / "not installed" / "firefox"   # nothing beside it, also when the tested browser is an installed one
+    alone.parent.mkdir()
+    place_browser(alone)
+    p2 = fb.Firefox(alone / EXE, plain, NET, True)
     try:
         p2.start()
         p2.wait_for_idle_startup()
