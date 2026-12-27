@@ -1066,5 +1066,19 @@
   "tests": [
    "a.ai.menu"
   ]
+ },
+ {
+  "name": "aiview",
+  "dir": "patches/28-aiview",
+  "sha256": "083ae55626d4dc0f6e0700d589795d6a8adb8889addaedf7c01ff641ecf60103",
+  "came_from": "aiview, 28 Dec 2026",
+  "group": "ai",
+  "purpose": "One AI menu: How AI sees this page and Check this site are in the AI control menu, the address bar button and the main menu item are gone. The view says in words what an AI app gets, and on demand what a reader without JavaScript gets (one request to the site, no cookies).",
+  "achieves": "One place for everything about AI; no page listener per window at start.",
+  "tests": [
+   "a.ai.pageview",
+   "a.sitecheck.browser",
+   "a.ai.menu"
+  ]
  }
 ]

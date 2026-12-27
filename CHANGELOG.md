@@ -10,7 +10,7 @@
   sign-ins, add-ons, settings and open tabs, then opens the copy. "Use it as my main Swiftlet" makes
   Swiftlet start with a copy, and can be undone; the former profile is kept. Web pages and AI apps
   cannot open the page.
-- Check this site: a menu item, and the tool `check_site` for AI apps. A report of what is broken or
+- Check this site: in the AI control menu, and the tool `check_site` for AI apps. A report of what is broken or
   should be fixed on a page: search engines, AI search, accessibility, security headers and cookies,
   speed, and what the site is built with. Known security holes are looked up only on request.
 - Bookmarks can keep the whole page: press the star, tick "Keep the whole page". The new Bookmarks page
@@ -18,8 +18,11 @@
   searches the words inside it. Kept pages stay on this computer.
 - A flat, simple look: one small corner everywhere instead of round pills, no shadows, one accent
   colour, bars 68 pixels high on Windows (official Firefox 84). Boxes that only advertised something and
-  mascot pictures are gone. The text view button has its own icon.
+  mascot pictures are gone.
 - Five start-up jobs of features that are off no longer run.
+- How AI sees this page: in the AI control menu. It shows the text an AI app gets of the page, how
+  much that is, and, on a click, what an AI search service without JavaScript gets. The text view
+  button in the address bar is gone; everything about AI is in this one menu.
 - The AI control menu is plainer: Stop (or Resume) comes first, **Show AI tab** brings you to the
   tab the AI works in with one click, and when the AI waits for your answer (before paying or
   sending) the menu and the banner say so, with **Show the question**. Errors say what is wrong and

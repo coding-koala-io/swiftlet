@@ -272,9 +272,16 @@ finds words inside kept pages. Older bookmarks: **Keep this page**. Removing the
 copy. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
 of a very long page the picture has the first 40,000 pixels.
 
+## How AI sees a page
+
+AI control menu > **How AI sees this page** shows the page in front as an AI app in Swiftlet gets it:
+text with links and the buttons it can press, not a picture, and how many words that is. **AI search,
+without JavaScript** asks the site for the page once more, without your cookies, and shows what is left
+for the many AI search services that do not run JavaScript. Both work with AI control turned off.
+
 ## Check a site
 
-Menu > **Check this site** opens a short report about the page in front: what is broken, what
+AI control menu > **Check this site** opens a short report about the page in front: what is broken, what
 should be fixed and how, and what the site is built with. It looks at:
 
 - search engines (title, description, headings, robots.txt, structured data) and AI search (is the

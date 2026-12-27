@@ -1,0 +1,381 @@
+diff --git a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+index 5e068e893795ac18369dcdca924f79322fe6bf65..368452125f2df2fc544a9458dc7ee06feb9cb897 100644
+--- a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
++++ b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+@@ -79,8 +79,6 @@ export function registerAboutAIControl() {
+   registrar.registerFactory(CLASS_ID, "about:ai-control", CONTRACT, Factory);
+   registerAboutAIView(registrar);
+   registerAboutSiteCheck(registrar);
+-  watchCheckItem();
+-  watchViewButton();
+   return true;
+ }
+ 
+@@ -109,48 +107,6 @@ function registerAboutAIView(registrar) {
+   });
+ }
+ 
+-// The address bar button next to Reader View: the text the AI would read
+-// of this page, for the person (tools/pageview.sys.mjs togglePersonView).
+-// Only an element and a click listener per window; the page is read and
+-// pageview.sys.mjs is loaded on the first click.
+-const VIEW_BUTTON_ID = "ai-view-button";
+-const VIEW_BUTTON_PREF = "browser.aicontrol.viewButton";
+-
+-function addViewButton(win) {
+-  const doc = win.document;
+-  const reader = doc.getElementById("reader-mode-button");
+-  if (!reader || doc.getElementById(VIEW_BUTTON_ID)) {
+-    return;
+-  }
+-  const button = doc.createXULElement("hbox");
+-  button.id = VIEW_BUTTON_ID;
+-  button.className = "urlbar-page-action";
+-  button.setAttribute("role", "button");
+-  button.setAttribute("tooltiptext", "Text view: the page as an AI reads it (click again to go back)");
+-  const icon = doc.createXULElement("image");
+-  icon.className = "urlbar-icon";
+-  // a page of text; the sparkle belongs to the AI control button
+-  icon.style.listStyleImage = 'url("chrome://global/skin/icons/page-portrait.svg")';
+-  button.append(icon);
+-  const run = () =>
+-    ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs")
+-      .togglePersonView(win)
+-      .catch(console.error);
+-  button.addEventListener("click", event => event.button == 0 && run());
+-  button.addEventListener("keypress", event => (event.key == "Enter" || event.key == " ") && run());
+-  reader.before(button);
+-}
+-
+-function watchViewButton() {
+-  if (!Services.prefs.getBoolPref(VIEW_BUTTON_PREF, true)) {
+-    return;
+-  }
+-  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+-    addViewButton(win);
+-  }
+-  Services.obs.addObserver(win => addViewButton(win), "browser-delayed-startup-finished");
+-}
+-
+ // about:sitecheck: the report of "Check this site" (sitecheck/), same flags as
+ // about:ai-control.
+ const CHECK_PAGE_URL = "chrome://browser/content/aicontrol/setup/aboutSiteCheck.html";
+@@ -174,36 +130,3 @@ function registerAboutSiteCheck(registrar) {
+     createInstance: iid => AboutSiteCheckModule.QueryInterface(iid),
+   });
+ }
+-
+-// "Check this site" in the main menu, put there when the menu opens for the
+-// first time in a window. The check is loaded on the first click.
+-const CHECK_ITEM_ID = "appMenu-check-site-button";
+-
+-function addCheckItem(win) {
+-  const popup = win.document.getElementById("appMenu-popup");
+-  popup?.addEventListener("popupshowing", event => {
+-    const view = event.target == popup && win.PanelUI?.mainView;
+-    if (!view) {
+-      return;
+-    }
+-    let item = view.querySelector(`#${CHECK_ITEM_ID}`);
+-    if (!item) {
+-      item = win.document.createXULElement("toolbarbutton");
+-      item.id = CHECK_ITEM_ID;
+-      item.className = "subviewbutton";
+-      item.setAttribute("label", "Check this site");
+-      item.addEventListener("command", () =>
+-        ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs").checkFromMenu(win)
+-      );
+-      view.querySelector("#appMenu-find-button2")?.after(item);
+-    }
+-    item.toggleAttribute("disabled", !/^https?$/.test(win.gBrowser.selectedBrowser.currentURI.scheme));
+-  });
+-}
+-
+-function watchCheckItem() {
+-  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+-    addCheckItem(win);
+-  }
+-  Services.obs.addObserver(win => addCheckItem(win), "browser-delayed-startup-finished");
+-}
+diff --git a/browser/components/aicontrol/setup/aboutAIView.html b/browser/components/aicontrol/setup/aboutAIView.html
+index b6f11575653df512b790f904c9a29980b568c6d5..a21b724b95b2af6db44cca0f4c5321e3f2d239bc 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.html
++++ b/browser/components/aicontrol/setup/aboutAIView.html
+@@ -15,6 +15,9 @@
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+     <style>
+       body { max-width: 60em; margin: 1.5em auto; padding: 0 1em; }
++      #address { margin: 0; overflow-wrap: anywhere; }
++      #refresh, #who button { margin-inline: 0 0.5rem; }
++      #who button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 16%, transparent); }
+       pre { white-space: pre-wrap; word-break: break-word; font-size: 0.95em; line-height: 1.45; }
+       .head { color: GrayText; }
+       .ref { background: color-mix(in srgb, AccentColor 18%, transparent); border-radius: 3px; }
+@@ -23,13 +26,21 @@
+     <script type="module" src="chrome://browser/content/aicontrol/setup/aboutAIView.mjs"></script>
+   </head>
+   <body>
+-    <h1>What the AI reads</h1>
++    <h1 id="title">What the AI reads</h1>
+     <p id="intro">The same text view the AI gets with page_view: main content as Markdown, [eN] are the element numbers it clicks and types with.</p>
+     <p>
+       <button id="refresh">Refresh</button>
+       <label><input type="checkbox" id="all" /> whole page</label>
+     </p>
+     <nav id="tabs"></nav>
++    <div id="person" hidden>
++      <p id="address" class="head"></p>
++      <p id="who" role="group" aria-labelledby="title">
++        <button id="app" aria-pressed="true">AI app in Swiftlet</button>
++        <button id="search" aria-pressed="false">AI search, without JavaScript</button>
++      </p>
++      <p id="facts" role="status"></p>
++    </div>
+     <pre id="head" class="head"></pre>
+     <pre id="view"></pre>
+   </body>
+diff --git a/browser/components/aicontrol/setup/aboutAIView.mjs b/browser/components/aicontrol/setup/aboutAIView.mjs
+index 20d3b9c6d3f94f2c6f05cc32a4971fcb157138e1..ff3aea79a41d0d2d8556596062930c837a046658 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.mjs
++++ b/browser/components/aicontrol/setup/aboutAIView.mjs
+@@ -39,26 +39,70 @@ function showLines(text) {
+   }
+ }
+ 
+-/** The person's own page, from the address bar button. */
++/** Words of a text view, without link addresses and marks. */
++const wordsOf = lines =>
++  lines.join(" ").replace(/\]\([^)]*\)/g, "]").match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.length ?? 0;
++const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|radio|searchbox|slider|spinbutton|switch|textbox) "/;
++const count = (n, one, many) => `${n.toLocaleString()} ${n == 1 ? one : many}`;
++
++/** The person's own page: how an AI app sees it, and how AI search does. */
+ function renderPersonView(token) {
+-  const { personView } = ChromeUtils.importESModule(
++  const { personView, viewWithoutScripts } = ChromeUtils.importESModule(
+     "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
+   );
+   for (const id of ["intro", "tabs", "all"]) {
+     $(id).hidden = true;
+   }
+   $("all").parentElement.hidden = true;
++  $("title").textContent = document.title = "How AI sees this page";
+   $("refresh").textContent = "Back to the page";
+   $("refresh").addEventListener("click", () => history.back());
+   const view = personView(token);
+   if (!view) {
+-    $("head").textContent = "This text view is no longer kept. Go back and click the button again.";
++    $("head").textContent = "This view is no longer kept. Open the page and choose “How AI sees this page” again.";
+     return;
+   }
+-  document.title = `Text view: ${view.title || view.url}`;
+-  const words = view.lines.join(" ").length;
+-  $("head").textContent = `${view.url}\nread at ${new Date(view.at).toLocaleTimeString()}; ${view.short ? "whole page, short form" : "main content"}; about ${Math.ceil(words / 4)} tokens`;
+-  showLines(view.lines.join("\n"));
++  $("person").hidden = false;
++  $("address").textContent = view.url;
++  document.title = `How AI sees ${view.title || view.url}`;
++  const words = wordsOf(view.lines);
++  let plain = null;
++
++  function press(id) {
++    for (const button of ["app", "search"]) {
++      $(button).setAttribute("aria-pressed", button == id);
++    }
++  }
++  function showApp() {
++    press("app");
++    const links = view.lines.reduce((n, line) => n + (line.match(/\]\([^)]+\)/g)?.length ?? 0), 0);
++    const controls = view.lines.filter(line => CONTROL.test(line)).length;
++    $("facts").textContent =
++      `An AI app connected to Swiftlet gets this text, not a picture: ${count(words, "word", "words")}, ${count(links, "link", "links")}, ${count(controls, "button or field", "buttons and fields")}, about ${Math.ceil(view.lines.join("\n").length / 4).toLocaleString()} tokens.`;
++    showLines(view.lines.join("\n") || "(no text)");
++  }
++  async function showSearch() {
++    press("search");
++    $("view").textContent = "";
++    $("facts").textContent = "Asking the site for the page without JavaScript…";
++    try {
++      plain ??= await viewWithoutScripts(view.url);
++    } catch (e) {
++      $("facts").textContent = "The site did not answer without JavaScript and sign-in, so such AI services get nothing.";
++      return;
++    }
++    if ($("search").getAttribute("aria-pressed") != "true") {
++      return;
++    }
++    const got = wordsOf(plain.lines);
++    $("facts").textContent = plain.lines.length
++      ? `Many AI search services do not run JavaScript and are not signed in. They get ${count(got, "word", "words")}; an AI app in Swiftlet gets ${words.toLocaleString()}.`
++      : `Many AI search services do not run JavaScript and are not signed in. They get no text here (answer ${plain.status}).`;
++    showLines(plain.lines.join("\n") || "(no text)");
++  }
++  $("app").addEventListener("click", showApp);
++  $("search").addEventListener("click", showSearch);
++  showApp();
+ }
+ 
+ async function render() {
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+index 1e48f9920fe90f13f7000889142d0dc15eafb97c..59734ef44e798cb981eda67fa02041241ad99fd8 100644
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -664,7 +664,7 @@ async function pageViewTool(args, call) {
+ // ------------------------------------------------ the person's side
+ 
+ /**
+- * The address bar button (setup/AboutAIControl.sys.mjs addViewButton) shows
++ * "How AI sees this page" in the AI control menu (ui/AIControlUI.sys.mjs) shows
+  * the person the same short text of the page in their own tab: the page
+  * is read once (a small actor of its own, registered on the first click,
+  * not the AI's), kept here, and about:aiview?view=N shows it; Back returns
+@@ -727,16 +727,10 @@ export async function readPageText(browser, scope = "auto") {
+   return { lines: plainLines(answer), short: !!answer?.short };
+ }
+ 
+-/** The button was clicked: show the text of the page, or go back from it. */
+-export async function togglePersonView(win) {
++/** Show how AI sees the page in front; Back returns to it. */
++export async function showPersonView(win) {
+   const browser = win.gBrowser.selectedBrowser;
+   const spec = browser.currentURI?.spec ?? "";
+-  if (spec.startsWith("about:aiview")) {
+-    if (browser.canGoBack) {
+-      browser.goBack();
+-    }
+-    return;
+-  }
+   const wg = browser.browsingContext?.currentWindowGlobal;
+   if (!wg || !/^https?$/.test(browser.currentURI.scheme)) {
+     return;
+@@ -755,6 +749,21 @@ export async function togglePersonView(win) {
+   });
+ }
+ 
++/**
++ * What a reader without JavaScript and without the person's sign-in gets of
++ * an address, as many AI search services do: one request, no cookies.
++ */
++export async function viewWithoutScripts(url) {
++  if (!checkWebAddress(url).allowed) {
++    throw new ToolError(NOT_A_PAGE);
++  }
++  const { ok, status, type, text, url: at } = await quickFetch(url, "text/html, */*;q=0.1");
++  if (!ok) {
++    return { status, lines: [] };
++  }
++  return { status, lines: /html|xml/.test(type) ? htmlToMarkdown(text, at) : text.split("\n") };
++}
++
+ /** A text view kept for about:aiview?view=N. */
+ export function personView(token) {
+   return gPersonViews.get(String(token)) ?? null;
+diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+index 8dcfbe28bbb67fe40ef640b5399c22bd39e49a2d..c02530562eb4b5e723b7d1a97f9494f10301eb74 100644
+--- a/browser/components/aicontrol/ui/AIControlUI.sys.mjs
++++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+@@ -779,7 +779,7 @@ class AIControlUIClass {
+   }
+ 
+   /** Everything the panel shows, as plain data: same data, same panel. */
+-  #panelModel(state) {
++  #panelModel(state, win) {
+     const apps = this.connectedApps();
+     const active = apps.filter(app => !app.disconnected);
+     const waiting = this.#waitingApps();
+@@ -842,6 +842,8 @@ class AIControlUIClass {
+         };
+       }),
+       setup: blocked && state == UIState.OFF ? null : this.#setupModel(),
++      // The tools for the page in front work on web pages only.
++      page: /^https?$/.test(win.gBrowser?.selectedBrowser.currentURI?.scheme ?? ""),
+     };
+   }
+ 
+@@ -856,7 +858,7 @@ class AIControlUIClass {
+       return;
+     }
+     view.setAttribute("aicontrol-state", state);
+-    const model = this.#panelModel(state);
++    const model = this.#panelModel(state, doc.defaultView);
+     const key = JSON.stringify(model);
+     const focusApp = this.#focusApp;
+     this.#focusApp = null;
+@@ -1019,6 +1021,14 @@ class AIControlUIClass {
+       }
+     }
+ 
++    // For the person, whether AI control is on or off.
++    heading("page", "ai-control-panel-page-heading");
++    for (const action of ["view-page", "check-page"]) {
++      const button = this.#button(doc, action, `ai-control-panel-${action}`);
++      button.disabled = !model.page;
++      parts.push(button);
++    }
++
+     if (model.blocked) {
+       const note = html("p");
+       note.className = "aicontrol-panel-note";
+@@ -1092,7 +1102,7 @@ class AIControlUIClass {
+           this.connectApp(button.dataset.app, event).catch(console.error);
+           break;
+         case "manage": {
+-          const win = button.ownerGlobal;
++          const win = button.documentGlobal;
+           win.switchToTabHavingURI(SETUP_PAGE, true, {
+             triggeringPrincipal:
+               Services.scriptSecurityManager.getSystemPrincipal(),
+@@ -1100,6 +1110,20 @@ class AIControlUIClass {
+           button.closest("panel")?.hidePopup();
+           break;
+         }
++        case "view-page":
++          button.closest("panel")?.hidePopup();
++          ChromeUtils.importESModule(
++            "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
++          )
++            .showPersonView(button.documentGlobal)
++            .catch(console.error);
++          break;
++        case "check-page":
++          button.closest("panel")?.hidePopup();
++          ChromeUtils.importESModule(
++            "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs"
++          ).checkFromMenu(button.documentGlobal);
++          break;
+         case "show-tab":
+           button.closest("panel")?.hidePopup();
+           this.showAITab();
+diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
+index 7e3b5dfe9c88f93136bd8933243c9a3993ebd2aa..8cd20799aa6d5eb84fbfd02d99a3439f90c3c68d 100644
+--- a/browser/components/aicontrol/ui/aicontrol-ui.css
++++ b/browser/components/aicontrol/ui/aicontrol-ui.css
+@@ -72,6 +72,11 @@
+   }
+ }
+ 
++/* The switch is for the whole of AI control, not for "This page" above it. */
++#ai-control-panel-toggle {
++  margin-block-start: var(--space-large, 12px);
++}
++
+ .aicontrol-panel-status {
+   font-weight: var(--font-weight-bold, 600);
+ }
+diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
+index ddf38570728aba304846411d88c67168e0226ac4..e493e98bacfeda05406316076cd710c4aee70755 100644
+--- a/browser/locales-preview/aiControlUI.ftl
++++ b/browser/locales-preview/aiControlUI.ftl
+@@ -84,6 +84,12 @@ ai-control-panel-connect-failed = Not connected: { $reason }
+ ai-control-panel-connect-failed-no-helper = Not connected: the helper program is missing. Reinstall { -brand-short-name }, then try again.
+ ai-control-panel-connect-failed-not-found = Not connected: { $appName } was not found. Is it still installed?
+ ai-control-panel-connect-failed-bad-settings = Not connected: { $appName }’s settings file could not be read, so it was not changed. Set it up by hand in “Other apps and settings”.
++# For the person: the page in front, as an AI reads it, and a report about it.
++ai-control-panel-page-heading = This page
++ai-control-panel-view-page =
++    .label = How AI sees this page
++ai-control-panel-check-page =
++    .label = Check this site
+ ai-control-panel-manage =
+     .label = Other apps and settings
+ ai-control-panel-blocked-by-policy = Your organization has turned off AI control.

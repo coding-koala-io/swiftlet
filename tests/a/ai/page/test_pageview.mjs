@@ -111,9 +111,16 @@ try {
   check("sleeping tab: saved text with its age, tab not woken", slept?.pending && still?.pending && /saved text of view v\d+, \d+ s old/.test(asleep.text) && /Paragraph 3 of/.test(asleep.text), asleep.text.slice(0, 240));
   await h.call("tab_close", { tab: lTab });
   await h.call("tab_close", { tab: otherTab });
-  // The person's button in the address bar.
-  const btn = jp((await h.call("rig_button", { url: `${L}/portal`, shot: `${BASE}/run/button.png`.replace(/\//g, "\\") })).text);
-  check("address bar button: text view of the page, and back again", btn?.button && /^about:aiview\?view=/.test(btn?.viewURL) && /Story number 3 headline/.test(btn?.text) && btn?.back == `${L}/portal`, JSON.stringify(btn).slice(0, 300));
+  // The person's view, from the AI control menu.
+  const pv = jp((await h.call("rig_person_view", { url: `${L}/portal`, ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) })).text);
+  const say = JSON.stringify(pv);
+  check("AI menu: How AI sees this page is there, and off where there is no web page", pv?.buttons?.["view-page"]?.label == "How AI sees this page" && pv.buttons["view-page"].off === false && pv.elsewhere?.["view-page"]?.off === true, say.slice(0, 600));
+  check("AI menu: it shows the page's text and closes the menu", /^about:aiview\?view=/.test(pv?.viewURL) && pv?.menuClosed && pv?.title == "How AI sees this page" && /Story number 3 headline/.test(pv?.text), say.slice(0, 900));
+  check("the view says what the AI gets (words, links)", /not a picture: [\d,]+ words, [\d,]+ links?/.test(pv?.facts ?? ""), pv?.facts);
+  check("the view without JavaScript is asked from the site", /^Many AI search services/.test(pv?.searchFacts ?? "") && /\S/.test(pv?.searchText ?? ""), pv?.searchFacts);
+  check("Back to the page goes back", pv?.back == `${L}/portal`, pv?.back);
+  check("AI menu: Other apps and settings opens the settings page", pv?.manage == "about:ai-control", pv?.manage);
+  check("the old address bar button and main menu item are gone", pv?.oldPlaces?.length === 0, say.slice(-200));
   // Tool descriptions: the cheap tool for reading is named in both.
   const tl = (list.result?.tools ?? []);
   const desc = n => tl.find(t => t.name == n)?.description ?? "";

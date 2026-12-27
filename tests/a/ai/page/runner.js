@@ -118,49 +118,92 @@
       inputSchema: { type: "object", properties: { tab: { type: "string" } }, required: ["tab"], additionalProperties: false },
       handler: async ({ tab }) => JSON.stringify({ pending: AgentSession.get().resolveTab(tab).tab.hasAttribute("pending") }),
     });
+    // The AI control menu, opened as a person does; press(action) is a real click on one of its buttons.
+    const aiMenu = async () => {
+      const wait = ms => new Promise(r => setTimeoutFn(r, ms));
+      const { AIControlUI } = ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/ui/AIControlUI.sys.mjs");
+      const { CustomizableUI } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs");
+      if (!CustomizableUI.getPlacementOfWidget("ai-control-button")) {
+        CustomizableUI.addWidgetToArea("ai-control-button", CustomizableUI.AREA_NAVBAR);
+      }
+      // no AI app of this computer is looked at
+      Object.assign(AIControlUI.connector, { installed: async () => [], profileOf: async () => null });
+      AIControlUI.showPanel(null, win.document.getElementById("ai-control-button"));
+      let view, panel;
+      for (let i = 0; i < 100 && !(panel?.state == "open" && view.querySelector('moz-button[data-action="view-page"]')); i++) {
+        await wait(100);
+        view = win.document.getElementById("ai-control-panel");
+        panel = view?.closest("panel");
+      }
+      await wait(300);
+      const buttons = Object.fromEntries([...view.querySelectorAll("moz-button")].map(b => [b.dataset.action, { label: b.getAttribute("label") ?? b.label, off: !!b.disabled }]));
+      return {
+        view, panel, buttons,
+        async press(action) {
+          const b = view.querySelector(`moz-button[data-action="${action}"]`);
+          await b.updateComplete;
+          b.scrollIntoView({ block: "center" });
+          const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+          win.synthesizeMouseEvent("mousedown", x, y, { button: 0, buttons: 1, clickCount: 1 });
+          win.synthesizeMouseEvent("mouseup", x, y, { button: 0, buttons: 0, clickCount: 1 });
+        },
+        async close() {
+          panel.hidePopup();
+          for (let i = 0; i < 50 && panel.state != "closed"; i++) await wait(100);
+        },
+      };
+    };
     AIControl.tools.register({
-      name: "rig_button",
-      description: "Rig: open a normal tab at url, click the text view button, return the view, click again, return the address.",
+      name: "rig_person_view",
+      description: "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, go back.",
       inputSchema: { type: "object", properties: { url: { type: "string" }, shot: { type: "string" } }, required: ["url"], additionalProperties: false },
-      handler: async ({ url, shot }) => {
+      handler: async ({ url, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
-        const button = win.document.getElementById("ai-view-button");
-        if (!button) return JSON.stringify({ button: false });
-        const t = win.gBrowser.addTab(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+        const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
+        const system = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
+        const t = win.gBrowser.addTab("about:blank", system);
         win.gBrowser.selectedTab = t;
         const b = t.linkedBrowser;
-        for (let i = 0; i < 40 && (b.webProgress.isLoadingDocument || b.currentURI.spec != url); i++) await wait(100);
-        let png = "", shotError = "";
-        if (shot) try {
-          const r = win.document.getElementById("urlbar-container").getBoundingClientRect();
-          const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(r.x, r.y, r.width, r.height), 2, "white");
+        let menu = await aiMenu();
+        const out = { elsewhere: menu.buttons };
+        await menu.close();
+        b.fixupAndLoadURIString(url, system);
+        await until(() => b.currentURI.spec == url && !b.webProgress.isLoadingDocument);
+        await wait(300);
+        menu = await aiMenu();
+        out.buttons = menu.buttons;
+        await menu.press("view-page");
+        const $ = id => b.contentDocument?.getElementById(id);
+        await until(() => b.currentURI.spec.startsWith("about:aiview") && /\S/.test($("view")?.textContent ?? ""));
+        out.menuClosed = menu.panel.state != "open";
+        out.viewURL = b.currentURI.spec;
+        out.title = $("title")?.textContent;
+        out.facts = $("facts")?.textContent;
+        out.text = $("view")?.textContent.slice(0, 3000);
+        if (shot) {
+          const el = b.contentDocument.documentElement;
+          const bmp = await b.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, el.clientWidth, Math.min(el.scrollHeight, 900)), 1, "white");
           const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
           c.width = bmp.width; c.height = bmp.height;
           c.getContext("2d").drawImage(bmp, 0, 0);
-          png = c.toDataURL("image/png");
-          await IOUtils.write(shot, Uint8Array.from(win.atob(png.split(",")[1]), ch => ch.charCodeAt(0)));
-        } catch (e) { shotError = String(e); }
-        button.dispatchEvent(new win.MouseEvent("click", { bubbles: true, button: 0 }));
-        let text = "";
-        for (let i = 0; i < 40 && !/\S/.test(text); i++) {
-          await wait(150);
-          text = b.currentURI.spec.startsWith("about:aiview") ? (b.contentDocument?.getElementById("view")?.textContent ?? "") : "";
+          await IOUtils.write(shot, Uint8Array.from(win.atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0)));
         }
-        let clickError = "";
-        if (!b.currentURI.spec.startsWith("about:aiview")) {
-          try {
-            await ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs").togglePersonView(win);
-            clickError = "click did nothing; direct call worked";
-          } catch (e) { clickError = String(e) + " " + (e.stack || "").slice(0, 300); }
-        }
-        const head = b.contentDocument?.getElementById("head")?.textContent ?? "";
-        const viewURL = b.currentURI.spec;
-        button.dispatchEvent(new win.MouseEvent("click", { bubbles: true, button: 0 }));
-        for (let i = 0; i < 40 && b.currentURI.spec != url; i++) await wait(100);
-        const back = b.currentURI.spec;
+        $("search").click();
+        await until(() => /^Many AI|did not answer/.test($("facts").textContent));
+        out.searchFacts = $("facts").textContent;
+        out.searchText = $("view").textContent.slice(0, 3000);
+        $("refresh").click();
+        await until(() => b.currentURI.spec == url);
+        out.back = b.currentURI.spec;
+        menu = await aiMenu();
+        await menu.press("manage");
+        await until(() => win.gBrowser.selectedBrowser.currentURI.spec == "about:ai-control");
+        out.manage = win.gBrowser.selectedBrowser.currentURI.spec;
+        if (win.gBrowser.selectedTab != t) win.gBrowser.removeTab(win.gBrowser.selectedTab);
         win.gBrowser.removeTab(t);
-        return JSON.stringify({ button: true, viewURL, head, text: text.slice(0, 3000), back, shotError, clickError });
-      },
+        out.oldPlaces = ["ai-view-button", "appMenu-check-site-button"].filter(id => win.document.getElementById(id));
+        return JSON.stringify(out);
+      } catch (e) { return JSON.stringify({ error: `${e} ${e.stack ?? ""}`.slice(0, 600) }); } },
     });
     const checkModules = ["SiteCheck", "Rules", "Technology"].map(n => `moz-src:///browser/components/aicontrol/sitecheck/${n}.sys.mjs`);
     AIControl.tools.register({
@@ -171,7 +214,7 @@
     });
     AIControl.tools.register({
       name: "rig_sitecheck_person",
-      description: "Rig: open url, choose Check this site in the main menu, read the report, press the known-holes button.",
+      description: "Rig: open url, choose Check this site in the AI menu, read the report, press the known-holes button.",
       inputSchema: { type: "object", properties: { url: { type: "string" }, other: { type: "string" }, shot: { type: "string" } }, required: ["url", "other"], additionalProperties: false },
       handler: async ({ url, other, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
@@ -180,27 +223,19 @@
         const listener = { observe(m) { if (m instanceof Ci.nsIScriptError && !(m.flags & 1) && /sitecheck|SiteCheck/i.test(m.sourceName + m.errorMessage)) out.errors.push(m.errorMessage); } };
         Services.console.registerListener(listener);
         const system = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
-        const menuItem = async () => {
-          win.PanelUI.show();
-          await until(() => win.PanelUI.panel.state == "open");
-          const item = win.PanelUI.mainView.querySelector("#appMenu-check-site-button");
-          const state = { label: item?.getAttribute("label") ?? "", off: !!item?.hasAttribute("disabled"), after: item?.previousElementSibling?.id ?? "" };
-          return { item, state };
-        };
         const t = win.gBrowser.addTab(other, system);
         win.gBrowser.selectedTab = t;
         await until(() => !t.linkedBrowser.webProgress.isLoadingDocument);
-        out.offElsewhere = (await menuItem()).state.off;
-        win.PanelUI.hide();
-        await until(() => win.PanelUI.panel.state == "closed");
+        let menu = await aiMenu();
+        out.offElsewhere = menu.buttons["check-page"]?.off;
+        await menu.close();
         t.linkedBrowser.fixupAndLoadURIString(url, system);
         await until(() => t.linkedBrowser.currentURI.spec == url && !t.linkedBrowser.webProgress.isLoadingDocument);
         await wait(300);
-        const { item, state } = await menuItem();
-        out.item = state.label;
-        out.after = state.after;
-        out.off = state.off;
-        item?.click();
+        menu = await aiMenu();
+        out.item = menu.buttons["check-page"]?.label;
+        out.off = menu.buttons["check-page"]?.off;
+        await menu.press("check-page");
         await until(() => win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck"));
         const report = win.gBrowser.selectedTab;
         const doc = () => report.linkedBrowser.contentDocument;
@@ -230,12 +265,12 @@
     });
     AIControl.tools.register({
       name: "rig_startup",
-      description: "Rig: startup times (ms from process start) and whether the text view button exists.",
+      description: "Rig: startup times (ms from process start) and whether the code of the AI view is loaded.",
       inputSchema: { type: "object", additionalProperties: false },
       handler: async () => {
         const i = Services.startup.getStartupInfo();
         const ms = d => (d ? d - i.process : null);
-        return JSON.stringify({ firstPaint: ms(i.firstPaint2 ?? i.firstPaint), sessionRestored: ms(i.sessionRestored), button: !!win.document.getElementById("ai-view-button") });
+        return JSON.stringify({ firstPaint: ms(i.firstPaint2 ?? i.firstPaint), sessionRestored: ms(i.sessionRestored), menuLoaded: Cu.isESModuleLoaded("moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs") });
       },
     });
     AIControl.tools.register({
