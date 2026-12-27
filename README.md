@@ -233,7 +233,7 @@ app, approves it and turns AI control on. The list shows the AI apps found on th
 To do it by hand, or for another app:
 
 1. In that panel click "Other apps and settings" (or open `about:ai-control`) and turn AI control on.
-2. Pick your app. The page shows the exact command or settings block, with your folders filled in.
+2. Click **Show setup** next to your app. The page shows the exact command or settings block, with your folders filled in.
    Copy it from there. It never contains a key.
 3. With the default folders it looks like this:
    - Claude Code, Windows:
@@ -248,8 +248,10 @@ To do it by hand, or for another app:
      `~/.local/share/swiftlet/profile`.
 4. Restart the AI app. An app connected by hand must be approved once in Swiftlet.
 
-While the AI is connected, Swiftlet shows a visible sign and a stop button. Before paying or
-sending anything, the AI must ask you. The AI cannot open addresses on your own PC (localhost and
+While the AI is connected, Swiftlet shows a visible sign, a stop button and **Show AI tab**, which
+brings you to the tab the AI works in. Before paying or sending anything, the AI must ask you; if
+that question is in a tab you are not looking at, the banner says so and **Show the question**
+takes you there. The AI cannot open addresses on your own PC (localhost and
 the like) unless you list them in the hidden setting `browser.aicontrol.allowedLocalAddresses`
 (about:config, for example `127.0.0.1:3000,localhost:3000`).
 

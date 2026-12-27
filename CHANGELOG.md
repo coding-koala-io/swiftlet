@@ -20,6 +20,11 @@
   colour, bars 68 pixels high on Windows (official Firefox 84). Boxes that only advertised something and
   mascot pictures are gone. The text view button has its own icon.
 - Five start-up jobs of features that are off no longer run.
+- The AI control menu is plainer: Stop (or Resume) comes first, **Show AI tab** brings you to the
+  tab the AI works in with one click, and when the AI waits for your answer (before paying or
+  sending) the menu and the banner say so, with **Show the question**. Errors say what is wrong and
+  what to do; an app set up for another Swiftlet profile offers **Connect here**. On
+  about:ai-control the button that shows the setup text is called **Show setup**.
 - Telemetry does not even start: no recording, no client or experiment number, no telemetry folder in
   the profile. 25 program parts fewer are loaded. Mozilla's report items, account offers and more
   links to Mozilla are gone. Protections and sync are unchanged.

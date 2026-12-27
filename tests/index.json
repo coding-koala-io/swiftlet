@@ -1067,6 +1067,42 @@
    ],
    "copy": "page",
    "provesLoss": "guard: about:import is browser interface; without the change there is no page to protect (the checks of the AI's refusals pass there too)"
+  },
+  {
+   "id": "a.ai.menu",
+   "kind": "a",
+   "achievement": "AI control menu, headless: each state says what happens and the next step (no apps, plain-word errors, done, another profile, acting, paused, a waiting question); Stop or Resume first; one click from menu and banner to the AI's tab and to a waiting question; keyboard: Enter on Connect lands on the result, focus kept across refreshes, Escape closes; Stop contrast at least 4.5:1",
+   "change": "aimenu",
+   "steps": [
+    {
+     "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "{root}/tests/a/ai/rig/tests.ps1",
+      "-Folder",
+      "browser_ui",
+      "-Tests",
+      "browser_aicontrol_ui_menu.js",
+      "-Name",
+      "p-menu",
+      "-Timeout",
+      "600",
+      "-Headless"
+     ],
+     "pass": "total",
+     "minPassed": 41,
+     "env": {
+      "AICONTROL_RIG_FOLDER": "browser_ui"
+     }
+    }
+   ],
+   "provesLoss": "red on the build without aimenu (27 Dec 2026)",
+   "copy": "rig",
+   "server": "ai",
+   "timeout": 900
   }
  ]
 }

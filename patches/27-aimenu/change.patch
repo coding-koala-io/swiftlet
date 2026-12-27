@@ -1,0 +1,1670 @@
+diff --git a/browser/components/aicontrol/ConfirmPrompt.sys.mjs b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
+index fd07975..c9ee8a9 100644
+--- a/browser/components/aicontrol/ConfirmPrompt.sys.mjs
++++ b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
+@@ -165,6 +165,33 @@ export function isAsking(win) {
+   return gOpen.has(win);
+ }
+ 
++// Tab -> name of the app, for every question on screen now, so that the AI
++// control panel and banner can say that an answer is awaited and lead there.
++const gWaiting = new Map();
++export const TOPIC_QUESTIONS = "ai-control-questions-changed";
++
++function setWaiting(tab, appName) {
++  if (appName === null) {
++    if (!gWaiting.delete(tab)) {
++      return;
++    }
++  } else {
++    gWaiting.set(tab, appName);
++  }
++  Services.obs.notifyObservers(null, TOPIC_QUESTIONS);
++}
++
++/**
++ * The questions waiting for the user's answer, oldest first.
++ *
++ * @returns {Array<{tab: Element, appName: string}>}
++ */
++export function waitingQuestions() {
++  return [...gWaiting]
++    .filter(([tab]) => tab.isConnected && !tab.closing)
++    .map(([tab, appName]) => ({ tab, appName }));
++}
++
+ export class ConfirmPrompter {
+   /**
+    * Ask the user about one action.
+@@ -311,6 +338,7 @@ export class ConfirmPrompter {
+         try {
+           tab.removeAttribute("attention");
+         } catch (e) {}
++        setWaiting(tab, null);
+         // Also after a button: PopupNotifications removes it after the
+         // callback, and removing it twice is harmless; this way no question
+         // can stay on screen after its answer, whoever called the callback.
+@@ -427,6 +455,9 @@ export class ConfirmPrompter {
+         finish("cancelled");
+         return;
+       }
++      if (!done) {
++        setWaiting(tab, cleanLabel(appName, 64) || "?");
++      }
+       if (win.gBrowser.selectedTab !== tab) {
+         try {
+           tab.setAttribute("attention", "true");
+diff --git a/browser/components/aicontrol/setup/ConnectApps.sys.mjs b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
+index a87a9c2..accf611 100644
+--- a/browser/components/aicontrol/setup/ConnectApps.sys.mjs
++++ b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
+@@ -38,6 +38,54 @@ const WIN = AppConstants.platform == "win";
+ /** Longest time an app's own command may take. */
+ const COMMAND_TIMEOUT_MS = 60000;
+ 
++/**
++ * An error the panel can name in plain words. code is "not-found" (the app
++ * is gone) or "bad-settings" (its settings file is not plain JSON).
++ */
++export class ConnectError extends Error {
++  constructor(code, message) {
++    super(message);
++    this.code = code;
++  }
++}
++
++/** Whether two folder paths name the same folder. */
++export function sameFolder(a, b) {
++  const clean = path => {
++    path = String(path).replace(/[\\/]+$/, "");
++    return WIN ? path.replace(/\//g, "\\").toLowerCase() : path;
++  };
++  return clean(a) == clean(b);
++}
++
++/**
++ * The arguments of the browser's entry in a Codex config.toml, or null.
++ * Only the form Codex itself writes: [mcp_servers.swiftlet] with
++ * args = ["...", ...] in basic or literal strings.
++ */
++function tomlArgs(text, name) {
++  const lines = text.split(/\r?\n/);
++  const head = new RegExp(`^\\s*\\[\\s*mcp_servers\\.(?:${name}|"${name}")\\s*\\]\\s*$`);
++  const start = lines.findIndex(line => head.test(line));
++  if (start < 0) {
++    return null;
++  }
++  let end = lines.findIndex((line, i) => i > start && /^\s*\[/.test(line));
++  if (end < 0) {
++    end = lines.length;
++  }
++  const section = lines.slice(start + 1, end).join("\n");
++  const list = /^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(section);
++  if (!list) {
++    return null;
++  }
++  const args = [];
++  for (const m of list[1].matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)) {
++    args.push(m[2] ?? JSON.parse(`"${m[1]}"`));
++  }
++  return args;
++}
++
+ async function exists(path) {
+   try {
+     return await IOUtils.exists(path);
+@@ -85,6 +133,7 @@ async function runProgram([command, ...args], workdir) {
+ 
+ export class AppConnector {
+   #appData;
++  #codexHome;
+   #home;
+   #localAppData;
+   #path;
+@@ -96,6 +145,8 @@ export class AppConnector {
+    * @param {string} [options.home]
+    * @param {string} [options.appData]
+    * @param {string} [options.localAppData]
++   * @param {string} [options.codexHome]
++   *     Where Codex keeps config.toml.
+    * @param {string} [options.path]
+    *     The PATH to search for programs.
+    * @param {function(string[], string): Promise} [options.run]
+@@ -106,12 +157,14 @@ export class AppConnector {
+       ? Services.env.get("APPDATA")
+       : Services.env.get("XDG_CONFIG_HOME") || PathUtils.join(home, ".config"),
+     localAppData = WIN ? Services.env.get("LOCALAPPDATA") : "",
++    codexHome = Services.env.get("CODEX_HOME") || PathUtils.join(home, ".codex"),
+     path = Services.env.get("PATH"),
+     run = runProgram,
+   } = {}) {
+     this.#home = home;
+     this.#appData = appData;
+     this.#localAppData = localAppData;
++    this.#codexHome = codexHome;
+     this.#path = path;
+     this.#run = run;
+   }
+@@ -141,7 +194,7 @@ export class AppConnector {
+   async connect(id, { agentPath, profileDir }) {
+     const target = await this.#target(id);
+     if (!target) {
+-      throw new Error("The app was not found on this computer");
++      throw new ConnectError("not-found", "The app was not found on this computer");
+     }
+     const args = lazy.agentArgs(id, profileDir);
+     if (target.file) {
+@@ -169,6 +222,38 @@ export class AppConnector {
+     }
+   }
+ 
++  /**
++   * The Swiftlet profile folder the app's entry names now, read from the
++   * app's own settings file; null when it has no entry or the file cannot
++   * be read. Reads only, and only that entry.
++   *
++   * @param {string} id
++   * @returns {Promise<string|null>}
++   */
++  async profileOf(id) {
++    const file = {
++      "claude-code": PathUtils.join(this.#home, ".claude.json"),
++      codex: PathUtils.join(this.#codexHome, "config.toml"),
++      "claude-desktop":
++        this.#appData && PathUtils.join(this.#appData, "Claude", "claude_desktop_config.json"),
++      antigravity: PathUtils.join(this.#home, ".gemini", "config", "mcp_config.json"),
++    }[id];
++    try {
++      if (!file || !(await exists(file))) {
++        return null;
++      }
++      const text = (await IOUtils.readUTF8(file)).replace(/^\uFEFF/, "");
++      const args =
++        id == "codex"
++          ? tomlArgs(text, lazy.SERVER_NAME)
++          : JSON.parse(text)?.mcpServers?.[lazy.SERVER_NAME]?.args;
++      const i = Array.isArray(args) ? args.indexOf("--profile") : -1;
++      return i >= 0 && typeof args[i + 1] == "string" ? args[i + 1] : null;
++    } catch (e) {
++      return null;
++    }
++  }
++
+   /** How to reach an app: { command } or { file }, or null: not installed. */
+   async #target(id) {
+     switch (id) {
+@@ -291,7 +376,10 @@ export class AppConnector {
+     }
+     const isObject = v => !!v && typeof v == "object" && !Array.isArray(v);
+     if (!isObject(settings) || !isObject((settings.mcpServers ??= {}))) {
+-      throw new Error("The app's settings file has an unknown format; it was not changed");
++      throw new ConnectError(
++        "bad-settings",
++        "The app's settings file has an unknown format; it was not changed"
++      );
+     }
+     settings.mcpServers[lazy.SERVER_NAME] = server;
+     await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true });
+diff --git a/browser/components/aicontrol/test/browser_ui/browser.toml b/browser/components/aicontrol/test/browser_ui/browser.toml
+index 91ce837..95bde49 100644
+--- a/browser/components/aicontrol/test/browser_ui/browser.toml
++++ b/browser/components/aicontrol/test/browser_ui/browser.toml
+@@ -10,6 +10,8 @@ support-files = ["cases.sjs"]
+ 
+ ["browser_aicontrol_ui_connect.js"]
+ 
++["browser_aicontrol_ui_menu.js"]
++
+ ["browser_aicontrol_ui_mcp.js"]
+ 
+ ["browser_aicontrol_ui_session.js"]
+diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
+new file mode 100644
+index 0000000..a1baf95
+--- /dev/null
++++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
+@@ -0,0 +1,287 @@
++/* Any copyright is dedicated to the Public Domain.
++ * http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++// The AI control menu in each state: what it says, the next step it offers,
++// the order of its controls, one click to the AI's tab, and the keyboard.
++// A stand-in for the connector is used, so no AI app of this computer is
++// touched.
++
++const { getClientStore } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/Clients.sys.mjs"
++);
++const { ConfirmPrompter, isAsking } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/ConfirmPrompt.sys.mjs"
++);
++const PREFS = ["enabled", "keepOn", "paused", "disconnected"].map(p => `browser.aicontrol.${p}`);
++const store = getClientStore();
++
++class FakeConnector {
++  calls = [];
++  error = null;
++  apps = [CLAUDE, CODEX];
++  profiles = {};
++  async installed() {
++    return this.apps;
++  }
++  async profileOf(id) {
++    return this.profiles[id] ?? null;
++  }
++  async connect(id, helper) {
++    this.calls.push({ id, ...helper });
++    if (this.error) {
++      throw this.error;
++    }
++  }
++}
++
++async function reset() {
++  await closePanel();
++  await AIControl.stop();
++  for (const pref of PREFS) {
++    Services.prefs.clearUserPref(pref);
++  }
++  for (const { id } of await store.list()) {
++    await store.revoke(id);
++  }
++  const connector = new FakeConnector();
++  AIControlUI.connector = connector;
++  return connector;
++}
++
++const row = (view, id) => view.querySelector(`#${VIEW_ID}-setup li[data-app="${id}"]`);
++const connectButton = (view, id) => row(view, id)?.querySelector('[data-action="connect"]');
++const statusOf = view => view.querySelector(`#${VIEW_ID}-status`);
++
++async function textOf(element) {
++  await document.l10n.translateRoots();
++  await element.ownerDocument.l10n.translateElements([element]);
++  return element.textContent || element.getAttribute("label") || "";
++}
++
++/** The panel's buttons, in the order the keyboard reaches them. */
++const actions = view => [...view.querySelectorAll("moz-button")].map(b => b.dataset.action);
++
++function luminance(color) {
++  const [r, g, b] = color
++    .match(/[\d.]+/g)
++    .slice(0, 3)
++    .map(v => {
++      v /= 255;
++      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
++    });
++  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
++}
++
++function contrast(element) {
++  const style = getComputedStyle(element.buttonEl ?? element);
++  const [a, b] = [luminance(style.color), luminance(style.backgroundColor)].sort((x, y) => y - x);
++  return (a + 0.05) / (b + 0.05);
++}
++
++add_setup(function () {
++  ensureButtonPlaced();
++  registerCleanupFunction(async () => {
++    await reset();
++    AIControlUI.connector = null;
++  });
++});
++
++add_task(async function test_no_apps_says_what_to_do() {
++  const connector = await reset();
++  connector.apps = [];
++  const view = await openPanel();
++  const none = await waitFor(() => view.querySelector(".aicontrol-panel-empty"), "no-apps text");
++  Assert.stringContains(await textOf(none), "Other apps and settings", "names the next step");
++  Assert.equal(actions(view).at(-1), "manage", "Other apps and settings comes last");
++  Assert.stringContains(await textOf(statusOf(view)), "Off", "says that it is off");
++});
++
++add_task(async function test_errors_in_plain_words() {
++  const connector = await reset();
++  const cases = [
++    ["no-helper", "helper program is missing"],
++    ["not-found", "Codex was not found"],
++    ["bad-settings", "settings file could not be read"],
++  ];
++  for (const [code, words] of cases) {
++    connector.error = Object.assign(new Error("raw technical text"), { code });
++    const view = await openPanel();
++    await realClick(await waitFor(() => connectButton(view, "codex"), "Connect"));
++    await waitFor(() => row(view, "codex")?.dataset.state == "failed", `failed (${code})`);
++    const text = await textOf(row(view, "codex"));
++    Assert.stringContains(text, words, `${code}: says what is wrong`);
++    Assert.ok(!text.includes("raw technical text"), `${code}: no raw error`);
++    Assert.ok(connectButton(view, "codex"), `${code}: can try again`);
++    Assert.ok(!AIControl.running, `${code}: AI control stays off`);
++  }
++});
++
++add_task(async function test_keyboard_connect_lands_on_the_result() {
++  const connector = await reset();
++  const view = await openPanel();
++  const button = await waitFor(() => connectButton(view, "codex"), "Connect");
++  await button.updateComplete;
++  button.focus();
++  pressKey(window, { key: "Enter", code: "Enter", keyCode: 13 });
++  await waitFor(() => row(view, "codex")?.dataset.state == "done", "connected");
++  const detail = row(view, "codex").querySelector(".aicontrol-panel-item-detail");
++  await waitFor(() => document.activeElement == detail, "focus on the result, not lost");
++  const text = await textOf(detail);
++  Assert.stringContains(text, "Done", "says that it worked");
++  Assert.stringContains(text, "Restart Codex", "says the next step");
++  Assert.equal(connector.calls.length, 1, "connected once");
++});
++
++add_task(async function test_app_of_another_profile() {
++  const connector = await reset();
++  await store.add({ id: "codex", name: "Codex" });
++  await store.setApproval("codex", "always");
++  connector.profiles.codex = PathUtils.join(PathUtils.tempDir, "another-swiftlet-profile");
++  const view = await openPanel();
++  const button = await waitFor(() => connectButton(view, "codex"), "Connect here");
++  await waitFor(() => button.getAttribute("label"), "label");
++  Assert.equal(button.getAttribute("label"), "Connect here", "offers to connect it here");
++  Assert.equal(button.getAttribute("type"), "primary", "as the next step");
++  Assert.stringContains(await textOf(row(view, "codex")), "another", "says why");
++  await realClick(button);
++  await waitFor(() => row(view, "codex")?.dataset.state == "done", "connected here");
++  connector.profiles.codex = PathUtils.profileDir;
++  const again = await openPanel();
++  await waitFor(() => row(again, "codex")?.dataset.state == "ready", "ready here");
++  Assert.stringContains(await textOf(row(again, "codex")), "Ready", "ready in this profile");
++});
++
++add_task(async function test_stop_first_and_one_click_to_the_tab() {
++  await reset();
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  const userTab = openUserTab(window, "about:blank");
++  const { tab, id } = openAITab(window, "about:blank");
++  const running = callTool("ui_wait", { tab: id });
++  await waitFor(() => AIControlUI.state == UIState.ACTING, "acting");
++  const view = await openPanel();
++  await waitFor(() => view.querySelector(`#${VIEW_ID}-show-tab`), "Show AI tab");
++  const order = actions(view);
++  Assert.equal(order[0], "stop", "Stop comes first");
++  Assert.equal(order[1], "show-tab", "then the way to the AI's tab");
++  Assert.less(order.indexOf("disconnect"), order.indexOf("turn-off"), "apps before the switch");
++  const stop = view.querySelector(`#${VIEW_ID}-stop`);
++  Assert.equal(stop.getAttribute("type"), "primary", "Stop stands out");
++  await stop.updateComplete;
++  Assert.ok(contrast(stop) >= 4.5, "Stop text contrast at least 4.5:1");
++  Assert.stringContains(await textOf(statusOf(view)), "Codex is acting", "says what happens");
++
++  // Nothing changes: nothing is redrawn, so focus and the status line stay.
++  const status = statusOf(view);
++  const disconnect = view.querySelector('moz-button[data-action="disconnect"]');
++  await disconnect.updateComplete;
++  disconnect.focus();
++  await wait(2200);
++  Assert.equal(statusOf(view), status, "the status line is kept (announced on change only)");
++  Assert.ok(disconnect.isConnected, "the buttons are not redrawn every second");
++  Assert.ok(disconnect.matches(":focus-within"), "focus stays on Disconnect");
++
++  Assert.equal(gBrowser.selectedTab, userTab, "the user's tab is in front");
++  const panel = view.closest("panel");
++  await realClick(view.querySelector(`#${VIEW_ID}-show-tab`));
++  await waitFor(() => gBrowser.selectedTab == tab, "one click brings the AI's tab");
++  await waitFor(() => panel.state == "closed", "and closes the menu");
++
++  // The banner has the same way, next to Stop.
++  gBrowser.selectedTab = userTab;
++  const show = await waitFor(() => bannerButton(window, "show-tab"), "banner Show AI tab");
++  Assert.ok(bannerButton(window, "stop"), "banner Stop stays");
++  await realClick(show);
++  await waitFor(() => gBrowser.selectedTab == tab, "banner brings the AI's tab");
++
++  AIControl.tools.cancel(running.key, "test");
++  await running.promise;
++  gBrowser.removeTab(tab);
++  gBrowser.removeTab(userTab);
++  await stopAIControl();
++});
++
++add_task(async function test_waiting_question_is_seen() {
++  await reset();
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  const userTab = openUserTab(window, "about:blank");
++  const { tab, id } = openAITab(window, "about:blank");
++  await callTool("ui_quick", { tab: id }).promise;
++  gBrowser.selectedTab = userTab;
++  const controller = new AbortController();
++  const answer = new ConfirmPrompter().ask({
++    browser: tab.linkedBrowser,
++    appName: "Codex",
++    kind: "button",
++    label: "Pay now",
++    pageURL: "https://shop.example/checkout",
++    risks: [{ code: "payment-words", word: "Pay" }],
++    signal: controller.signal,
++    timeoutMs: 60000,
++  });
++  await waitFor(() => isAsking(window), "question open");
++  // The user is in another tab: the question is not on screen, so the banner
++  // and the menu say so and lead there.
++  await waitFor(async () => (await bannerText()).includes("waiting for your answer"), "banner says it waits");
++  const show = await waitFor(() => bannerButton(window, "show-tab"), "banner button");
++  await document.l10n.translateElements([show]);
++  Assert.stringContains(show.getAttribute("label") ?? show.textContent, "question", "Show the question");
++  const view = await openPanel();
++  await waitFor(async () => (await textOf(statusOf(view))).includes("Codex is waiting for your answer"), "menu says it waits");
++  const button = view.querySelector(`#${VIEW_ID}-show-tab`);
++  Assert.stringContains(await textOf(button), "question", "menu: Show the question");
++  await realClick(button);
++  await waitFor(() => gBrowser.selectedTab == tab, "brought to the question's tab");
++  await waitFor(() => PopupNotifications.getNotification("ai-control-confirm", tab.linkedBrowser), "question there");
++  await waitFor(() => document.getElementById("notification-popup").state == "open", "question shown");
++  controller.abort();
++  Assert.equal(await answer, "cancelled", "no answer was given for the user");
++  await waitFor(async () => !(await bannerText()).includes("waiting"), "banner back to normal");
++  gBrowser.removeTab(tab);
++  gBrowser.removeTab(userTab);
++  await stopAIControl();
++});
++
++add_task(async function test_escape_closes_and_paused_offers_resume_first() {
++  await reset();
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  await callTool("ui_quick").promise;
++  AIControlUI.stop();
++  const view = await openPanel();
++  await waitFor(() => view.querySelector(`#${VIEW_ID}-resume`), "Resume");
++  Assert.equal(actions(view)[0], "resume", "Resume comes first when paused");
++  Assert.stringContains(await textOf(statusOf(view)), "Paused by you", "says why nothing happens");
++  const panel = view.closest("panel");
++  const hidden = new Promise(resolve => panel.addEventListener("popuphidden", resolve, { once: true }));
++  pressKey(window, { key: "Escape", code: "Escape", keyCode: 27 });
++  await hidden;
++  Assert.equal(panel.state, "closed", "Escape closes the menu");
++  Assert.ok(AIControlUI.paused, "and changes nothing");
++  await stopAIControl();
++});
++
++add_task(async function test_stop_by_keyboard_says_it_worked() {
++  await reset();
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  await callTool("ui_quick").promise;
++  const view = await openPanel();
++  const stop = await waitFor(() => view.querySelector(`#${VIEW_ID}-stop`), "Stop");
++  await stop.updateComplete;
++  stop.focus();
++  pressKey(window, { key: "Enter", code: "Enter", keyCode: 13 });
++  await waitFor(() => AIControlUI.paused, "Enter on Stop stops");
++  Assert.equal(view.closest("panel")?.state, "open", "the menu stays open to show it worked");
++  await waitFor(async () => (await textOf(statusOf(view))).includes("Paused by you"), "says it is paused");
++  const resume = view.querySelector(`#${VIEW_ID}-resume`);
++  await waitFor(() => resume?.matches(":focus-within"), "focus moves to Resume, the way back");
++  pressKey(window, { key: "Enter", code: "Enter", keyCode: 13 });
++  await waitFor(() => !AIControlUI.paused, "Enter on Resume resumes");
++  await waitFor(() => view.querySelector(`#${VIEW_ID}-stop`)?.matches(":focus-within"), "focus back on Stop");
++  await closePanel();
++  await stopAIControl();
++});
+diff --git a/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
+index cfb8e1d..820712e 100644
+--- a/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
++++ b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
+@@ -7,7 +7,7 @@
+ // written for each. Everything happens in temporary folders; the AI apps and
+ // settings of this computer are never touched.
+ 
+-const { AppConnector } = ChromeUtils.importESModule(
++const { AppConnector, sameFolder } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/setup/ConnectApps.sys.mjs"
+ );
+ const WIN = Services.appinfo.OS == "WINNT";
+@@ -28,6 +28,7 @@ async function computer({ run } = {}) {
+     home: at("home"),
+     appData: at("appdata"),
+     localAppData: at("local"),
++    codexHome: at("home", ".codex"),
+     path: ["", "not a path", at("empty"), at("bin one"), at("bin2")].join(WIN ? ";" : ":"),
+     run:
+       run === undefined
+@@ -209,3 +210,29 @@ add_task(async function test_unknown_settings_are_left_alone() {
+     Assert.equal(await IOUtils.readUTF8(file), text, "file unchanged");
+   }
+ });
++
++// Which Swiftlet profile an app's entry names, so that the panel can say
++// "Set up for another profile" instead of "Ready". Read only.
++add_task(async function test_profile_of() {
++  const { connector, put } = await computer();
++  for (const id of ["claude-code", "codex", "claude-desktop", "antigravity"]) {
++    Assert.equal(await connector.profileOf(id), null, `${id}: no settings, no profile`);
++  }
++  const other = WIN ? "C:\\Users\\me\\Swiftlet profile 2" : "/home/me/swiftlet profile 2";
++  const entry = id => ({ command: HELPER.agentPath, args: ["--client", id, "--profile", other] });
++  await put(JSON.stringify({ projects: {}, mcpServers: { swiftlet: entry("claude-code") } }), "home", ".claude.json");
++  await put(JSON.stringify({ mcpServers: { other: {}, swiftlet: entry("antigravity") } }), "home", ".gemini", "config", "mcp_config.json");
++  await put("{ not json", "appdata", "Claude", "claude_desktop_config.json");
++  const quoted = JSON.stringify(other);
++  await put(
++    `model = "x"\n[mcp_servers.other]\nargs = ["--profile", "elsewhere"]\n\n[mcp_servers.swiftlet]\ncommand = ${JSON.stringify(HELPER.agentPath)}\nargs = ["--client", "codex", "--profile", ${quoted}]\n\n[projects]\n`,
++    "home", ".codex", "config.toml"
++  );
++  Assert.equal(await connector.profileOf("claude-code"), other, "Claude Code: from ~/.claude.json");
++  Assert.equal(await connector.profileOf("antigravity"), other, "Antigravity: from its JSON file");
++  Assert.equal(await connector.profileOf("codex"), other, "Codex: from config.toml, only its own entry");
++  Assert.equal(await connector.profileOf("claude-desktop"), null, "a file that is not JSON: not known");
++  Assert.ok(sameFolder(other.toUpperCase(), other) == WIN, "case counts only off Windows");
++  Assert.ok(sameFolder(`${other}${WIN ? "\\" : "/"}`, other), "a last slash does not count");
++  Assert.ok(!sameFolder(HELPER.profileDir, other), "another folder");
++});
+diff --git a/browser/components/aicontrol/tools/AgentSession.sys.mjs b/browser/components/aicontrol/tools/AgentSession.sys.mjs
+index 79f35d6..95fa81b 100644
+--- a/browser/components/aicontrol/tools/AgentSession.sys.mjs
++++ b/browser/components/aicontrol/tools/AgentSession.sys.mjs
+@@ -614,6 +614,16 @@ class ContainerGuard {
+     }
+   }
+ 
++  /**
++   * The user asked for this AI tab (AI control's "Show AI tab"): switching
++   * to it is the user's own choice and is not undone.
++   *
++   * @param {Element} tab
++   */
++  userSelects(tab) {
++    this.#focusGuard.delete(tab);
++  }
++
+   // Keep pages from bringing AI tabs or windows to the front.
+ 
+   handleEvent(event) {
+diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+index bc9455a..8dcfbe2 100644
+--- a/browser/components/aicontrol/ui/AIControlUI.sys.mjs
++++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+@@ -9,9 +9,11 @@
+  *   CustomizableWidgets.sys.mjs) with four looks: off, on, an app connected
+  *   or acting, paused. Its panel connects the AI apps on this computer with
+  *   one click (connectApp), turns AI control on and off, lists the connected
+- *   apps and the running calls, and has Stop, Resume, Disconnect.
++ *   apps and the running calls, and has Stop, Resume, Disconnect and "Show
++ *   AI tab" (one click to the tab the AI works in, or waits for an answer).
+  * - A banner (global notification bar, browser interface) while an AI app
+- *   is connected, with the app's name and a Stop button. Not dismissable.
++ *   is connected, with the app's name, a Stop button and "Show AI tab"; it
++ *   says so when a question waits for the user's answer. Not dismissable.
+  *   In fullscreen the notification bar is hidden, so a small notice with a
+  *   Stop button is shown in the top layer above the page instead.
+  * - Marks on tabs: every tab in the AI's container gets a small sparkle on
+@@ -41,6 +43,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   APPROVAL_ALWAYS: "moz-src:///browser/components/aicontrol/Clients.sys.mjs",
+   AppConnector:
+     "moz-src:///browser/components/aicontrol/setup/ConnectApps.sys.mjs",
++  AIContainerGuard:
++    "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs",
+   AgentSession:
+     "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs",
+   CustomizableUI:
+@@ -49,6 +53,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   PanelMultiView:
+     "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+   StopSwitch: "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
++  TOPIC_QUESTIONS: "moz-src:///browser/components/aicontrol/ConfirmPrompt.sys.mjs",
+   UserInputRequiredError:
+     "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
+   agentLocation:
+@@ -56,7 +61,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   clearInterval: "resource://gre/modules/Timer.sys.mjs",
+   getClientStore: "moz-src:///browser/components/aicontrol/Clients.sys.mjs",
+   isUserGesture: "moz-src:///browser/components/aicontrol/ui/StopSwitch.sys.mjs",
++  sameFolder: "moz-src:///browser/components/aicontrol/setup/ConnectApps.sys.mjs",
+   setInterval: "resource://gre/modules/Timer.sys.mjs",
++  waitingQuestions:
++    "moz-src:///browser/components/aicontrol/ConfirmPrompt.sys.mjs",
+ });
+ 
+ const AI_CONTROL_URL =
+@@ -160,11 +168,17 @@ class AIControlUIClass {
+   // agree when the connected window ends during an update.
+   #frozenNow = null;
+   // The AI apps on this computer, read each time a panel opens:
+-  // [{ id, name, ready }], or null before the first time.
++  // [{ id, name, ready, elsewhere }], or null before the first time.
+   #setupApps = null;
+-  // App id -> "busy", "done" or { error }, of this run's Connect clicks.
++  // App id -> "busy", "done" or { error, code }, of this run's Connect clicks.
+   #connecting = new Map();
+   #connector = null;
++  // The tab the latest call of an app acted in (for "Show AI tab").
++  #lastTab = null;
++  // App id whose Connect result should take the keyboard focus once shown.
++  #focusApp = null;
++  // Panel body -> the model it shows (see #fillPanel).
++  #drawn = new WeakMap();
+ 
+   // --- state ---------------------------------------------------------
+ 
+@@ -250,6 +264,8 @@ class AIControlUIClass {
+       this.#onCall(phase, call)
+     );
+     const removeStop = stopSwitch.addListener(() => this.#onStopChange());
++    const observer = () => this.update();
++    Services.obs.addObserver(observer, lazy.TOPIC_QUESTIONS);
+     this.#instance = {
+       guard,
+       tools,
+@@ -257,6 +273,7 @@ class AIControlUIClass {
+       removeListeners: () => {
+         removeCall();
+         removeStop();
++        Services.obs.removeObserver(observer, lazy.TOPIC_QUESTIONS);
+       },
+     };
+     this.#registerWindows();
+@@ -279,6 +296,7 @@ class AIControlUIClass {
+       this.#markActing(tab, false);
+     }
+     this.#actingTabs.clear();
++    this.#lastTab = null;
+     this.#stopTimer();
+     this.update();
+     this.#unregisterWindows();
+@@ -352,7 +370,18 @@ class AIControlUIClass {
+     const ready = new Set(
+       clients.filter(c => c.approval == lazy.APPROVAL_ALWAYS).map(c => c.id)
+     );
+-    this.#setupApps = apps.map(app => ({ ...app, ready: ready.has(app.id) }));
++    // An app set up for another Swiftlet profile uses that one, not this.
++    const profiles = await Promise.all(
++      apps.map(app =>
++        Promise.resolve(this.connector.profileOf?.(app.id)).catch(() => null)
++      )
++    );
++    this.#setupApps = apps.map((app, i) => ({
++      ...app,
++      ready: ready.has(app.id),
++      elsewhere:
++        !!profiles[i] && !lazy.sameFolder(profiles[i], PathUtils.profileDir),
++    }));
+     this.update();
+   }
+ 
+@@ -384,7 +413,9 @@ class AIControlUIClass {
+     try {
+       const agent = await lazy.agentLocation();
+       if (!agent.exists) {
+-        throw new Error(`${agent.path} is missing`);
++        const error = new Error(`${agent.path} is missing`);
++        error.code = "no-helper";
++        throw error;
+       }
+       if (!(await store.list()).some(c => c.id == id)) {
+         await store.add({ id, name: app.name });
+@@ -400,14 +431,17 @@ class AIControlUIClass {
+       await store.setApproval(id, lazy.APPROVAL_ALWAYS);
+       Services.prefs.setBoolPref(PREF_KEEP_ON, true);
+       Services.prefs.setBoolPref(PREF_ENABLED, true);
++      this.#focusApp = id;
+       this.#connecting.set(id, "done");
+     } catch (e) {
+       console.error("AI control: could not connect an app", e);
+       if (added) {
+         await store.revoke(id).catch(console.error);
+       }
++      this.#focusApp = id;
+       this.#connecting.set(id, {
+         error: String(e?.message ?? e).slice(0, 200),
++        code: e?.code ?? "",
+       });
+     }
+     await this.loadSetupApps();
+@@ -440,6 +474,7 @@ class AIControlUIClass {
+       const tab = this.#tabForCall(call);
+       if (tab) {
+         this.#actingTabs.set(call, tab);
++        this.#lastTab = tab;
+         this.#markActing(tab, true, app.name);
+       }
+     } else {
+@@ -603,6 +638,10 @@ class AIControlUIClass {
+     const body = doc.createXULElement("vbox");
+     body.className = "panel-subview-body aicontrol-panel-body";
+     body.id = `${VIEW_ID}-body`;
++    // The panel stays open after a click on one of its buttons (it used to
++    // because every click redrew the button); Show AI tab and Other apps and
++    // settings close it themselves.
++    body.setAttribute("closemenu", "none");
+ 
+     view.append(header, doc.createXULElement("toolbarseparator"), body);
+     view.addEventListener("ViewShowing", () => {
+@@ -623,115 +662,138 @@ class AIControlUIClass {
+     return lazy.PanelMultiView.getViewNode(doc, VIEW_ID);
+   }
+ 
+-  #button(doc, action, l10nId, { primary = false, args, appId } = {}) {
++  #button(doc, action, l10nId, { type, args, appId } = {}) {
+     const button = doc.createElementNS(HTML_NS, "moz-button");
+     button.dataset.action = action;
+     if (appId) {
+       button.dataset.app = appId;
+     }
+-    if (primary) {
+-      button.setAttribute("type", "primary");
++    if (type) {
++      button.setAttribute("type", type);
+     }
+     doc.l10n.setAttributes(button, l10nId, args);
+     return button;
+   }
+ 
+-  /** The AI apps on this computer, each with its Connect button. */
+-  #setupSection(doc) {
+-    const html = name => doc.createElementNS(HTML_NS, name);
+-    if (!this.#setupApps) {
++  /**
++   * The AI tab to bring the user to: one whose question waits for an
++   * answer, else the one the AI acts in now, else the one it acted in last,
++   * else the last AI tab. null when there is none.
++   *
++   * @returns {Element|null}
++   */
++  aiTab() {
++    if (!this.#instance) {
++      return null;
++    }
++    const live = tab =>
++      tab?.isConnected && !tab.closing && this.#isAreaTab(tab) ? tab : null;
++    for (const { tab } of lazy.waitingQuestions()) {
++      if (live(tab)) {
++        return tab;
++      }
++    }
++    const acting = [...this.#actingTabs.values()].reverse().find(live);
++    return (
++      acting ??
++      live(this.#lastTab) ??
++      live(lazy.AgentSession.current?.listTabs().at(-1)?.tab) ??
++      null
++    );
++  }
++
++  /**
++   * "Show AI tab": select that tab and bring its window to the front.
++   *
++   * @returns {boolean}
++   *     Whether there was a tab to show.
++   */
++  showAITab() {
++    const tab = this.aiTab();
++    if (!tab) {
++      return false;
++    }
++    const win = tab.ownerDocument.defaultView;
++    lazy.AIContainerGuard.userSelects(tab);
++    win.gBrowser.selectedTab = tab;
++    win.focus();
++    return true;
++  }
++
++  /** Names of the apps whose question waits for the user's answer. */
++  #waitingApps() {
++    if (!this.#instance) {
+       return [];
+     }
+-    const heading = html("h2");
+-    heading.id = `${VIEW_ID}-setup-heading`;
+-    doc.l10n.setAttributes(heading, "ai-control-panel-setup-heading");
+-    const list = html("ul");
+-    list.className = "aicontrol-panel-list";
+-    list.id = `${VIEW_ID}-setup`;
+-    list.setAttribute("aria-labelledby", heading.id);
++    return lazy
++      .waitingQuestions()
++      .filter(({ tab }) => this.#isAreaTab(tab))
++      .map(({ appName }) => appName);
++  }
++
++  /** What the "Your AI apps" part shows, as plain data. */
++  #setupModel() {
++    if (!this.#setupApps) {
++      return null;
++    }
+     // An app that is using the browser now is in the list of connected apps.
+     const connected = new Set(this.connectedApps().map(app => app.id));
+-    const apps = this.#setupApps.filter(app => !connected.has(app.id));
+-    for (const app of apps) {
++    const rows = [];
++    for (const app of this.#setupApps.filter(a => !connected.has(a.id))) {
+       const result = this.#connecting.get(app.id);
+-      const item = html("li");
+-      item.dataset.app = app.id;
+-      const text = html("div");
+-      text.className = "aicontrol-panel-item-text";
+-      const name = html("strong");
+-      name.textContent = app.name;
+-      text.append(name);
++      const args = { appName: app.name, reason: result?.error ?? "" };
+       let detailId = null;
++      let button = null;
+       if (result == "busy") {
+         detailId = "ai-control-panel-connecting";
++        button = { id: "ai-control-panel-connect", type: "primary", disabled: true };
+       } else if (result?.error) {
+-        detailId = "ai-control-panel-connect-failed";
++        detailId =
++          {
++            "no-helper": "ai-control-panel-connect-failed-no-helper",
++            "not-found": "ai-control-panel-connect-failed-not-found",
++            "bad-settings": "ai-control-panel-connect-failed-bad-settings",
++          }[result.code] ?? "ai-control-panel-connect-failed";
++        button = { id: "ai-control-panel-connect-again" };
+       } else if (result == "done") {
+         detailId = "ai-control-panel-connect-done";
++      } else if (app.elsewhere) {
++        detailId = "ai-control-panel-app-elsewhere";
++        button = { id: "ai-control-panel-connect-here", type: "primary" };
+       } else if (app.ready) {
+         detailId = "ai-control-panel-app-ready";
++        button = { id: "ai-control-panel-connect-again", type: "ghost" };
++      } else {
++        button = { id: "ai-control-panel-connect", type: "primary" };
+       }
+-      item.dataset.state = result?.error ? "failed" : result || (app.ready ? "ready" : "new");
+-      if (detailId) {
+-        const detail = html("span");
+-        detail.className = "aicontrol-panel-item-detail";
+-        detail.setAttribute("role", "status");
+-        doc.l10n.setAttributes(detail, detailId, {
+-          appName: app.name,
+-          reason: result?.error ?? "",
+-        });
+-        text.append(detail);
+-      }
+-      item.append(text);
+-      if (result != "done") {
+-        const again = app.ready || result?.error;
+-        const button = this.#button(
+-          doc,
+-          "connect",
+-          again ? "ai-control-panel-connect-again" : "ai-control-panel-connect",
+-          { primary: !again, args: { appName: app.name }, appId: app.id }
+-        );
+-        button.disabled = result == "busy";
+-        item.append(button);
+-      }
+-      list.append(item);
+-    }
+-    const parts = apps.length ? [heading, list] : [];
+-    if (!this.#setupApps.length) {
+-      const none = html("p");
+-      none.className = "aicontrol-panel-empty";
+-      doc.l10n.setAttributes(none, "ai-control-panel-setup-none");
+-      parts.push(heading, none);
+-    }
+-    const more = this.#button(doc, "manage", "ai-control-panel-manage");
+-    more.setAttribute("type", "ghost");
+-    parts.push(more);
+-    return parts;
+-  }
+-
+-  #fillPanel(view, state) {
+-    const doc = view.ownerDocument;
+-    if (!doc.l10n || !view.isConnected) {
+-      // Still in the view cache template.
+-      return;
+-    }
+-    const body = view.querySelector(".aicontrol-panel-body");
+-    if (!body) {
+-      return;
++      rows.push({
++        id: app.id,
++        name: app.name,
++        state: result?.error ? "failed" : result || (app.ready ? "ready" : "new"),
++        detailId,
++        args,
++        button,
++      });
+     }
+-    view.setAttribute("aicontrol-state", state);
+-    const html = name => doc.createElementNS(HTML_NS, name);
+-    const parts = [];
++    return { rows, none: !this.#setupApps.length };
++  }
+ 
+-    const status = html("p");
+-    status.id = `${VIEW_ID}-status`;
+-    status.className = "aicontrol-panel-status";
+-    status.setAttribute("role", "status");
++  /** Everything the panel shows, as plain data: same data, same panel. */
++  #panelModel(state) {
+     const apps = this.connectedApps();
+     const active = apps.filter(app => !app.disconnected);
++    const waiting = this.#waitingApps();
+     const statusArgs = {};
+     let statusId = `ai-control-panel-status-${state}`;
+-    if (state == UIState.CONNECTED || state == UIState.ACTING) {
++    if (waiting.length && state != UIState.OFF && state != UIState.PAUSED) {
++      statusId = "ai-control-panel-status-waiting";
++      if (waiting.length > 1) {
++        statusId += "-many";
++        statusArgs.count = waiting.length;
++      } else {
++        statusArgs.appName = waiting[0];
++      }
++    } else if (state == UIState.CONNECTED || state == UIState.ACTING) {
+       if (active.length > 1) {
+         statusId += "-many";
+         statusArgs.count = active.length;
+@@ -739,9 +801,6 @@ class AIControlUIClass {
+         statusArgs.appName = active[0]?.name ?? "";
+       }
+     }
+-    doc.l10n.setAttributes(status, statusId, statusArgs);
+-    parts.push(status);
+-
+     let blocked = false;
+     if (Cu.isESModuleLoaded(AI_CONTROL_URL)) {
+       blocked = ChromeUtils.importESModule(AI_CONTROL_URL).AIControl
+@@ -749,137 +808,234 @@ class AIControlUIClass {
+     } else {
+       blocked = Services.prefs.getBoolPref("remote.policy.disabled", false);
+     }
+-    const toggle = this.#button(
+-      doc,
+-      state == UIState.OFF ? "turn-on" : "turn-off",
+-      state == UIState.OFF
+-        ? "ai-control-panel-turn-on"
+-        : "ai-control-panel-turn-off",
++    const now = this.#frozenNow ?? Date.now();
++    const tab = state == UIState.OFF ? null : this.aiTab();
++    return {
++      state,
++      statusId,
++      statusArgs,
++      blocked: blocked && state == UIState.OFF,
+       // Connecting an app turns AI control on too.
+-      { primary: state == UIState.OFF && this.#setupApps?.some(a => a.ready) }
+-    );
+-    toggle.id = `${VIEW_ID}-toggle`;
+-    if (blocked && state == UIState.OFF) {
+-      toggle.disabled = true;
+-      const note = html("p");
+-      note.className = "aicontrol-panel-note";
+-      doc.l10n.setAttributes(note, "ai-control-panel-blocked-by-policy");
+-      parts.push(note);
+-    } else {
+-      parts.push(...this.#setupSection(doc));
++      toggle: {
++        action: state == UIState.OFF ? "turn-on" : "turn-off",
++        primary: state == UIState.OFF && !!this.#setupApps?.some(a => a.ready),
++      },
++      stop: state == UIState.OFF ? null : state == UIState.PAUSED ? "resume" : "stop",
++      stopPrimary: apps.length > 0,
++      show: tab ? { waiting: waiting.length > 0 } : null,
++      apps: apps.map(app => ({
++        id: app.id,
++        name: app.name,
++        disconnected: app.disconnected,
++        running: app.running,
++        minutes: Math.max(0, Math.floor((now - app.lastSeen) / 60000)),
++      })),
++      calls: (state == UIState.OFF ? [] : this.runningCalls()).map(call => {
++        const callTab = this.#actingTabs.get(call);
++        return {
++          id: callTab ? "ai-control-panel-call-in-tab" : "ai-control-panel-call",
++          args: {
++            appName: String(call.client?.name ?? ""),
++            tool: shorten(call.tool?.name),
++            ...(callTab ? { tabTitle: shorten(callTab.label) } : {}),
++          },
++        };
++      }),
++      setup: blocked && state == UIState.OFF ? null : this.#setupModel(),
++    };
++  }
++
++  #fillPanel(view, state) {
++    const doc = view.ownerDocument;
++    if (!doc.l10n || !view.isConnected) {
++      // Still in the view cache template.
++      return;
+     }
+-    parts.push(toggle);
++    const body = view.querySelector(".aicontrol-panel-body");
++    if (!body) {
++      return;
++    }
++    view.setAttribute("aicontrol-state", state);
++    const model = this.#panelModel(state);
++    const key = JSON.stringify(model);
++    const focusApp = this.#focusApp;
++    this.#focusApp = null;
++    if (this.#drawn.get(body) == key && !focusApp) {
++      // Nothing changed: nothing is redrawn, so a screen reader hears only
++      // real changes and the keyboard focus stays where it is.
++      return;
++    }
++    this.#drawn.set(body, key);
++    const html = name => doc.createElementNS(HTML_NS, name);
+ 
+-    if (state != UIState.OFF) {
+-      if (state == UIState.PAUSED) {
+-        const resume = this.#button(doc, "resume", "ai-control-panel-resume", {
+-          primary: true,
+-        });
+-        resume.id = `${VIEW_ID}-resume`;
+-        parts.push(resume);
+-      } else {
+-        const stop = this.#button(doc, "stop", "ai-control-panel-stop", {
+-          primary: apps.length > 0,
+-        });
+-        stop.id = `${VIEW_ID}-stop`;
+-        stop.classList.add("aicontrol-stop-button");
+-        parts.push(stop);
++    // One status line for the whole panel, kept (not redrawn), so that its
++    // changes are announced.
++    let status = body.querySelector(`#${VIEW_ID}-status`);
++    if (!status) {
++      status = html("p");
++      status.id = `${VIEW_ID}-status`;
++      status.className = "aicontrol-panel-status";
++      status.setAttribute("role", "status");
++      body.prepend(status);
++    }
++    const l10n = doc.l10n.getAttributes(status);
++    if (
++      l10n.id != model.statusId ||
++      JSON.stringify(l10n.args ?? {}) != JSON.stringify(model.statusArgs)
++    ) {
++      doc.l10n.setAttributes(status, model.statusId, model.statusArgs);
++    }
++
++    const parts = [];
++    const heading = (id, l10nId) => {
++      const h2 = html("h2");
++      h2.id = `${VIEW_ID}-${id}-heading`;
++      doc.l10n.setAttributes(h2, l10nId);
++      parts.push(h2);
++      return h2;
++    };
++    const list = (id, h2) => {
++      const ul = html("ul");
++      ul.className = "aicontrol-panel-list";
++      ul.id = `${VIEW_ID}-${id}`;
++      ul.setAttribute("aria-labelledby", h2.id);
++      parts.push(ul);
++      return ul;
++    };
++    const itemText = (name, detailId, args) => {
++      const text = html("div");
++      text.className = "aicontrol-panel-item-text";
++      const strong = html("strong");
++      strong.textContent = name;
++      text.append(strong);
++      if (detailId) {
++        const detail = html("span");
++        detail.className = "aicontrol-panel-item-detail";
++        detail.setAttribute("role", "status");
++        // It can take the focus when the button beside it goes away.
++        detail.tabIndex = -1;
++        doc.l10n.setAttributes(detail, detailId, args);
++        text.append(detail);
+       }
++      return text;
++    };
+ 
+-      // Connected apps.
+-      if (apps.length) {
+-        const appsHeading = html("h2");
+-        doc.l10n.setAttributes(appsHeading, "ai-control-panel-apps-heading");
+-        appsHeading.id = `${VIEW_ID}-apps-heading`;
+-        parts.push(appsHeading);
+-        const list = html("ul");
+-        list.className = "aicontrol-panel-list";
+-        list.id = `${VIEW_ID}-apps`;
+-        list.setAttribute("aria-labelledby", appsHeading.id);
+-        const now = Date.now();
+-        for (const app of apps) {
+-          const item = html("li");
+-          item.dataset.app = app.id;
+-          const text = html("div");
+-          text.className = "aicontrol-panel-item-text";
+-          const name = html("strong");
+-          name.textContent = app.name;
+-          const detail = html("span");
+-          detail.className = "aicontrol-panel-item-detail";
+-          if (app.disconnected) {
+-            doc.l10n.setAttributes(detail, "ai-control-panel-app-disconnected");
+-          } else if (app.running) {
+-            doc.l10n.setAttributes(detail, "ai-control-panel-app-acting", {
+-              count: app.running,
+-            });
+-          } else {
+-            doc.l10n.setAttributes(detail, "ai-control-panel-app-last-seen", {
+-              seconds: Math.max(0, Math.round((now - app.lastSeen) / 1000)),
+-            });
+-          }
+-          text.append(name, detail);
+-          item.append(
+-            text,
+-            app.disconnected
+-              ? this.#button(doc, "reconnect", "ai-control-panel-reconnect", {
+-                  args: { appName: app.name },
+-                  appId: app.id,
+-                })
+-              : this.#button(doc, "disconnect", "ai-control-panel-disconnect", {
+-                  args: { appName: app.name },
+-                  appId: app.id,
+-                })
+-          );
+-          list.append(item);
++    // First what stops the AI, then where it works: the most urgent on top.
++    if (model.stop == "resume") {
++      const resume = this.#button(doc, "resume", "ai-control-panel-resume", {
++        type: "primary",
++      });
++      resume.id = `${VIEW_ID}-resume`;
++      parts.push(resume);
++    } else if (model.stop == "stop") {
++      const stop = this.#button(doc, "stop", "ai-control-panel-stop", {
++        type: model.stopPrimary ? "primary" : undefined,
++      });
++      stop.id = `${VIEW_ID}-stop`;
++      stop.classList.add("aicontrol-stop-button");
++      parts.push(stop);
++    }
++    if (model.show) {
++      const show = this.#button(
++        doc,
++        "show-tab",
++        model.show.waiting ? "ai-control-panel-show-question" : "ai-control-panel-show-tab"
++      );
++      show.id = `${VIEW_ID}-show-tab`;
++      parts.push(show);
++    }
++
++    if (model.apps.length) {
++      const ul = list("apps", heading("apps", "ai-control-panel-apps-heading"));
++      for (const app of model.apps) {
++        const item = html("li");
++        item.dataset.app = app.id;
++        let detailId = "ai-control-panel-app-last-seen";
++        let args = { minutes: app.minutes };
++        if (app.disconnected) {
++          detailId = "ai-control-panel-app-disconnected";
++          args = {};
++        } else if (app.running) {
++          detailId = "ai-control-panel-app-acting";
++          args = { count: app.running };
+         }
+-        parts.push(list);
++        item.append(
++          itemText(app.name, detailId, args),
++          this.#button(
++            doc,
++            app.disconnected ? "reconnect" : "disconnect",
++            app.disconnected ? "ai-control-panel-reconnect" : "ai-control-panel-disconnect",
++            { args: { appName: app.name }, appId: app.id }
++          )
++        );
++        item.querySelector(".aicontrol-panel-item-detail").removeAttribute("role");
++        ul.append(item);
++      }
++    }
++
++    if (model.calls.length) {
++      const ul = list("calls", heading("calls", "ai-control-panel-calls-heading"));
++      for (const call of model.calls) {
++        const item = html("li");
++        doc.l10n.setAttributes(item, call.id, call.args);
++        ul.append(item);
+       }
++    }
+ 
+-      // Running calls.
+-      const calls = this.runningCalls();
+-      if (calls.length) {
+-        const callsHeading = html("h2");
+-        callsHeading.id = `${VIEW_ID}-calls-heading`;
+-        doc.l10n.setAttributes(callsHeading, "ai-control-panel-calls-heading");
+-        parts.push(callsHeading);
+-        const list = html("ul");
+-        list.className = "aicontrol-panel-list";
+-        list.id = `${VIEW_ID}-calls`;
+-        list.setAttribute("aria-labelledby", callsHeading.id);
+-        for (const call of calls) {
++    if (model.apps.length) {
++      const hint = html("p");
++      hint.className = "aicontrol-panel-note";
++      doc.l10n.setAttributes(hint, "ai-control-panel-shortcut-hint");
++      parts.push(hint);
++    }
++
++    if (model.setup) {
++      const h2 = heading("setup", "ai-control-panel-setup-heading");
++      if (model.setup.none) {
++        const none = html("p");
++        none.className = "aicontrol-panel-empty";
++        doc.l10n.setAttributes(none, "ai-control-panel-setup-none");
++        parts.push(none);
++      } else if (!model.setup.rows.length) {
++        parts.pop();
++      } else {
++        const ul = list("setup", h2);
++        for (const row of model.setup.rows) {
+           const item = html("li");
+-          const tab = this.#actingTabs.get(call);
+-          const seconds = Math.round(
+-            (ChromeUtils.now() - call.startTime) / 1000
+-          );
+-          const args = {
+-            appName: String(call.client?.name ?? ""),
+-            tool: shorten(call.tool?.name),
+-            seconds,
+-          };
+-          if (tab) {
+-            args.tabTitle = shorten(tab.label);
++          item.dataset.app = row.id;
++          item.dataset.state = row.state;
++          item.append(itemText(row.name, row.detailId, row.args));
++          if (row.button) {
++            const button = this.#button(doc, "connect", row.button.id, {
++              type: row.button.type,
++              args: { appName: row.name },
++              appId: row.id,
++            });
++            button.disabled = !!row.button.disabled;
++            item.append(button);
+           }
+-          doc.l10n.setAttributes(
+-            item,
+-            tab ? "ai-control-panel-call-in-tab" : "ai-control-panel-call",
+-            args
+-          );
+-          list.append(item);
++          ul.append(item);
+         }
+-        parts.push(list);
+       }
++    }
+ 
+-      const hints = [
+-        "ai-control-panel-shortcut-hint",
+-        "ai-control-panel-connected-hint",
+-      ];
+-      for (const id of apps.length ? hints : []) {
+-        const hint = html("p");
+-        hint.className = "aicontrol-panel-note";
+-        doc.l10n.setAttributes(hint, id);
+-        parts.push(hint);
+-      }
++    if (model.blocked) {
++      const note = html("p");
++      note.className = "aicontrol-panel-note";
++      doc.l10n.setAttributes(note, "ai-control-panel-blocked-by-policy");
++      parts.push(note);
++    }
++    const toggle = this.#button(
++      doc,
++      model.toggle.action,
++      model.toggle.action == "turn-on" ? "ai-control-panel-turn-on" : "ai-control-panel-turn-off",
++      { type: model.toggle.primary ? "primary" : undefined }
++    );
++    toggle.id = `${VIEW_ID}-toggle`;
++    toggle.disabled = model.blocked;
++    parts.push(toggle);
++    if (!model.blocked) {
++      parts.push(this.#button(doc, "manage", "ai-control-panel-manage", { type: "ghost" }));
+     }
+ 
+     // Keep focus on the same control across a refresh.
+@@ -888,13 +1044,40 @@ class AIControlUIClass {
+       focused && body.contains(focused)
+         ? `${focused.dataset?.action}|${focused.dataset?.app ?? ""}`
+         : null;
+-    body.replaceChildren(...parts);
+-    if (focusKey) {
+-      const [action, app] = focusKey.split("|");
+-      const again = [...body.querySelectorAll("moz-button")].find(
+-        b => b.dataset.action == action && (b.dataset.app ?? "") == app
++    let rest = body.querySelector(":scope > .aicontrol-panel-rest");
++    if (!rest) {
++      rest = html("div");
++      rest.className = "aicontrol-panel-rest";
++      body.append(rest);
++    }
++    rest.replaceChildren(...parts);
++    // A new moz-button can take the focus once it has drawn its button.
++    const focus = element =>
++      element?.updateComplete
++        ? element.updateComplete.then(() => element.isConnected && element.focus())
++        : element?.focus();
++    const find = (action, app) =>
++      [...rest.querySelectorAll("moz-button")].find(
++        b => b.dataset.action == action && (b.dataset.app ?? "") == app && !b.disabled
+       );
+-      again?.focus();
++    if (focusApp && view.closest("panel")?.state == "open") {
++      // After Connect: its button if it is still there, else the result.
++      const target =
++        find("connect", focusApp) ??
++        rest.querySelector(`li[data-app="${focusApp}"] .aicontrol-panel-item-detail`);
++      focus(target);
++    } else if (focusKey) {
++      // A button that turned into its opposite keeps the focus there.
++      const [action, app] = focusKey.split("|");
++      const opposite = {
++        stop: "resume",
++        resume: "stop",
++        disconnect: "reconnect",
++        reconnect: "disconnect",
++        "turn-on": "turn-off",
++        "turn-off": "turn-on",
++      }[action];
++      focus(find(action, app) ?? find(opposite, app));
+     }
+   }
+ 
+@@ -917,6 +1100,10 @@ class AIControlUIClass {
+           button.closest("panel")?.hidePopup();
+           break;
+         }
++        case "show-tab":
++          button.closest("panel")?.hidePopup();
++          this.showAITab();
++          break;
+         case "turn-on":
+           this.setEnabled(true);
+           break;
+@@ -1163,6 +1350,8 @@ class AIControlUIClass {
+     const key = JSON.stringify([
+       state == UIState.PAUSED,
+       apps.map(a => a.name),
++      this.#waitingApps(),
++      !!this.aiTab(),
+     ]);
+     if (this.#bannerShown && key == this.#lastBannerKey) {
+       return;
+@@ -1185,17 +1374,23 @@ class AIControlUIClass {
+   #bannerContent() {
+     const apps = this.#activeApps();
+     const paused = this.paused;
++    const waiting = paused ? [] : this.#waitingApps();
+     let id = paused
+       ? "ai-control-banner-paused"
+       : "ai-control-banner-connected";
++    let names = apps.map(a => a.name);
++    if (waiting.length) {
++      id = "ai-control-banner-waiting";
++      names = waiting;
++    }
+     const args = {};
+-    if (apps.length > 1) {
++    if (names.length > 1) {
+       id += "-many";
+-      args.count = apps.length;
++      args.count = names.length;
+     } else {
+-      args.appName = apps[0]?.name ?? "";
++      args.appName = names[0] ?? "";
+     }
+-    return { id, args, paused };
++    return { id, args, paused, waiting: waiting.length > 0, tab: !!this.aiTab() };
+   }
+ 
+   async #addBanner(win) {
+@@ -1204,7 +1399,7 @@ class AIControlUIClass {
+     }
+     this.#prepareWindow(win);
+     const box = win.gNotificationBox;
+-    const { id, args, paused } = this.#bannerContent();
++    const { id, args, paused, waiting, tab } = this.#bannerContent();
+     const key = this.#lastBannerKey;
+     const existing = box.getNotificationWithValue(BANNER_ID);
+     if (existing?.dataset.aicontrolKey == key) {
+@@ -1225,6 +1420,19 @@ class AIControlUIClass {
+         },
+       });
+     }
++    if (tab && !paused) {
++      // One click to the tab the AI works in, or waits for an answer in.
++      buttons.push({
++        "l10n-id": waiting
++          ? "ai-control-banner-show-question"
++          : "ai-control-banner-show-tab",
++        aicontrolAction: "show-tab",
++        callback: () => {
++          this.showAITab();
++          return true;
++        },
++      });
++    }
+     buttons.push({
+       "l10n-id": paused
+         ? "ai-control-banner-resume"
+diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
+index bae1d8f..7e3b5df 100644
+--- a/browser/components/aicontrol/ui/aicontrol-ui.css
++++ b/browser/components/aicontrol/ui/aicontrol-ui.css
+@@ -44,9 +44,18 @@
+   width: 26em;
+ }
+ 
++.aicontrol-panel-body,
++.aicontrol-panel-rest {
++  gap: var(--space-small, 6px);
++}
++
++.aicontrol-panel-rest {
++  display: flex;
++  flex-direction: column;
++}
++
+ .aicontrol-panel-body {
+   padding: var(--space-medium, 8px) var(--space-large, 12px);
+-  gap: var(--space-small, 6px);
+ 
+   & h2 {
+     font-size: var(--font-size-small, 0.9em);
+@@ -67,6 +76,25 @@
+   font-weight: var(--font-weight-bold, 600);
+ }
+ 
++/* Stop is the AI's own colour, apart from the browser's teal buttons. */
++.aicontrol-stop-button[type="primary"],
++.aicontrol-banner moz-button[type="primary"] {
++  --button-background-color-primary: var(--aicontrol-accent);
++  --button-border-color-primary: var(--aicontrol-accent);
++  --button-border-color-primary-hover: var(--aicontrol-accent-strong);
++  --button-border-color-primary-active: var(--aicontrol-accent-strong);
++  --button-background-color-primary-hover: var(--aicontrol-accent-strong);
++  --button-background-color-primary-active: var(--aicontrol-accent-strong);
++  --button-text-color-primary: var(--aicontrol-on-accent);
++  --button-text-color-primary-hover: var(--aicontrol-on-accent);
++  --button-text-color-primary-active: var(--aicontrol-on-accent);
++}
++
++.aicontrol-panel-item-detail:focus-visible {
++  outline: var(--focus-outline, 2px solid AccentColor);
++  outline-offset: 1px;
++}
++
+ .aicontrol-panel-note,
+ .aicontrol-panel-empty,
+ .aicontrol-panel-item-detail {
+@@ -164,7 +192,7 @@
+   font: message-box;
+   font-size: var(--font-size-small, 0.9em);
+   padding: 2px 8px;
+-  border-end-start-radius: 6px;
++  border-end-start-radius: var(--border-radius-small, 4px);
+ }
+ 
+ /* --- Fullscreen notice ---------------------------------------------- */
+@@ -179,11 +207,10 @@
+   gap: 10px;
+   padding: 6px 6px 6px 14px;
+   border: 2px solid var(--aicontrol-accent);
+-  border-radius: 8px;
++  border-radius: var(--border-radius-small, 4px);
+   background: var(--arrowpanel-background, Canvas);
+   color: var(--arrowpanel-color, CanvasText);
+   font: message-box;
+-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+   max-width: min(46em, 90vw);
+ 
+   &:popover-open {
+diff --git a/browser/locales-preview/aiControlApproval.ftl b/browser/locales-preview/aiControlApproval.ftl
+index 5ccc916..5e733cc 100644
+--- a/browser/locales-preview/aiControlApproval.ftl
++++ b/browser/locales-preview/aiControlApproval.ftl
+@@ -12,9 +12,9 @@
+ ##   $reportedName (String) - Name the app reports for itself. It is not
+ ##       verified and may be chosen by a hostile program. It is shown in bold.
+ 
+-ai-control-approval-message = { $appName } wants to control tabs in the AI agent container of { -brand-short-name }. It calls itself “{ $reportedName }”. “Allow once” lasts until AI control is turned off.
+-ai-control-approval-message-unnamed = { $appName } wants to control tabs in the AI agent container of { -brand-short-name }. It did not say what it is called. “Allow once” lasts until AI control is turned off.
+-ai-control-approval-message-mismatch = { $appName } wants to control tabs in the AI agent container of { -brand-short-name }, but it calls itself “{ $reportedName }”, which does not match the name you gave it. Deny unless you just started this app yourself.
++ai-control-approval-message = { $appName } wants to use { -brand-short-name } in its own AI tabs. It calls itself “{ $reportedName }”. “Allow once” lasts until AI control is turned off.
++ai-control-approval-message-unnamed = { $appName } wants to use { -brand-short-name } in its own AI tabs. It did not say what it is called. “Allow once” lasts until AI control is turned off.
++ai-control-approval-message-mismatch = { $appName } wants to use { -brand-short-name } in its own AI tabs, but it calls itself “{ $reportedName }”, which does not match the name you gave it. Deny unless you just started this app yourself.
+ 
+ ai-control-approval-allow-once =
+     .label = Allow once
+diff --git a/browser/locales-preview/aiControlSetup.ftl b/browser/locales-preview/aiControlSetup.ftl
+index e45d935..bb6dad9 100644
+--- a/browser/locales-preview/aiControlSetup.ftl
++++ b/browser/locales-preview/aiControlSetup.ftl
+@@ -37,7 +37,7 @@ aicontrol-setup-try-again =
+ ## Connect an app
+ 
+ aicontrol-setup-connect-heading = Connect an app
+-aicontrol-setup-connect-intro = Pick your app. The browser makes a private key for it and shows one thing to copy into the app. The key itself stays in a file only you can read; it is never shown and never part of what you copy.
++aicontrol-setup-connect-intro = Quickest: click AI control in the toolbar, then Connect next to your app. To set up an app by hand, pick it here and copy one thing into it. The private key it needs stays in a file only you can read; it is never shown and never part of what you copy.
+ aicontrol-setup-agent-missing =
+     .heading = The connection helper is missing
+     .message = AI apps connect through the program { $file }, which should be next to the browser at { $path }. It was not found, so apps cannot connect. Reinstall the browser to get it back.
+@@ -47,8 +47,8 @@ aicontrol-setup-app-claude-desktop-help = The desktop app. In Claude Desktop ope
+ aicontrol-setup-app-antigravity-help = In the Antigravity app open Plugins, Installed and choose Copy Config File Path in the MCP Servers header (in the IDE: the … menu of the agent panel, MCP Servers, Manage MCP Servers, View raw config). The file is usually { $file }. Paste this into it:
+ aicontrol-setup-other-heading = Other app
+ aicontrol-setup-connect-other =
+-    .label = Connect
+-    .aria-label = Connect this app
++    .label = Show setup
++    .aria-label = Show setup for this app
+ aicontrol-setup-app-other-help =Any other app that can start a local MCP server (stdio). Give it a name you will recognise:
+ aicontrol-setup-app-other-name =
+     .label = App name
+@@ -58,8 +58,8 @@ aicontrol-setup-other-result = In the app's MCP settings, add a local (stdio) se
+ aicontrol-setup-json-merge = If the file already has an "mcpServers" section, add only the "{ $server }" part inside it.
+ aicontrol-setup-care-when-pasted = A folder name contains $, ` or %. Check that the command still shows the right folders after you paste it.
+ aicontrol-setup-connect =
+-    .label = Connect
+-    .aria-label = Connect { $appName }
++    .label = Show setup
++    .aria-label = Show setup for { $appName }
+ aicontrol-setup-show-again =
+     .label = Show setup again
+     .aria-label = Show setup again for { $appName }
+diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
+index 2845007..ddf3857 100644
+--- a/browser/locales-preview/aiControlUI.ftl
++++ b/browser/locales-preview/aiControlUI.ftl
+@@ -55,24 +55,35 @@ ai-control-panel-status-connected-many = { $count } AI apps are connected.
+ ai-control-panel-status-acting = { $appName } is acting now.
+ ai-control-panel-status-acting-many = { $count } AI apps are acting now.
+ ai-control-panel-status-paused = Paused by you. AI apps can’t act until you resume.
++# A question (before paying, sending, downloading) waits in an AI tab.
++ai-control-panel-status-waiting = { $appName } is waiting for your answer.
++ai-control-panel-status-waiting-many = { $count } questions are waiting for your answer.
+ ai-control-panel-turn-on =
+     .label = Turn on AI control
+ ai-control-panel-turn-off =
+     .label = Turn off AI control
+ # The AI apps found on this computer. "Connect" sets everything up at once.
+ ai-control-panel-setup-heading = Your AI apps
+-ai-control-panel-setup-none = No AI app was found on this computer.
++ai-control-panel-setup-none = No AI app was found on this computer. To connect one by hand, use “Other apps and settings”.
+ ai-control-panel-connect =
+     .label = Connect
+     .aria-label = Connect { $appName }
+ ai-control-panel-connect-again =
+     .label = Connect again
+     .aria-label = Connect { $appName } again
++# The app was set up for another Swiftlet profile, so it uses that one.
++ai-control-panel-connect-here =
++    .label = Connect here
++    .aria-label = Connect { $appName } to this profile
+ ai-control-panel-connecting = Connecting…
+-ai-control-panel-connect-done = Ready. Restart { $appName }, or start a new session in it.
++ai-control-panel-connect-done = Done. Restart { $appName }, or start a new session in it.
+ ai-control-panel-app-ready = Ready to use
++ai-control-panel-app-elsewhere = Set up for another { -brand-short-name } profile
+ # $reason (String) - an error message, in English.
+ ai-control-panel-connect-failed = Not connected: { $reason }
++ai-control-panel-connect-failed-no-helper = Not connected: the helper program is missing. Reinstall { -brand-short-name }, then try again.
++ai-control-panel-connect-failed-not-found = Not connected: { $appName } was not found. Is it still installed?
++ai-control-panel-connect-failed-bad-settings = Not connected: { $appName }’s settings file could not be read, so it was not changed. Set it up by hand in “Other apps and settings”.
+ ai-control-panel-manage =
+     .label = Other apps and settings
+ ai-control-panel-blocked-by-policy = Your organization has turned off AI control.
+@@ -80,6 +91,10 @@ ai-control-panel-stop =
+     .label = Stop all AI actions
+ ai-control-panel-resume =
+     .label = Resume AI control
++ai-control-panel-show-tab =
++    .label = Show AI tab
++ai-control-panel-show-question =
++    .label = Show the question
+ ai-control-panel-apps-heading = Connected apps
+ ai-control-panel-app-acting =
+     { $count ->
+@@ -87,9 +102,10 @@ ai-control-panel-app-acting =
+        *[other] Acting now ({ $count } actions)
+     }
+ ai-control-panel-app-last-seen =
+-    { $seconds ->
+-        [one] Last request 1 second ago
+-       *[other] Last request { $seconds } seconds ago
++    { $minutes ->
++        [0] Used just now
++        [one] Used 1 minute ago
++       *[other] Used { $minutes } minutes ago
+     }
+ ai-control-panel-app-disconnected = Disconnected by you
+ ai-control-panel-disconnect =
+@@ -100,12 +116,10 @@ ai-control-panel-reconnect =
+     .aria-label = Reconnect { $appName }
+ ai-control-panel-calls-heading = Running now
+ # $tool (String) - the name of the action, for example "navigate".
+-# $seconds (Number) - how long it has been running.
+-ai-control-panel-call = { $appName }: { $tool } ({ $seconds } s)
++ai-control-panel-call = { $appName }: { $tool }
+ # $tabTitle (String) - the title of the tab it acts in.
+-ai-control-panel-call-in-tab = { $appName }: { $tool } in “{ $tabTitle }” ({ $seconds } s)
++ai-control-panel-call-in-tab = { $appName }: { $tool } in “{ $tabTitle }”
+ ai-control-panel-shortcut-hint = Shortcut to stop at any time: { ai-control-stop-shortcut }
+-ai-control-panel-connected-hint = An app counts as connected for 2 minutes after its last request.
+ 
+ ## Banner, shown in every window while an AI app is connected.
+ 
+@@ -113,8 +127,14 @@ ai-control-banner-connected = { $appName } is connected and can act in AI tabs.
+ ai-control-banner-connected-many = { $count } AI apps are connected and can act in AI tabs. Shortcut to stop: { ai-control-stop-shortcut }
+ ai-control-banner-paused = AI control is paused. { $appName } can’t act until you resume.
+ ai-control-banner-paused-many = AI control is paused. { $count } AI apps can’t act until you resume.
++ai-control-banner-waiting = { $appName } is waiting for your answer in an AI tab.
++ai-control-banner-waiting-many = { $count } questions are waiting for your answer in AI tabs.
+ ai-control-banner-stop =
+     .label = Stop
++ai-control-banner-show-tab =
++    .label = Show AI tab
++ai-control-banner-show-question =
++    .label = Show the question
+ ai-control-banner-details =
+     .label = Details
+ ai-control-banner-resume =
