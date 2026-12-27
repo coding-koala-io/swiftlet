@@ -31,8 +31,8 @@
 - Telemetry does not even start: no recording, no client or experiment number, no telemetry folder in
   the profile. 25 program parts fewer are loaded. Mozilla's report items, account offers and more
   links to Mozilla are gone. Protections and sync are unchanged.
-- What was left of Mozilla's own ad and promotion parts is taken out of the program, not just switched
-  off: search-ad counting, ad measurement, the message and promotion system, and Mozilla's AI window.
+- Mozilla's search-ad counting and ad measurement are taken out of the program, not just switched off,
+  and its message and promotion system no longer starts.
 - Settings: one short AI page. It links to AI control and keeps translation, speech recognition and
   picture descriptions for PDFs.
 - Mozilla's AI window, AI chatbot sidebar, link previews, smart tab groups and AI widgets, all switched off,
