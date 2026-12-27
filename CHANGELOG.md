@@ -8,6 +8,10 @@
 - Check this site: a menu item, and the tool `check_site` for AI apps. A report of what is broken or
   should be fixed on a page: search engines, AI search, accessibility, security headers and cookies,
   speed, and what the site is built with. Known security holes are looked up only on request.
+- A flat, simple look: one small corner everywhere instead of round pills, no shadows, one accent
+  colour, bars 68 pixels high on Windows (official Firefox 84). Boxes that only advertised something and
+  mascot pictures are gone. The text view button has its own icon.
+- Five start-up jobs of features that are off no longer run.
 - Telemetry does not even start: no recording, no client or experiment number, no telemetry folder in
   the profile. 25 program parts fewer are loaded. Mozilla's report items, account offers and more
   links to Mozilla are gone. Protections and sync are unchanged.

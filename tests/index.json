@@ -899,7 +899,7 @@
   {
    "id": "a.light.look",
    "kind": "a",
-   "achievement": "Lighter look: bars at least 12 px lower than at Standard size, no colour gradient, account, all-tabs, extensions and sidebar buttons only when needed, Standard size can be chosen",
+   "achievement": "Lighter look: bars at least 16 px lower than official Firefox at Standard size (flat look: 68 instead of 84 on Windows), no colour gradient, account, all-tabs, extensions and sidebar buttons only when needed, Standard size can be chosen",
    "change": "light",
    "steps": [
     {

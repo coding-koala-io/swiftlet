@@ -1,0 +1,303 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 1369ca8..1de77c0 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4208,6 +4208,18 @@ pref("browser.bypassAutoTriggerActions", true);
+ pref("browser.uidensity", 1);
+ pref("browser.compactmode.show", true);
+ pref("extensions.unifiedExtensions.button.always_visible", false);
++// Flat look: no promotion boxes and no pictures in place of words. The main menu shows its
++// plain "Sign in" row instead of the sync promotion; the history sidebar has no import
++// promotion (import stays in Bookmarks > Manage bookmarks > Import and Backup); error
++// pages have no picture.
++pref("identity.fxaccounts.toolbar.appMenuSignInPromo.dismissed", true);
++pref("browser.tabs.firefox-view.importHistory.dismissed", true);
++pref("browser.netError.illustration.enabled", false);
++// Backup is off (see lean): its rows in Settings go too. No "save passwords" advert on the
++// protections page.
++pref("browser.backup.archive.enabled", false);
++pref("browser.backup.restore.enabled", false);
++pref("browser.contentblocking.report.lockwise.enabled", false);
+ // Own name: no contact with Mozilla that a user of Swiftlet has no use for. Kept: Sync, the
+ // safety lists (Mozilla's settings server), add-ons, protected-video plug-ins, web push.
+ // Crash reports: Mozilla cannot ask for old ones, and the crashed-tab page does not have
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+index 490f07f..0eea594 100644
+--- a/browser/base/content/leannewtab.css
++++ b/browser/base/content/leannewtab.css
+@@ -18,10 +18,11 @@ main {
+ #q {
+   box-sizing: border-box;
+   width: 100%;
+-  padding: 12px 16px;
+-  font-size: 1.15em;
++  padding: 10px 14px;
++  font-size: 1.1em;
+   border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+-  border-radius: 8px;
++  /* the browser's one corner value (--border-radius-small) */
++  border-radius: 4px;
+   background: Field;
+   color: FieldText;
+ }
+@@ -39,7 +40,7 @@ main {
+   text-decoration: none;
+   color: inherit;
+   padding: 12px 6px;
+-  border-radius: 8px;
++  border-radius: 4px;
+ }
+ #sites a:hover,
+ #sites a:focus-visible {
+@@ -51,7 +52,7 @@ main {
+   line-height: 32px;
+   display: block;
+   margin: 0 auto 8px;
+-  border-radius: 50%;
++  border-radius: 4px;
+   background: color-mix(in srgb, CanvasText 10%, transparent);
+   font-size: 1.1em;
+ }
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index 3171ec9..d3943f1 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -17,9 +17,51 @@
+     --chrome-content-separator-color: light-dark(#e2e4e7, #36383c);
+     --tab-border-color-selected-leading: light-dark(#d5d8dc, #44474c);
+     --tab-border-color-selected-trailing: light-dark(#d5d8dc, #44474c);
++    /* hover and press: a neutral grey, the same on every button */
++    --toolbarbutton-background-color-hover: color-mix(in srgb, currentColor 10%, transparent);
++    --toolbarbutton-background-color-active: color-mix(in srgb, currentColor 17%, transparent);
++    --urlbar-box-background-color-active: color-mix(in srgb, currentColor 22%, transparent);
++    --urlbarview-background-color-hover: color-mix(in srgb, currentColor 8%, transparent);
++    --urlbarview-background-color-selected: color-mix(in srgb, currentColor 14%, transparent);
++    --urlbarview-text-color-secondary: color-mix(in srgb, currentColor 72%, transparent);
+   }
+ }
+ 
++/* Flat shapes. Every corner comes from the one value --border-radius-small
++   (design-system tokens); nothing floats: no shadows, tabs stand on the toolbar. */
++:root:not(#swiftlet) {
++  --panel-border-radius: var(--border-radius-small);
++  --panel-menuitem-border-radius: var(--border-radius-small);
++  --urlbar-border-radius: var(--border-radius-small);
++  --urlbarview-border-radius: var(--border-radius-small);
++  /* tabs stand on the toolbar: no gap below them */
++  --tabstrip-min-height: calc(var(--tab-min-height) + var(--tab-margin-block));
++}
++
++#tabbrowser-tabs[orient="horizontal"] {
++  /* the container colour line lies on the top edge of the tab, not above it */
++  --tab-context-line-outer-offset: 0px;
++}
++
++#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab > .tab-stack > .tab-background {
++  /* from the top of the strip down to the toolbar, square at the bottom */
++  margin-block: var(--tab-margin-block) 0;
++  border-end-start-radius: 0;
++  border-end-end-radius: 0;
++
++  &:is([selected], [multiselected]) {
++    background: var(--tab-background-color-selected);
++    border-color: color-mix(in srgb, currentColor 16%, transparent);
++    border-block-end-color: transparent;
++  }
++}
++
++/* No pictures in place of content: the empty extensions panel and the error pages
++   say it in words. */
++#unified-extensions-empty-state > img {
++  display: none;
++}
++
+ /* The account button: only once someone is signed in (sign in from the menu). */
+ :root[fxastatus="not_configured"]:not([customizing]) #fxa-toolbar-menu-button,
+ /* The list of all tabs: only when the tabs no longer fit, or one hidden plays sound. */
+diff --git a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+index 9df97d9..5e068e8 100644
+--- a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
++++ b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+@@ -129,7 +129,8 @@ function addViewButton(win) {
+   button.setAttribute("tooltiptext", "Text view: the page as an AI reads it (click again to go back)");
+   const icon = doc.createXULElement("image");
+   icon.className = "urlbar-icon";
+-  icon.style.listStyleImage = 'url("chrome://browser/content/aicontrol/ai-control-tab.svg")';
++  // a page of text; the sparkle belongs to the AI control button
++  icon.style.listStyleImage = 'url("chrome://global/skin/icons/page-portrait.svg")';
+   button.append(icon);
+   const run = () =>
+     ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs")
+diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
+index 8f0cae3..bae1d8f 100644
+--- a/browser/components/aicontrol/ui/aicontrol-ui.css
++++ b/browser/components/aicontrol/ui/aicontrol-ui.css
+@@ -106,8 +106,9 @@
+ /* --- Banner --------------------------------------------------------- */
+ 
+ .aicontrol-banner {
+-  /* A strong edge so it does not look like page content. */
+-  border-inline-start: 4px solid var(--aicontrol-accent);
++  /* The AI's own colour all round, so it does not look like page content. */
++  --message-bar-border-color: var(--aicontrol-accent);
++  background-color: color-mix(in srgb, var(--aicontrol-accent) 10%, var(--toolbar-background-color, Canvas));
+ }
+ 
+ /* --- Tabs ----------------------------------------------------------- */
+diff --git a/browser/components/preferences/config/default-browser.mjs b/browser/components/preferences/config/default-browser.mjs
+index 0f540fc..a5888fa 100644
+--- a/browser/components/preferences/config/default-browser.mjs
++++ b/browser/components/preferences/config/default-browser.mjs
+@@ -100,10 +100,6 @@ export function createDefaultBrowserConfig({
+         },
+       },
+     ],
+-    controlAttrs: {
+-      imagesrc: "chrome://global/skin/illustrations/kit-concerned.svg",
+-      imagedisplay: "cover",
+-    },
+   };
+ 
+   const items = includeIsDefaultPane
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index c7ba5ec..4dda8da 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -899,7 +899,7 @@ is-default-browser-2 =
+     .message = { -brand-short-name } is your default browser. Good choice.
+ 
+ is-not-default-browser-2 =
+-    .message = Psst, { -brand-short-name } isn’t your default.
++    .message = { -brand-short-name } is not your default browser.
+ 
+ set-as-my-default-browser-2 =
+     .label = Make default
+diff --git a/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css b/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
+index 5c3b60f..b341f57 100644
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
+@@ -44,8 +44,8 @@
+       --page-nav-button-background-color-active: var(--button-background-color-active);
+       --page-nav-button-background-color-selected: var(--button-background-color-primary);
+       --page-nav-button-border-color: var(--border-color-transparent);
+-      --page-nav-button-border-radius: var(--border-radius-circle);
+-      --page-nav-button-border-radius-focused: var(--border-radius-circle);
++      --page-nav-button-border-radius: var(--border-radius-small);
++      --page-nav-button-border-radius-focused: var(--border-radius-small);
+       --page-nav-button-indicator-background-color: transparent;
+       --page-nav-button-indicator-width: 0;
+       --page-nav-button-padding: var(--space-medium);
+diff --git a/toolkit/themes/shared/design-system/dist/tokens-shared.css b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+index c36244d..f8351b8 100644
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -27,17 +27,20 @@
+     --border-color-selected: var(--color-accent-primary);
+     --border-color-transparent: transparent;
+     --border-radius-circle: 9999px;
+-    --border-radius-xsmall: 2px;
++    /* Swiftlet: one small corner for every surface */
+     --border-radius-small: 4px;
+-    --border-radius-medium: 8px;
+-    --border-radius-large: 16px;
++    --border-radius-xsmall: var(--border-radius-small);
++    --border-radius-medium: var(--border-radius-small);
++    --border-radius-large: var(--border-radius-small);
++    --border-radius-xlarge: var(--border-radius-small);
+     --border-width: 1px;
+ 
+     /** box-shadow **/
+-    --box-shadow-color-darker-layer-1: light-dark(rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.2));
+-    --box-shadow-color-darker-layer-2: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.4));
+-    --box-shadow-color-lighter-layer-1: light-dark(rgba(0, 0, 0, 0.03), rgba(0, 0, 0, 0.15));
+-    --box-shadow-color-lighter-layer-2: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.2));
++    /* Swiftlet: flat, no shadows */
++    --box-shadow-color-darker-layer-1: transparent;
++    --box-shadow-color-darker-layer-2: transparent;
++    --box-shadow-color-lighter-layer-1: transparent;
++    --box-shadow-color-lighter-layer-2: transparent;
+     --box-shadow-level-1: 0 0 1px var(--box-shadow-color-darker-layer-1), 0 1px 2px var(--box-shadow-color-darker-layer-2);
+     --box-shadow-level-2: 0 0.25px 0.75px var(--box-shadow-color-lighter-layer-1), 0 2px 6px var(--box-shadow-color-lighter-layer-2);
+     --box-shadow-level-3: 0 0.375px 1.5px var(--box-shadow-color-lighter-layer-1), 0 3px 12px var(--box-shadow-color-lighter-layer-2);
+@@ -444,7 +447,7 @@
+     --panel-background-color: light-dark(var(--color-white), rgb(66, 65, 77));
+     --panel-border-color: var(--popup-border-color);
+     --panel-border-radius: var(--popup-border-radius);
+-    --panel-box-shadow: 0 0 var(--panel-box-shadow-margin) hsla(0, 0%, 0%, 0.2);
++    --panel-box-shadow: none;
+     --panel-box-shadow-margin: 4px;
+     --panel-footer-background-color: light-dark(color-mix(in srgb, currentColor 12%, transparent), color-mix(in srgb, currentColor 17%, transparent));
+     --panel-footer-text-color: inherit;
+@@ -797,16 +800,8 @@
+       --border-color-interactive-active: light-dark(var(--color-gray-50), var(--color-gray-15));
+       --border-color-interactive-disabled: light-dark(var(--color-gray-25), var(--color-gray-55));
+       --border-color-interactive: light-dark(var(--color-gray-45), var(--color-gray-40));
+-      --border-radius-xsmall: 4px;
+-      --border-radius-small: 8px;
+-      --border-radius-medium: 12px;
+-      --border-radius-xlarge: 24px;
+ 
+       /** box-shadow **/
+-      --box-shadow-color-darker-layer-1: light-dark(rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.2));
+-      --box-shadow-color-darker-layer-2: light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.4));
+-      --box-shadow-color-lighter-layer-1: light-dark(rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.06));
+-      --box-shadow-color-lighter-layer-2: light-dark(rgba(0, 0, 0, 0.04), rgba(0, 0, 0, 0.12));
+ 
+       /** button **/
+       --button-background-color-disabled: var(--button-background-color);
+@@ -969,26 +964,27 @@
+       --color-red-70: #69172d;
+       --color-red-80: #42121f;
+       --color-red-90: #211014;
+-      --color-violet-0: #f5ecff;
+-      --color-violet-10: #eaddff;
+-      --color-violet-20: #d4c1ff;
+-      --color-violet-30: #b89cff;
+-      --color-violet-40: #9871ff;
+-      --color-violet-50: #764edd;
+-      --color-violet-60: #5939a8;
+-      --color-violet-70: #3e2976;
+-      --color-violet-80: #271c48;
+-      --color-violet-90: #161423;
+-      --color-violet-desaturated-0: #f2f0f8;
+-      --color-violet-desaturated-10: #e7e1f8;
+-      --color-violet-desaturated-20: #d2c8ec;
+-      --color-violet-desaturated-30: #b6aad9;
+-      --color-violet-desaturated-40: #9687c0;
+-      --color-violet-desaturated-50: #75669f;
+-      --color-violet-desaturated-60: #584a7d;
+-      --color-violet-desaturated-70: #3e315f;
+-      --color-violet-desaturated-80: #281d44;
+-      --color-violet-desaturated-90: #180e30;
++      /* Swiftlet: one accent colour, the bird's teal; the tints that came with violet are neutral grey */
++      --color-violet-0: #ddf6f9;
++      --color-violet-10: #c0eef3;
++      --color-violet-20: #84dee8;
++      --color-violet-30: #56c2ce;
++      --color-violet-40: #2fa2ae;
++      --color-violet-50: #08808a;
++      --color-violet-60: #016068;
++      --color-violet-70: #00444a;
++      --color-violet-80: #012c30;
++      --color-violet-90: #031a1d;
++      --color-violet-desaturated-0: #eef2f5;
++      --color-violet-desaturated-10: #e2e5e9;
++      --color-violet-desaturated-20: #cccfd2;
++      --color-violet-desaturated-30: #afb3b6;
++      --color-violet-desaturated-40: #8f9295;
++      --color-violet-desaturated-50: #6e7174;
++      --color-violet-desaturated-60: #525457;
++      --color-violet-desaturated-70: #383b3e;
++      --color-violet-desaturated-80: #232628;
++      --color-violet-desaturated-90: #141619;
+       --color-yellow-0: #f9f5e6;
+       --color-yellow-10: #fde8b5;
+       --color-yellow-20: #fbcc77;
+@@ -1019,7 +1015,6 @@
+       /** input **/
+       --input-background-color: var(--background-color-box);
+       --input-background-color-disabled: var(--button-background-color-ghost-disabled);
+-      --input-search-border-radius: var(--border-radius-circle);
+       --input-search-icon-size: var(--icon-size-small);
+ 
+       /** link **/

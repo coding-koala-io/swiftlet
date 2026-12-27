@@ -1,0 +1,33 @@
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+index 3b97c56..c2b6a7c 100644
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -62,7 +62,6 @@ category browser-window-load chrome://browser/content/browser.js#gUIDensity gUID
+ category browser-window-load chrome://browser/content/browser.js#Win10TabletModeUpdater Win10TabletModeUpdater.init
+ category browser-window-load chrome://browser/content/browser.js#CombinedStopReload CombinedStopReload.ensureInitialized
+ category browser-window-load moz-src:///browser/modules/PrivateBrowsingUI.sys.mjs PrivateBrowsingUI.init
+-category browser-window-load moz-src:///browser/components/taskbartabs/TaskbarTabsChrome.sys.mjs TaskbarTabsChrome.init
+ category browser-window-load chrome://browser/content/browser-pageActions.js BrowserPageActions.init
+ category browser-window-load chrome://browser/content/browser-toolbarKeyNav.js ToolbarKeyboardNavigator.init
+ category browser-window-load moz-src:///browser/components/customkeys/CustomKeys.sys.mjs CustomKeys.initWindow
+@@ -171,12 +170,9 @@ category browser-window-final-unload resource:///modules/BrowserDOMWindow.sys.mj
+ 
+ category browser-first-window-ready resource:///modules/ContentCrashHandlers.sys.mjs TabCrashHandler.init
+ category browser-first-window-ready resource:///modules/ProcessHangMonitor.sys.mjs ProcessHangMonitor.init
+-category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
+ category browser-first-window-ready resource://gre/modules/NewTabUtils.sys.mjs NewTabUtils.init
+ category browser-first-window-ready resource:///modules/PageActions.sys.mjs PageActions.init
+ category browser-first-window-ready moz-src:///toolkit/components/doh/DoHController.sys.mjs DoHController.init
+-category browser-first-window-ready moz-src:///toolkit/profile/ProfilesDatastoreService.sys.mjs ProfilesDatastoreService.init
+-category browser-first-window-ready resource:///modules/profiles/SelectableProfileService.sys.mjs SelectableProfileService.init
+ category browser-first-window-ready moz-src:///browser/components/protections/ContentBlockingPrefs.sys.mjs ContentBlockingPrefs.init
+ category browser-first-window-ready moz-src:///browser/components/customizableui/SearchWidgetTracker.sys.mjs SearchWidgetTracker.init
+ category browser-first-window-ready moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs WidgetManager.init
+@@ -195,7 +191,6 @@ category browser-idle-startup resource://gre/modules/Blocklist.sys.mjs Blocklist
+ category browser-idle-startup moz-src:///security/manager/ssl/RemoteSecuritySettings.sys.mjs RemoteSecuritySettings.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabUnloader.sys.mjs TabUnloader.init
+ category browser-idle-startup moz-src:///browser/components/tabbrowser/TabGroupsToolbarButton.sys.mjs TabGroupsToolbarButton.init
+-category browser-idle-startup moz-src:///browser/components/urlbar/QuickSuggest.sys.mjs QuickSuggest.init
+ category browser-idle-startup moz-src:///browser/components/urlbar/QuickActionsLoaderMessaging.sys.mjs QuickActionsLoaderMessaging.init
+ category browser-idle-startup moz-src:///browser/components/urlbar/UrlbarSearchTermsPersistence.sys.mjs UrlbarSearchTermsPersistence.init
+ category browser-idle-startup resource://gre/modules/AppServicesTracing.sys.mjs RustLogForwarder.init

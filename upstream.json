@@ -126,6 +126,7 @@
    "browser/components/newtab/AboutNewTabRedirector.sys.mjs": "8084729b041f16ff9a0b955a2dbf2dfc66e93172e1595badac853a76466b11b7",
    "browser/components/places/content/places.xhtml": "3d4e53bc03dab4f5b099d44ad32cc15d1e8c04981dd7690eea2345b316a7ce4e",
    "browser/components/preferences/config/about-firefox.mjs": "087509365b039df2eaf0a6df889d9c730e66cd72e0bd3070720b27548afa3278",
+   "browser/components/preferences/config/default-browser.mjs": "eb534c5a43fdf29b9ab72f4720442903dfaac14b585fb746c162035f1db627a2",
    "browser/components/preferences/config/privacy.mjs": "2a44d66a4f936bb489aa467c9f97665df744ff56ad98889f072ce00ce5b1609c",
    "browser/components/preferences/preferences.js": "7bef7cd9920acafb7c98bf2d37e62344041c4cf62cc14bd8abb03b0fa642d27f",
    "browser/components/protections/moz.build": "52eeb1097e0f69f67b43002365403a0c2b0005520186aa003c0b92e8fd2a4e74",
@@ -215,6 +216,7 @@
    "toolkit/content/aboutAbout.js": "23dff8889b7f57dfacff89cdd83001c488d1b4a65fe1ae519630f9a316f3726e",
    "toolkit/content/aboutSupport.js": "fcca23e403e58252ab8a7e2d67b1f6c44813096c1d33d7bbcabdb97ccfebb834",
    "toolkit/content/aboutSupport.xhtml": "39fcb685dd5a9f64ce88ce29f934dd3266ed38bb36198cfc1fe98417cf0a1880",
+   "toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css": "050fd292c5b4cdc6a03df96b93e5f9545b2b90b6553bcd67528aaf656fa97a23",
    "toolkit/content/widgets/moz-support-link/moz-support-link.mjs": "04eb95c055f74b5d7c067446395bc5555634afc82a386d6a116e3ab789cdda2b",
    "toolkit/locales/en-US/toolkit/about/aboutAddons.ftl": "5bbed29062da5888aa50a9652c3375f7186dd209e0d12d32d414ec0a084adb80",
    "toolkit/locales/en-US/toolkit/branding/brandings.ftl": "867e03d94139d71f377e71051efaec98756c04286d62a69bf9ae6972e0bbfb91",
@@ -223,7 +225,8 @@
    "toolkit/mozapps/extensions/internal/GMPProvider.sys.mjs": "4da7c985f4630fad90e2c709f3d060d95010d7a7c55ac70bfc555089556f19cc",
    "toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs": "1e4b6c7434b14faac4056a8156568db14b68b5c79e59bdd7159c45e6c3f3e426",
    "toolkit/mozapps/handling/ContentDispatchChooser.sys.mjs": "a0d0c4790cf29ad20e7b8a8a8fbc5caffc0db8b12695b398a5a46532449a8c47",
-   "toolkit/profile/ProfileMetrics.sys.mjs": "9fcfc3746b39ee03637448826e7a20d99b844bf12dd99b7e389254ee4c60241a"
+   "toolkit/profile/ProfileMetrics.sys.mjs": "9fcfc3746b39ee03637448826e7a20d99b844bf12dd99b7e389254ee4c60241a",
+   "toolkit/themes/shared/design-system/dist/tokens-shared.css": "8c4c755fc563b8e9965bc49622b81e78cb20b22cb6b063fd64680cf9e0d982b9"
   },
   "newInOurChanges": [
    "browser/base/content/leannewtab.css",

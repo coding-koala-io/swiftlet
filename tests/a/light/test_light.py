@@ -5,8 +5,9 @@
 
   python -B test_light.py FIREFOX_EXE
 
-Bars at least 12 px lower than at Standard size (Windows: 72 and 84; Linux: one more, its fonts
-differ), no colour gradient, the account, all-tabs,
+Bars at least 16 px lower than official Firefox at Standard size (official: 84 on Windows, 85 on
+Linux, its fonts differ; Swiftlet's flat look: 68 on Windows), Standard size still higher than
+Swiftlet's default, no colour gradient, the account, all-tabs,
 extensions and sidebar buttons not shown at start; the all-tabs button comes back when the
 tabs no longer fit, the account button in Customize toolbar, and Standard size still works.
 """
@@ -68,8 +69,11 @@ with tempfile.TemporaryDirectory(prefix="light-", ignore_cleanup_errors=True) as
         f.chrome("gCustomizeMode.exit();")
         s = wait_for(f, lambda s: not s["customizing"])
         f.chrome("Services.prefs.setIntPref('browser.uidensity', 0);")
-        s = wait_for(f, lambda s: s["height"] >= height + 12)
-        check("bars at least 12 px lower than at Standard size", 0 < height <= s["height"] - 12, f"{height}, Standard {s['height']}")
+        s = wait_for(f, lambda s: s["height"] > height)
+        official = 85 if sys.platform.startswith("linux") else 84   # official Firefox 162 at Standard size
+        check("bars at least 16 px lower than official Firefox at Standard size", 0 < height <= official - 16,
+              f"{height}, official Standard {official}")
+        check("Standard size can be chosen and is higher", s["height"] > height, f"{height}, Standard {s['height']}")
     finally:
         f.close()
 print("light look:", "FAILED" if bad else "ok")
