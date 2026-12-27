@@ -22,12 +22,14 @@ page cannot open, link, frame or fetch about:import, the import window from the 
 window) has the choice too, and a Swiftlet that is not installed says how instead of failing.
 Exit 1 if any check fails.
 """
+import contextlib
 import hashlib
 import http.server
 import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -105,6 +107,8 @@ for (let i = 0; i < 3; i++) {
   l.init(`https://site${i}.example`, `https://site${i}.example`, null, "user" + i, "made-up-" + i, "", "");
   await Services.logins.addLoginAsync(l);
 }
+// A new Firefox profile loads its default bookmarks in the background and replaces all bookmarks then.
+const defaults = await until(async () => (await PlacesUtils.bookmarks.fetch({ parentGuid: PlacesUtils.bookmarks.menuGuid, index: 0 }))?.title);
 await PlacesUtils.bookmarks.insert({ parentGuid: PlacesUtils.bookmarks.toolbarGuid, url: "https://bookmark.example/", title: "Made-up bookmark" });
 await PlacesUtils.history.insert({ url: "https://visited.example/", visits: [{ date: new Date() }] });
 Services.cookies.add(".site1.example", "/", "signedin", "yes", true, true, false, Date.now() + 864e6, {}, Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
@@ -113,7 +117,7 @@ const inst = await AddonManager.getInstallForFile(await IOUtils.getFile(XPI));
 await inst.install();
 await sleep(1000);
 Services.prefs.savePrefFile(null);
-return { addon: inst.state };
+return { addon: inst.state, defaults };
 """
 
 LOOK = r"""
@@ -203,7 +207,10 @@ try:
     finally:
         f.close()
         (work / "user.js").unlink(missing_ok=True)
-    check("made-up profile made with the official Firefox", isinstance(made, dict) and "error" not in made, made)
+    check("made-up profile made with the official Firefox", isinstance(made, dict) and "error" not in made and made.get("defaults"), made)
+    with contextlib.closing(sqlite3.connect(work / "places.sqlite")) as c:
+        there = c.execute("SELECT count(*) FROM moz_bookmarks WHERE title = 'Made-up bookmark'").fetchone()[0]
+    check("the bookmark is in Firefox's own profile before the copy", there == 1, there)
     for name in (HOSTILE, LONG, ODD):
         (ff / "Profiles" / leaves[name] / "prefs.js").write_text('user_pref("browser.startup.page", 3);\n')
     ini = "garbage line without a section\n[General]\nStartWithLastProfile=1\n\n"
@@ -378,7 +385,8 @@ return { message: message() };
             time.sleep(0.1)
         time.sleep(3)
         for p in [opened, *opened.children(recursive=True)] if opened else []:
-            p.kill()
+            with contextlib.suppress(psutil.NoSuchProcess):   # a helper process ends by itself with the main one
+                p.kill()
         psutil.wait_procs([opened] if opened else [], timeout=20)
         opened = None
 
@@ -498,7 +506,8 @@ return { first, tabs: tabs(), closed: dlg.closed };
             if b:
                 b.close()
         if opened:
-            opened.kill()
+            with contextlib.suppress(psutil.NoSuchProcess):
+                opened.kill()
 
     # ---- the copy itself: what arrived
     got = None

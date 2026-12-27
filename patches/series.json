@@ -1113,7 +1113,7 @@
  {
   "name": "unused",
   "dir": "patches/30-unused",
-  "sha256": "725715918713e15f9dde4746cdf7c25b39a03ed848d4a40e7092bf4c6f623fbe",
+  "sha256": "1c3d058e9748cc5a977660bdc3053ec47185b2410daafb604912dad1dfa495bd",
   "came_from": "unused",
   "group": "lean",
   "purpose": "Functions Swiftlet keeps switched off are taken out for real: Mozilla's AI window (its window, address bar, chats, memories, monitor, tasks and smart form fill), the AI chatbot sidebar and page assist, link previews, smart tab groups and the AI widget studio. Their start lines, actors, menu items, context-menu items, sidebar entries, toolbar places, settings items and panes (Memories, Personalize smart window) and AI Controls rows go; 112 leave-out lines take 350 archive entries out; the AI window module that many kept places ask is a small do-nothing stand-in; about:aichatcontent, about:smartformfillreview, about:smartpage and about:smartwindowtasks blocked.",

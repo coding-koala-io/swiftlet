@@ -955,10 +955,19 @@ index e0c4e7950a8798a7cd19058188ccfe2bbbe3c986..8d66b78141f21f6d57c24e5faab3e285
    ["general-migrate", { category: "sync", subcategory: "migrate" }],
    [
 diff --git a/browser/components/preferences/config/aiFeatures.mjs b/browser/components/preferences/config/aiFeatures.mjs
-index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db563312946adf4 100644
+index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..4cd9303a8cdcf6f088cee4f4038a284f4b80ac22 100644
 --- a/browser/components/preferences/config/aiFeatures.mjs
 +++ b/browser/components/preferences/config/aiFeatures.mjs
-@@ -13,49 +13,8 @@ import { OnDeviceModelManager } from "chrome://browser/content/preferences/OnDev
+@@ -2,8 +2,6 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
+  * You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-import { html, nothing } from "chrome://global/content/vendor/lit.all.mjs";
+-import { MozLitElement } from "chrome://global/content/lit-utils.mjs";
+ import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
+ import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
+ import { OnDeviceModelManager } from "chrome://browser/content/preferences/OnDeviceModelManager.mjs";
+@@ -13,49 +11,8 @@ import { OnDeviceModelManager } from "chrome://browser/content/preferences/OnDev
   * @typedef {typeof AiControlGlobalStates[keyof typeof AiControlGlobalStates]} AiControlGlobalStatesEnum
   */
  
@@ -1008,7 +1017,28 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
    { id: "browser.preferences.aiControls.showUnavailable", type: "bool" },
  ]);
  
-@@ -73,8 +32,6 @@ Preferences.addSetting({
+@@ -64,17 +21,24 @@ Preferences.addSetting({
+   pref: "browser.preferences.aiControls.showUnavailable",
+ });
+ 
+-Preferences.addSetting({ id: "aiControlsDescription" });
+-Preferences.addSetting({ id: "blockAiGroup" });
+-Preferences.addSetting({ id: "blockAiDescription" });
++// Swiftlet (unused): AI apps are connected in one place, the AI control page
++// and its toolbar menu. This page links to it and keeps only the on-device
++// functions; each has its own choice, so the switch over all of them is gone.
++Preferences.addSetting({
++  id: "aiAppsLink",
++  onUserClick() {
++    window.browsingContext.topChromeWindow.openTrustedLinkIn(
++      "about:ai-control",
++      "tab"
++    );
++  },
++});
+ Preferences.addSetting({ id: "onDeviceFieldset" });
+ Preferences.addSetting({
+   id: "onDeviceGroup",
    deps: [
      "aiControlTranslationsSelect",
      "aiControlPdfjsAltTextSelect",
@@ -1017,7 +1047,7 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
    ],
    getControlConfig(config, deps) {
      for (let option of config.options) {
-@@ -90,13 +47,6 @@ Preferences.addSetting({
+@@ -90,21 +54,6 @@ Preferences.addSetting({
    },
  });
  Preferences.addSetting({ id: "aiStatesDescription" });
@@ -1028,13 +1058,121 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
 -  visible: deps => deps.aiControlGeneratedWidgetsSelect.visible,
 -});
 -Preferences.addSetting({ id: "customWidgetsItem" });
- Preferences.addSetting({
-   id: "aiBlockedMessage",
-   deps: ["aiControlDefaultToggle"],
-@@ -217,25 +167,6 @@ class BlockAiConfirmationDialog extends MozLitElement {
-         <li
-           data-l10n-id="preferences-ai-controls-block-confirmation-pdfjs"
-         ></li>
+-Preferences.addSetting({
+-  id: "aiBlockedMessage",
+-  deps: ["aiControlDefaultToggle"],
+-  visible: deps => {
+-    return deps.aiControlDefaultToggle.value;
+-  },
+-});
+-
+ const AiControlStates = Object.freeze({
+   default: "default",
+   enabled: "enabled",
+@@ -117,202 +66,6 @@ const AiControlGlobalStates = Object.freeze({
+   blocked: "blocked",
+ });
+ 
+-/**
+- * @param {AiControlGlobalStatesEnum} state
+- */
+-function updateAiControlDefault(state) {
+-  let isBlocked = state == AiControlGlobalStates.blocked;
+-  for (let feature of Object.values(OnDeviceModelManager.features)) {
+-    if (isBlocked) {
+-      // Reset to default (blocked) state unless it was already blocked.
+-      OnDeviceModelManager.block(feature);
+-    } else if (!isBlocked && !OnDeviceModelManager.isEnabled(feature)) {
+-      // Reset to default (available) state unless it was manually enabled.
+-      OnDeviceModelManager.makeAvailable(feature);
+-    }
+-  }
+-  if (isBlocked) {
+-    Services.prefs.setStringPref(
+-      "browser.ai.control.default",
+-      AiControlGlobalStates.blocked
+-    );
+-  }
+-  // There's no feature-specific dropdown for extensions since it's still a
+-  // trial feature, so just turn it off/on based on the global switch.
+-  Services.prefs.setBoolPref("extensions.ml.enabled", !isBlocked);
+-  Glean.browser.globalAiControlToggled.record({ blocked: isBlocked });
+-}
+-
+-class BlockAiConfirmationDialog extends MozLitElement {
+-  static properties = {
+-    headingL10nId: { type: String },
+-    descriptionL10nId: { type: String },
+-    isGlobal: { type: Boolean },
+-  };
+-
+-  #resolvers = Promise.withResolvers();
+-  #confirmed = false;
+-
+-  constructor() {
+-    super();
+-    this.isGlobal = true;
+-  }
+-
+-  get dialog() {
+-    return this.renderRoot.querySelector("dialog");
+-  }
+-
+-  get confirmButton() {
+-    return this.renderRoot.querySelector('moz-button[type="primary"]');
+-  }
+-
+-  get cancelButton() {
+-    return this.renderRoot.querySelector('moz-button:not([type="primary"])');
+-  }
+-
+-  /**
+-   * @param {object} options
+-   * @param {boolean} options.all - Show the global block dialog with all features listed
+-   * @param {string} [options.headingL10nId] - Custom heading l10n ID for feature-specific dialogs
+-   * @param {string} [options.descriptionL10nId] - Custom description l10n ID for feature-specific dialogs
+-   * @returns {Promise<boolean>} - Resolves true if the user confirmed, false if cancelled
+-   */
+-  showModal({ all, headingL10nId, descriptionL10nId }) {
+-    this.#resolvers = Promise.withResolvers();
+-    this.#confirmed = false;
+-    this.isGlobal = !!all;
+-    this.headingL10nId = headingL10nId;
+-    this.descriptionL10nId = descriptionL10nId;
+-    this.requestUpdate();
+-    this.updateComplete.then(() => this.dialog.showModal());
+-    return this.#resolvers.promise;
+-  }
+-
+-  handleCancel() {
+-    this.#confirmed = false;
+-    this.dialog.close();
+-  }
+-
+-  handleConfirm() {
+-    this.#confirmed = true;
+-    this.dialog.close();
+-  }
+-
+-  globalTemplate() {
+-    return html`
+-      <p
+-        data-l10n-id="preferences-ai-controls-block-confirmation-description"
+-      ></p>
+-      <p
+-        class="ul-prefix-p"
+-        data-l10n-id="preferences-ai-controls-block-confirmation-features-start"
+-      ></p>
+-      <ul>
+-        <li
+-          data-l10n-id="preferences-ai-controls-block-confirmation-translations"
+-        ></li>
+-        <li
+-          data-l10n-id="preferences-ai-controls-block-confirmation-speech-recognition"
+-        ></li>
+-        <li
+-          data-l10n-id="preferences-ai-controls-block-confirmation-pdfjs"
+-        ></li>
 -        <li
 -          data-l10n-id="preferences-ai-controls-block-confirmation-tab-group-suggestions"
 -        ></li>
@@ -1054,10 +1192,87 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
 -              data-l10n-id="preferences-ai-controls-block-confirmation-custom-widgets"
 -            ></li>`
 -          : nothing}
-       </ul>
-       <p
-         data-l10n-id="preferences-ai-controls-block-confirmation-features-after"
-@@ -328,99 +259,6 @@ const AI_CONTROL_OPTIONS = [
+-      </ul>
+-      <p
+-        data-l10n-id="preferences-ai-controls-block-confirmation-features-after"
+-      ></p>
+-      <a is="moz-support-link" support-page="firefox-ai-controls"></a>
+-    `;
+-  }
+-
+-  descriptionTemplate() {
+-    return html`<p data-l10n-id=${this.descriptionL10nId}></p>`;
+-  }
+-
+-  onToggle() {
+-    if (!this.dialog.open) {
+-      this.#resolvers.resolve(this.#confirmed);
+-    }
+-  }
+-
+-  render() {
+-    return html`
+-      <link
+-        rel="stylesheet"
+-        href="chrome://global/skin/in-content/common.css"
+-      />
+-      <link
+-        rel="stylesheet"
+-        href="chrome://browser/skin/preferences/preferences.css"
+-      />
+-      <link
+-        rel="stylesheet"
+-        href="chrome://browser/content/preferences/config/block-ai-confirmation-dialog.css"
+-      />
+-      <dialog
+-        aria-labelledby="heading"
+-        aria-describedby="content"
+-        @toggle=${this.onToggle}
+-      >
+-        <div class="dialog-header">
+-          ${this.isGlobal
+-            ? html`<img
+-                class="dialog-header-icon"
+-                src="chrome://global/skin/icons/block.svg"
+-                alt=""
+-              />`
+-            : nothing}
+-          <h2
+-            id="heading"
+-            class="text-box-trim-start"
+-            data-l10n-id=${this.isGlobal
+-              ? "preferences-ai-controls-block-confirmation-heading"
+-              : this.headingL10nId}
+-          ></h2>
+-        </div>
+-        <div id="content" class="dialog-body">
+-          ${this.isGlobal ? this.globalTemplate() : this.descriptionTemplate()}
+-        </div>
+-        <moz-button-group>
+-          <moz-button
+-            data-l10n-id="preferences-ai-controls-block-confirmation-cancel"
+-            @click=${this.handleCancel}
+-          ></moz-button>
+-          <moz-button
+-            autofocus
+-            type="primary"
+-            data-l10n-id="preferences-ai-controls-block-confirmation-confirm"
+-            @click=${this.handleConfirm}
+-          ></moz-button>
+-        </moz-button-group>
+-      </dialog>
+-    `;
+-  }
+-}
+-customElements.define(
+-  "block-ai-confirmation-dialog",
+-  BlockAiConfirmationDialog
+-);
+-
+ const AI_CONTROL_OPTIONS = [
+   {
+     value: AiControlStates.available,
+@@ -328,144 +81,18 @@ const AI_CONTROL_OPTIONS = [
    },
  ];
  
@@ -1154,10 +1369,83 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
 -  }
 -}
 -
- Preferences.addSetting({
-   id: "aiControlDefaultToggle",
-   pref: "browser.ai.control.default",
-@@ -591,725 +429,11 @@ makeAiControlSetting({
+-Preferences.addSetting({
+-  id: "aiControlDefaultToggle",
+-  pref: "browser.ai.control.default",
+-  setup() {
+-    document.body.append(
+-      document.createElement("block-ai-confirmation-dialog")
+-    );
+-  },
+-  get: prefVal =>
+-    prefVal in AiControlGlobalStates
+-      ? prefVal == AiControlGlobalStates.blocked
+-      : AiControlGlobalStates.available,
+-  set(inputVal, _, setting) {
+-    if (inputVal) {
+-      // Restore the toggle to not pressed, we're opening a dialog
+-      setting.onChange();
+-      let dialog = /** @type {BlockAiConfirmationDialog} */ (
+-        document.querySelector("block-ai-confirmation-dialog")
+-      );
+-      dialog.showModal({ all: true }).then(confirmed => {
+-        if (confirmed) {
+-          updateAiControlDefault(AiControlGlobalStates.blocked);
+-        }
+-      });
+-    } else {
+-      updateAiControlDefault(AiControlGlobalStates.available);
+-    }
+-    return AiControlGlobalStates.available;
+-  },
+-});
+-
+ /**
+  * @param {object} options
+  * @param {string} options.id Setting id to create
+  * @param {string} options.pref Pref id for the state
+  * @param {OnDeviceModelFeaturesEnum} options.feature Feature id for removing models
+  * @param {SettingConfig['getControlConfig']} [options.getControlConfig] A getControlConfig implementation.
+- * @param {() => Promise<boolean>} [options.onBeforeBlock] Optional async callback to show a modal before blocking
+  */
+ function makeAiControlSetting({
+   id,
+   pref,
+   feature,
+   getControlConfig,
+-  onBeforeBlock,
+   setup,
+   visible,
+ }) {
+@@ -521,18 +148,6 @@ function makeAiControlSetting({
+       return AiControlStates.available;
+     },
+     set(prefVal, _, setting) {
+-      if (prefVal == AiControlStates.blocked && onBeforeBlock) {
+-        setting.onChange();
+-        onBeforeBlock().then(confirmed => {
+-          if (confirmed) {
+-            OnDeviceModelManager.block(feature);
+-            recordTelemetry(AiControlStates.blocked);
+-          }
+-        });
+-
+-        return setting.value;
+-      }
+-
+       if (prefVal == AiControlStates.available) {
+         OnDeviceModelManager.makeAvailable(feature);
+       } else if (prefVal == AiControlStates.enabled) {
+@@ -555,8 +170,6 @@ function makeAiControlSetting({
+       );
+     },
+     onUserChange(selection, _, setting) {
+-      // Only record telemetry if the selection was actually saved
+-      // since selecting "blocked" shows a block confirmation dialog that the user may cancel
+       if (selection === setting.value) {
+         recordTelemetry(selection);
+       }
+@@ -591,766 +204,20 @@ makeAiControlSetting({
    pref: "browser.ai.control.pdfjsAltText",
    feature: OnDeviceModelManager.features.PdfAltText,
  });
@@ -1880,10 +2168,107 @@ index 783e2c7aa58c759dc11bab1bd8fa0fc29b9fc244..edf75fa3ea56b22a1d9a39f71db56331
 -  }
 -);
 -
- SettingGroupManager.registerGroups({
-   aiControlsDescription: {
-     card: "never",
-@@ -1503,319 +627,6 @@ SettingGroupManager.registerGroups({
+-SettingGroupManager.registerGroups({
+-  aiControlsDescription: {
+-    card: "never",
+-    items: [
+-      {
+-        id: "aiControlsDescription",
+-        control: "moz-card",
+-        controlAttrs: {
+-          class: "ai-controls-description",
+-        },
+-        options: [
+-          {
+-            control: "p",
+-            options: [
+-              {
+-                control: "span",
+-                l10nId: "preferences-ai-controls-description",
+-              },
+-              {
+-                control: "span",
+-                controlAttrs: {
+-                  ".textContent": " ",
+-                },
+-              },
+-              {
+-                control: "a",
+-                controlAttrs: {
+-                  is: "moz-support-link",
+-                  "support-page": "firefox-ai-controls",
+-                },
+-              },
+-            ],
+-          },
+-          {
+-            control: "img",
+-            controlAttrs: {
+-              src: "chrome://browser/skin/preferences/fox-ai.svg",
+-            },
+-          },
+-        ],
+-      },
++SettingGroupManager.registerGroups({
++  aiApps: {
++    card: "never",
++    items: [
++      {
++        id: "aiAppsLink",
++        l10nId: "preferences-ai-apps-link",
++        control: "moz-box-button",
++      },
+     ],
+   },
+   aiStatesDescription: {
+@@ -1391,46 +258,6 @@ SettingGroupManager.registerGroups({
+   aiFeatures: {
+     card: "always",
+     items: [
+-      {
+-        id: "blockAiGroup",
+-        control: "moz-box-item",
+-        items: [
+-          {
+-            id: "aiControlDefaultToggle",
+-            l10nId: "preferences-ai-controls-block-ai",
+-            control: "moz-toggle",
+-            headingLevel: 3,
+-            controlAttrs: {
+-              inputlayout: "inline-end",
+-            },
+-            options: [
+-              {
+-                l10nId: "preferences-ai-controls-block-ai-description",
+-                control: "span",
+-                slot: "description",
+-                options: [
+-                  {
+-                    control: "a",
+-                    controlAttrs: {
+-                      "data-l10n-name": "link",
+-                      "support-page": "firefox-ai-controls",
+-                      is: "moz-support-link",
+-                    },
+-                  },
+-                ],
+-              },
+-            ],
+-          },
+-          {
+-            id: "aiBlockedMessage",
+-            control: "moz-message-bar",
+-            l10nId: "preferences-ai-controls-blocked-message",
+-            controlAttrs: {
+-              role: "status",
+-            },
+-          },
+-        ],
+-      },
+       {
+         id: "onDeviceFieldset",
+         l10nId: "preferences-ai-controls-on-device-group",
+@@ -1503,319 +330,6 @@ SettingGroupManager.registerGroups({
                    },
                  ],
                },
@@ -2448,9 +2833,18 @@ index 413d74d5d150361054d1c53514381824904da7f6..53e37555dd081090299a6429b233b920
      "moz-src:///browser/components/migration/MigrationUtils.sys.mjs",
    TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
 diff --git a/browser/components/preferences/preferences.js b/browser/components/preferences/preferences.js
-index 334e69dcc8c42756891b55d8437c4f30003458b4..4fdce7a93fab69adafe6290d234b0e6b088d7f1f 100644
+index 334e69dcc8c42756891b55d8437c4f30003458b4..bc62eacd4bb06a7c810a2db95518352e2888ce29 100644
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
+@@ -284,7 +284,7 @@ const CONFIG_PANES = Object.freeze({
+   ai: {
+     l10nId: "preferences-ai-controls-header3",
+     iconSrc: "chrome://global/skin/icons/highlights.svg",
+-    groupIds: ["aiControlsDescription", "aiFeatures", "aiStatesDescription"],
++    groupIds: ["aiApps", "aiFeatures", "aiStatesDescription"],
+     module: "chrome://browser/content/preferences/config/aiFeatures.mjs",
+     visible: () =>
+       Services.prefs.getBoolPref("browser.preferences.aiControls", false),
 @@ -373,15 +373,6 @@ const CONFIG_PANES = Object.freeze({
      module:
        "chrome://browser/content/preferences/config/passwords-autofill.mjs",
@@ -2775,6 +3169,34 @@ index 27f6fea9f9fffc317c4878e4b225190bf0122a00..79cba2a48b46cb79c3d482996d7c7d85
    {
      name: "UrlbarProviderClipboard",
      module:
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index 4dda8dae852fd25845bd023d4d429056280696e8..61e88e3fbfcd96d3041d929757cf1ee742d4f49a 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -65,8 +65,8 @@ pane-privacy-title3 = Privacy and security
+ pane-privacy-section =
+     .heading = Privacy and security
+ 
+-pane-ai-controls-title2 = AI controls
+-  .title = AI controls
++pane-ai-controls-title2 = AI
++  .title = AI
+ 
+ pane-about-firefox-title = About { -brand-short-name }
+   .title = { pane-about-firefox-title }
+@@ -2227,7 +2227,11 @@ motion-and-link-group =
+ ## AI controls page
+ 
+ preferences-ai-controls-header3 =
+-    .heading = AI controls
++    .heading = AI
++
++preferences-ai-apps-link =
++    .label = AI control
++    .description = Connect Claude, Codex and other AI apps to this browser.
+ 
+ preferences-ai-controls-description = You always have a choice in { -brand-short-name }, including whether to use features enhanced with AI. More controls coming soon.
+ 
 diff --git a/browser/modules/Sanitizer.sys.mjs b/browser/modules/Sanitizer.sys.mjs
 index a523f13853db91fbd6cd0d2218913974a7d3bac8..e6034dec8b22770f991d34f44d3190a9a224c233 100644
 --- a/browser/modules/Sanitizer.sys.mjs

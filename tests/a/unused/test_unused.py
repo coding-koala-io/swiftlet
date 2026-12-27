@@ -13,7 +13,7 @@ previews are not registered.
 In use: none of the removed modules (Mozilla's AI window, its address bar, the AI chatbot,
 link previews, smart tab groups, the AI widget studio) is loaded, in the main process or any
 content process, 10 s after start nor after the walk below; each step of the walk works:
-every Settings pane (AI Controls lists translations, speech recognition and PDF alt text, and
+every Settings pane (AI links to the AI control page and lists translations, speech recognition and PDF alt text, and
 nothing removed), the Add-ons page and a small local add-on with an options page, a private
 window, the Library (history, bookmarks, downloads), the sidebar (history, bookmarks) and
 vertical tabs, a tab group made, edited and closed, Reader view, a local PDF, the find bar,
@@ -124,6 +124,19 @@ for (const p of [...w.gCategoryInits.keys()]) {
 await w.gotoPref("paneAi");
 r.ai = await until(() => w.document.getElementById("aiControlTranslationsSelect") &&
   [...w.document.querySelectorAll("[id^=aiControl]")].map(e => e.id), 50);
+// A choice can still be changed, and the link opens the one AI control page.
+const pick = w.document.getElementById("aiControlTranslationsSelect");
+const state = () => Services.prefs.getStringPref("browser.ai.control.translations", "none");
+r.aiBefore = pick.value;
+const change = async v => { pick.value = v;
+  pick.dispatchEvent(new w.Event("input", {bubbles: true})); pick.dispatchEvent(new w.Event("change", {bubbles: true}));
+  return until(() => state() == v && pick.value); };
+const other = {available: "blocked", blocked: "available"}[r.aiBefore];
+r.aiChanged = await change(other) == other; r.aiBack = await change(r.aiBefore) == r.aiBefore;
+r.aiName = w.document.getElementById("category-ai-features").textContent.trim();
+w.document.getElementById("aiAppsLink").click();
+r.aiLink = await until(() => gBrowser.currentURI.spec == "about:ai-control" && gBrowser.currentURI.spec);
+if (r.aiLink) gBrowser.removeTab(gBrowser.selectedTab);
 shut();
 """
 ADDONS = """
@@ -422,9 +435,12 @@ with tempfile.TemporaryDirectory(prefix="unused-", ignore_cleanup_errors=True) a
               f"by their own switch)", "error" not in r and r.get("first")
               and all(p in shown for p in need) and len(shown) >= 8, r.get("panes") or r)
         ai = r.get("ai") or []
-        check("Settings, AI Controls: translations, speech recognition and PDF alt text, nothing removed",
+        check("Settings, AI: translations, speech recognition and PDF alt text, nothing removed",
               {"aiControlTranslationsSelect", "aiControlSpeechRecognitionSelect", "aiControlPdfjsAltTextSelect"} <= set(ai)
               and not [i for i in ai if re.search("SmartWindow|Chatbot|LinkPreview|SmartTabGroups|GeneratedWidgets", i)], ai)
+        check("Settings, AI: named AI, a choice can be changed, the link opens the AI control page",
+              (r.get("aiName"), r.get("aiChanged"), r.get("aiBack"), r.get("aiLink")) == ("AI", True, True, "about:ai-control"),
+              [r.get(k) for k in ("aiName", "aiBefore", "aiChanged", "aiBack", "aiLink", "error")])
 
         r = step(f, ADDONS)
         check("Add-ons: the page opens, a local add-on installs and its options page opens",
