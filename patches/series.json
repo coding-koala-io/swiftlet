@@ -989,5 +989,17 @@
     "new": true
    }
   ]
+ },
+ {
+  "name": "clean",
+  "dir": "patches/22-clean",
+  "sha256": "41fa39d004f292a85f79048d96108863e8ff7dd2694f627a4457a5242bcb6696",
+  "came_from": "clean",
+  "group": "lean",
+  "purpose": "Telemetry, experiments and the profile and add-on pings are not started (recording off, no datareporting files, no ids); Mozilla report items, offers, the mobile promo, Ask an AI Chatbot, the Firefox View button and Mozilla learn-more links are removed or hidden; about:telemetry and about:studies blocked; default ad, partner and telemetry addresses of features that are off emptied.",
+  "achieves": "Nothing is counted, enrolled or written for Mozilla; fewer modules at start; menus and pages without needless Mozilla names and links.",
+  "tests": [
+   "a.clean.check"
+  ]
  }
 ]

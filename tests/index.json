@@ -998,6 +998,23 @@
    ],
    "provesLoss": "without the change the tool and the menu item are missing",
    "copy": "page"
+  },
+  {
+   "id": "a.clean.check",
+   "kind": "a",
+   "achievement": "No telemetry, experiment or profile pings started (modules not loaded, recording off, no datareporting folder and no ids after start and quit); no Mozilla report items in Help and the protections panel, no Mozilla offers or mobile promo in the account panel, no Ask an AI Chatbot, no Firefox View button; about:support, about:about, about:policies and the passwords pages without Mozilla links; about:telemetry and about:studies blocked; default prefs of features that are off hold no ad, partner or telemetry address. Sync, push, settings server, add-on and video plug-in updates and Safe Browsing kept",
+   "change": "clean",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/clean/test_clean.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "Swiftlet 0.1.1 before this change (main copy build): 22 of 24 fail, exit 1 (27 Dec 2026)"
   }
  ]
 }

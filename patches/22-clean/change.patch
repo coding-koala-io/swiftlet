@@ -1,0 +1,780 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 0d9afa1..1369ca8 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4244,3 +4244,56 @@ pref("browser.contentblocking.report.tracker.url", "https://github.com/coding-ko
+ pref("browser.contentblocking.report.fingerprinter.url", "https://github.com/coding-koala-io/swiftlet#");
+ pref("browser.contentblocking.report.cryptominer.url", "https://github.com/coding-koala-io/swiftlet#");
+ pref("browser.lna.warning.infoURL", "https://github.com/coding-koala-io/swiftlet#");
++// Swiftlet (clean): Glean stays off at shutdown too, so nothing is written to datareporting/glean.
++pref("telemetry.fog.init_on_shutdown", false);
++// Swiftlet (clean): account panel without Monitor, Relay and VPN offers.
++pref("identity.fxaccounts.toolbar.pxiToolbarEnabled", false);
++// Swiftlet (clean): no "Ask an AI Chatbot" in the page and tab menus.
++pref("browser.ml.chat.menu", false);
++pref("browser.ml.chat.page", false);
++// Swiftlet (clean): no "Learn more" links to Mozilla pages (an empty address hides the link).
++pref("browser.geolocation.warning.infoURL", "");
++pref("browser.xr.warning.infoURL", "");
++pref("browser.lna.warning.infoURL", "");
++pref("pdfjs.altTextLearnMoreUrl", "");
++pref("pdfjs.commentLearnMoreUrl", "");
++pref("app.normandy.shieldLearnMoreUrl", "");
++pref("identity.mobilepromo.android", "");
++pref("identity.mobilepromo.ios", "");
++pref("toolkit.datacollection.infoURL", "");
++pref("datareporting.healthreport.infoURL", "");
++pref("datareporting.policy.firstRunURL", "");
++pref("media.decoder-doctor.new-issue-endpoint", "");
++pref("breakpad.reportURL", "");
++// Swiftlet (clean): no reports through Mozilla's Safe Browsing report pages. The blocked
++// page's "not deceptive" link then goes to Google's own report page (BlockedSiteChild).
++// Safe Browsing itself is unchanged.
++pref("browser.safebrowsing.reportPhishURL", "");
++pref("browser.safebrowsing.provider.google.reportPhishMistakeURL", "");
++pref("browser.safebrowsing.provider.google4.reportPhishMistakeURL", "");
++pref("browser.safebrowsing.provider.google5.reportPhishMistakeURL", "");
++pref("browser.safebrowsing.provider.google.reportMalwareMistakeURL", "");
++pref("browser.safebrowsing.provider.google4.reportMalwareMistakeURL", "");
++pref("browser.safebrowsing.provider.google5.reportMalwareMistakeURL", "");
++// Swiftlet (clean): no ad, story, suggestion, partner or telemetry addresses for features that are off.
++pref("browser.newtabpage.activity-stream.unifiedAds.endpoint", "");
++pref("browser.newtabpage.activity-stream.discoverystream.merino-provider.endpoint", "");
++pref("browser.newtabpage.activity-stream.discoverystream.ohttp.configURL", "");
++pref("browser.newtabpage.activity-stream.discoverystream.ohttp.relayURL", "");
++pref("browser.topsites.contile.endpoint", "");
++pref("browser.newtabpage.trainhopAddon.xpiBaseURL", "");
++pref("browser.urlbar.merino.endpointURL", "");
++pref("browser.urlbar.merino.ohttpConfigURL", "");
++pref("browser.urlbar.merino.ohttpRelayURL", "");
++pref("browser.smartwindow.endpoint", "");
++pref("browser.smartwindow.searchQuery.endpointURL", "");
++pref("browser.ipProtection.guardian.endpoint", "");
++pref("signon.firefoxRelay.base_url", "");
++pref("browser.contentblocking.report.endpoint_url", "");
++pref("app.normandy.api_url", "");
++pref("toolkit.telemetry.server", "");
++pref("toolkit.shopping.ohttpConfigURL", "");
++pref("toolkit.shopping.ohttpRelayURL", "");
++pref("dap.ohttp.relayURL", "");
++pref("toolkit.telemetry.dap.helper.url", "");
++pref("toolkit.telemetry.dap.leader.url", "");
+diff --git a/browser/base/content/browser-siteProtections.js b/browser/base/content/browser-siteProtections.js
+index 8cfbd89..d2dd630 100644
+--- a/browser/base/content/browser-siteProtections.js
++++ b/browser/base/content/browser-siteProtections.js
+@@ -5,8 +5,6 @@
+ ChromeUtils.defineESModuleGetters(this, {
+   ContentBlockingAllowList:
+     "moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs",
+-  ReportBrokenSite:
+-    "moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs",
+   SpecialMessageActions:
+     "resource://messaging-system/lib/SpecialMessageActions.sys.mjs",
+ });
+@@ -1400,6 +1398,8 @@ var gProtectionsHandler = {
+       this._protectionsPopup.addEventListener("popupshown", this);
+       this._protectionsPopup.addEventListener("popuphidden", this);
+       wrapper.replaceWith(wrapper.content);
++      // Swiftlet (clean): no "Report broken site" button (it reports to Mozilla).
++      document.getElementById("cmd_reportBrokenSite").hidden = true;
+ 
+       this.maybeSetMilestoneCounterText();
+ 
+@@ -1828,8 +1828,6 @@ var gProtectionsHandler = {
+           delete this._protectionsPopupToggleDelayTimer;
+         }, this._protectionsPopupButtonDelay);
+       }
+-
+-      ReportBrokenSite.updateParentMenu(event);
+     }
+   },
+ 
+diff --git a/browser/base/content/browser-sync.js b/browser/base/content/browser-sync.js
+index fe938a2..1a63034 100644
+--- a/browser/base/content/browser-sync.js
++++ b/browser/base/content/browser-sync.js
+@@ -1838,10 +1838,6 @@ var gSync = {
+       document,
+       "PanelUI-fxa-menu-sync-status-off-button"
+     );
+-    const mobileBtn = PanelMultiView.getViewNode(
+-      document,
+-      "PanelUI-fxa-menu-get-firefox-mobile"
+-    );
+ 
+     const syncOn =
+       state.status == UIState.STATUS_SIGNED_IN && state.syncEnabled;
+@@ -1868,8 +1864,6 @@ var gSync = {
+         "aria-label",
+         [offTitle, offDesc, onText].join(", ")
+       );
+-      offCard.after(mobileBtn);
+-      mobileBtn.hidden = false;
+       return;
+     }
+ 
+@@ -1919,11 +1913,6 @@ var gSync = {
+     descEl.hidden = !descEl.hasAttribute("value");
+ 
+     btn.hidden = false;
+-
+-    // "Get Firefox for mobile" sits directly under the sync status button and
+-    // is only offered while sync is off.
+-    btn.after(mobileBtn);
+-    mobileBtn.hidden = syncOn;
+   },
+ 
+   _onSyncStatusButtonClick(anchor, event) {
+diff --git a/browser/base/content/browser.js b/browser/base/content/browser.js
+index 4f02b7d..ec86cf1 100644
+--- a/browser/base/content/browser.js
++++ b/browser/base/content/browser.js
+@@ -112,7 +112,6 @@ ChromeUtils.defineESModuleGetters(this, {
+     "moz-src:///browser/components/customizableui/ToolbarDropHandler.sys.mjs",
+   ToolbarIconColor: "moz-src:///browser/themes/ToolbarIconColor.sys.mjs",
+   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
+-  UIDensityTelemetry: "moz-src:///browser/modules/UIDensityTelemetry.sys.mjs",
+   UITour: "moz-src:///browser/components/uitour/UITour.sys.mjs",
+   UpdateUtils: "resource://gre/modules/UpdateUtils.sys.mjs",
+   URILoadingHelper: "resource:///modules/URILoadingHelper.sys.mjs",
+@@ -3242,7 +3241,6 @@ var gUIDensity = {
+ 
+   init() {
+     this.update();
+-    UIDensityTelemetry.init(window);
+     Services.obs.addObserver(this, "tablet-mode-change");
+     Services.prefs.addObserver(this.uiDensityPref, this);
+     Services.prefs.addObserver(this.autoTouchModePref, this);
+@@ -3493,9 +3491,6 @@ var gUIDensity = {
+     if (mode == this._appliedMode) {
+       return;
+     }
+-    // The first call applies the density the window opened with, which isn't
+-    // a change worth reporting to telemetry.
+-    let isInitialUpdate = this._appliedMode === undefined;
+     this._appliedMode = mode;
+ 
+     if (sidebarContentDoc) {
+@@ -3509,10 +3504,6 @@ var gUIDensity = {
+     }
+ 
+     window.dispatchEvent(new CustomEvent("uidensitychanged"));
+-
+-    if (!isInitialUpdate) {
+-      UIDensityTelemetry.onDensityChanged(window);
+-    }
+   },
+ };
+ 
+diff --git a/browser/base/content/utilityOverlay.js b/browser/base/content/utilityOverlay.js
+index d21a94d..4a214d6 100644
+--- a/browser/base/content/utilityOverlay.js
++++ b/browser/base/content/utilityOverlay.js
+@@ -571,9 +571,13 @@ function buildHelpMenu() {
+     document.getElementById("helpPolicySeparator").hidden = false;
+   }
+ 
+-  // Enable/disable the "Report Web Forgery" menu item.
+-  if (typeof gSafeBrowsing != "undefined") {
+-    gSafeBrowsing.setReportPhishingMenu();
++  // Swiftlet (clean): no reports to Mozilla from the Help menu.
++  for (let id of [
++    "help_reportBrokenSite",
++    "menu_HelpPopup_reportPhishingtoolmenu",
++    "menu_HelpPopup_reportPhishingErrortoolmenu",
++  ]) {
++    document.getElementById(id).hidden = true;
+   }
+ }
+ 
+diff --git a/browser/branding/official/pref/firefox-branding.js b/browser/branding/official/pref/firefox-branding.js
+index 6fb8955..1558d66 100644
+--- a/browser/branding/official/pref/firefox-branding.js
++++ b/browser/branding/official/pref/firefox-branding.js
+@@ -46,3 +46,9 @@ pref("app.update.badgeWaitTime", 345600);
+ // Number of usages of the web console.
+ // If this is less than 5, then pasting code into the web console is disabled
+ pref("devtools.selfxss.count", 0);
++// Swiftlet (clean): release notes and manual updates are Swiftlet's own, not Mozilla's.
++pref("app.update.url.manual", "https://github.com/coding-koala-io/swiftlet/releases");
++pref("app.update.url.details", "https://github.com/coding-koala-io/swiftlet/releases");
++pref("app.releaseNotesURL", "https://github.com/coding-koala-io/swiftlet/releases");
++pref("app.releaseNotesURL.aboutDialog", "https://github.com/coding-koala-io/swiftlet/releases");
++pref("app.releaseNotesURL.prompt", "https://github.com/coding-koala-io/swiftlet/releases");
+diff --git a/browser/components/BrowserComponents.manifest b/browser/components/BrowserComponents.manifest
+index 892ddaa..3b97c56 100644
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -14,9 +14,6 @@ category first-startup-new-profile resource:///modules/AboutNewTabResourceMappin
+ # Browser global components initializing before UI startup
+ category browser-before-ui-startup moz-src:///browser/components/sessionstore/SessionStore.sys.mjs SessionStore.init
+ category browser-before-ui-startup resource:///modules/BuiltInThemes.sys.mjs BuiltInThemes.maybeInstallActiveBuiltInTheme
+-#ifdef MOZ_NORMANDY
+-category browser-before-ui-startup resource://normandy/Normandy.sys.mjs Normandy.init
+-#endif
+ category browser-before-ui-startup moz-src:///browser/components/privatebrowsing/ResetPBMPanel.sys.mjs ResetPBMPanel.init
+ # adblock: start the built-in filter engine with the shipped ad list
+ category browser-before-ui-startup moz-src:///browser/components/protections/AdFilter.sys.mjs AdFilter.init
+@@ -72,7 +69,6 @@ category browser-window-load moz-src:///browser/components/customkeys/CustomKeys
+ 
+ category browser-window-delayed-startup moz-src:///browser/components/contentanalysis/content/ContentAnalysis.sys.mjs ContentAnalysis.initialize
+ category browser-window-delayed-startup resource:///modules/HomePage.sys.mjs HomePage.delayedStartup
+-category browser-window-delayed-startup moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs ReportBrokenSite.init
+ category browser-window-delayed-startup moz-src:///browser/components/search/SearchUIUtils.sys.mjs SearchUIUtils.init
+ category browser-window-delayed-startup moz-src:///browser/components/sharing/SharePageAction.sys.mjs SharePageAction.init
+ #ifdef XP_MACOSX
+@@ -132,7 +128,6 @@ category browser-window-location-change moz-src:///toolkit/components/pictureinp
+ 
+ category browser-window-unload-begin chrome://browser/content/browser-customtitlebar.js CustomTitlebar.uninit
+ category browser-window-unload-begin moz-src:///browser/themes/ToolbarIconColor.sys.mjs ToolbarIconColor.uninit
+-category browser-window-unload-begin moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs ReportBrokenSite.uninit
+ category browser-window-unload-begin chrome://browser/content/browser.js gUIDensity.uninit
+ 
+ category browser-window-unload chrome://browser/content/downloads/indicator.js DownloadsButton.uninit
+@@ -217,7 +212,6 @@ category browser-idle-startup resource://gre/modules/PushNotificationHelper.sys.
+ #ifdef MOZ_DEFAULT_BROWSER_AGENT
+ #endif
+ #if defined(XP_WIN) || defined(XP_MACOSX)
+-category browser-idle-startup moz-src:///browser/components/defaultlaunchonlogin/DefaultLaunchOnLogin.sys.mjs DefaultLaunchOnLogin.maybeEnableOnFirstRun
+ category browser-idle-startup moz-src:///browser/components/shell/StartupOSIntegration.sys.mjs StartupOSIntegration.onStartupIdle
+ #endif
+ 
+@@ -225,14 +219,11 @@ category browser-idle-startup moz-src:///browser/components/shell/StartupOSInteg
+ # so they are guaranteed to run after everything else.
+ 
+ # App shutdown consumers
+-category browser-quit-application-granted resource:///modules/BrowserUsageTelemetry.sys.mjs BrowserUsageTelemetry.uninit
+ category browser-quit-application-granted moz-src:///browser/components/places/Interactions.sys.mjs Interactions.uninit
+ category browser-quit-application-granted moz-src:///browser/components/pagedata/PageDataService.sys.mjs PageDataService.uninit
+ category browser-quit-application-granted resource://gre/modules/PageThumbs.sys.mjs PageThumbs.uninit
+ category browser-quit-application-granted resource://gre/modules/NewTabUtils.sys.mjs NewTabUtils.uninit
+-category browser-quit-application-granted resource://normandy/Normandy.sys.mjs Normandy.uninit
+ category browser-quit-application-granted resource://gre/modules/RFPHelper.sys.mjs RFPHelper.uninit
+-category browser-quit-application-granted moz-src:///browser/components/search/SearchSERPTelemetry.sys.mjs SearchSERPTelemetry.uninit
+ #ifdef MOZ_UPDATER
+ category browser-quit-application-granted resource://gre/modules/UpdateListener.sys.mjs UpdateListener.reset
+ #endif
+diff --git a/browser/components/aboutlogins/content/aboutLogins.html b/browser/components/aboutlogins/content/aboutLogins.html
+index 9bbf5e6..e9b494e 100644
+--- a/browser/components/aboutlogins/content/aboutLogins.html
++++ b/browser/components/aboutlogins/content/aboutLogins.html
+@@ -123,8 +123,6 @@
+           <span class="error-title" data-l10n-id="about-logins-import-dialog-error-unable-to-read-title"></span>
+           <span class="error-description" data-l10n-id="about-logins-import-dialog-error-unable-to-read-description"></span>
+           <span class="no-logins" data-l10n-id="about-logins-import-dialog-error-no-logins-imported"></span>
+-          <a class="error-learn-more-link" href="https://support.mozilla.org/kb/import-login-data-file"
+-            data-l10n-id="about-logins-import-dialog-error-learn-more" target="_blank" rel="noreferrer"></a>
+         </div>
+         <moz-button-group slot="buttons" class="buttons">
+           <button class="dismiss-button" data-l10n-id="about-logins-import-dialog-error-cancel"></button>
+@@ -241,9 +239,7 @@
+       <img class="illustration" src="chrome://global/content/megalist/icons/cpm-fox-illustration.svg" alt=""/>
+       <h1 class="heading" data-l10n-id="about-logins-login-intro-heading-message"></h1>
+       <section>
+-        <p class="description" data-l10n-id="login-intro-description2">
+-          <a data-l10n-name="breach-alert-link" href="https://support.mozilla.org/kb/firefox-password-manager-alerts-breached-websites" target="_blank" rel="noreferrer"></a>
+-        </p>
++        <p class="description" data-l10n-id="login-intro-description2"></p>
+         <ul>
+           <li data-l10n-id="login-intro-instructions-fxa2"></li>
+           <li data-l10n-id="login-intro-instructions-fxa-settings"></li>
+diff --git a/browser/components/aboutlogins/content/aboutLoginsImportReport.html b/browser/components/aboutlogins/content/aboutLoginsImportReport.html
+index 6a69325..65d0aa2 100644
+--- a/browser/components/aboutlogins/content/aboutLoginsImportReport.html
++++ b/browser/components/aboutlogins/content/aboutLoginsImportReport.html
+@@ -39,13 +39,6 @@
+       <div class="summary">
+         <h2 data-l10n-id="about-logins-import-report-title"></h2>
+         <div data-l10n-id="about-logins-import-report-description2"></div>
+-        <a
+-          href="https://support.mozilla.org/kb/import-login-data-file"
+-          class="about-logins-import-report-learn-more"
+-          data-l10n-id="about-logins-import-dialog-error-learn-more"
+-          target="_blank"
+-          rel="noreferrer"
+-        ></a>
+       </div>
+       <div
+         class="new-logins"
+diff --git a/browser/components/aboutlogins/content/components/login-alert.mjs b/browser/components/aboutlogins/content/components/login-alert.mjs
+index 69089c2..061cd5a 100644
+--- a/browser/components/aboutlogins/content/components/login-alert.mjs
++++ b/browser/components/aboutlogins/content/components/login-alert.mjs
+@@ -75,14 +75,6 @@ export class VulnerablePasswordAlert extends MozLitElement {
+             target="_blank"
+           ></a>
+         </div>
+-        <a
+-          slot="action"
+-          class="alert-learn-more-link"
+-          data-l10n-id="about-logins-vulnerable-alert-learn-more-link"
+-          href="https://support.mozilla.org/1/firefox/114.0.1/Darwin/en-CA/lockwise-alerts"
+-          rel="noreferrer"
+-          target="_blank"
+-        ></a>
+       </login-alert>
+     `;
+   }
+diff --git a/browser/components/customizableui/CustomizableWidgets.sys.mjs b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+index a40b810..29843e2 100644
+--- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
++++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+@@ -1125,15 +1125,6 @@ if (Services.prefs.getBoolPref("browser.toolbars.tab-groups.enabled", false)) {
+   });
+ }
+ 
+-CustomizableWidgets.push({
+-  id: "firefox-view-button",
+-  l10nId: "toolbar-button-firefox-view-3",
+-  onCreated(node) {
+-    node.setAttribute("role", "button");
+-    node.setAttribute("aria-pressed", "false");
+-  },
+-});
+-
+ if (Services.prefs.getBoolPref("browser.mini-window.enabled", false)) {
+   CustomizableWidgets.push({
+     id: "mini-window-button",
+diff --git a/browser/components/enterprisepolicies/content/aboutPolicies.html b/browser/components/enterprisepolicies/content/aboutPolicies.html
+index 35706a6..c847ae3 100644
+--- a/browser/components/enterprisepolicies/content/aboutPolicies.html
++++ b/browser/components/enterprisepolicies/content/aboutPolicies.html
+@@ -37,14 +37,6 @@
+       >
+         <span data-l10n-id="active-policies-tab"></span>
+       </moz-page-nav-button>
+-      <moz-page-nav-button
+-        data-l10n-id="documentation-tab-title"
+-        id="category-documentation"
+-        view="view-two"
+-        iconSrc="chrome://browser/content/policies/policies-documentation.svg"
+-      >
+-        <span data-l10n-id="documentation-tab"></span>
+-      </moz-page-nav-button>
+       <moz-page-nav-button
+         data-l10n-id="errors-tab-title"
+         id="category-errors"
+diff --git a/browser/components/enterprisepolicies/content/aboutPolicies.js b/browser/components/enterprisepolicies/content/aboutPolicies.js
+index e72079f..c98352c 100644
+--- a/browser/components/enterprisepolicies/content/aboutPolicies.js
++++ b/browser/components/enterprisepolicies/content/aboutPolicies.js
+@@ -511,7 +511,6 @@ window.onload = function () {
+   let data = Services.policies.getActivePolicies();
+   generateActivePolicies(data);
+   generateErrors();
+-  generateDocumentation();
+ 
+   // Event delegation on #categories-nav element
+   let menu = document.getElementById("categories-nav");
+diff --git a/browser/components/urlbar/QuickSuggest.sys.mjs b/browser/components/urlbar/QuickSuggest.sys.mjs
+index 23a1de9..e82425b 100644
+--- a/browser/components/urlbar/QuickSuggest.sys.mjs
++++ b/browser/components/urlbar/QuickSuggest.sys.mjs
+@@ -8,7 +8,6 @@ const lazy = XPCOMUtils.declareLazy({
+   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
+   Preferences: "resource://gre/modules/Preferences.sys.mjs",
+   Region: "resource://gre/modules/Region.sys.mjs",
+-  TelemetryEnvironment: "resource://gre/modules/TelemetryEnvironment.sys.mjs",
+   TelemetryReportingPolicy:
+     "resource://gre/modules/TelemetryReportingPolicy.sys.mjs",
+   UrlbarPrefs: "moz-src:///browser/components/urlbar/UrlbarPrefs.sys.mjs",
+@@ -326,11 +325,6 @@ const FEATURES = {
+  * This class manages Firefox Suggest and has related helpers.
+  */
+ class _QuickSuggest {
+-  /**
+-   * Test-only variable to skip telemetry environment initialisation.
+-   */
+-  _testSkipTelemetryEnvironmentInit = false;
+-
+   /**
+    * @returns {string}
+    *   The help URL for Suggest.
+@@ -468,11 +462,6 @@ class _QuickSuggest {
+     // the UI and configurable by Nimbus depend on Nimbus.
+     await lazy.NimbusFeatures.urlbar.ready();
+ 
+-    // (3) `TelemetryEnvironment` records the values of some Suggest prefs.
+-    if (!this._testSkipTelemetryEnvironmentInit) {
+-      await lazy.TelemetryEnvironment.onInitialized();
+-    }
+-
+     this.#initPrefs(testOverrides);
+ 
+     // Create an instance of each feature and keep it in `#featuresByName`.
+diff --git a/browser/locales/en-US/browser/aboutLogins.ftl b/browser/locales/en-US/browser/aboutLogins.ftl
+index b2e58fa..511ade9 100644
+--- a/browser/locales/en-US/browser/aboutLogins.ftl
++++ b/browser/locales/en-US/browser/aboutLogins.ftl
+@@ -87,7 +87,7 @@ about-logins-list-section-week = Last 7 days
+ ## Introduction screen
+ 
+ about-logins-login-intro-heading-message = Save your passwords to a safe spot
+-login-intro-description2 = All passwords you save to { -brand-product-name } are encrypted. Plus, we watch out for breaches and alert you if you’re affected. <a data-l10n-name="breach-alert-link">Learn more</a>
++login-intro-description2 = All passwords you save to { -brand-product-name } are encrypted. Plus, we watch out for breaches and alert you if you’re affected.
+ login-intro-instructions-fxa2 = Create or sign in to your account on the device where your logins are saved.
+ login-intro-instructions-fxa-settings = Go to Settings > Sync > Turn on syncing… Select the Logins and passwords checkbox.
+ login-intro-instructions-fxa-passwords-help = Visit <a data-l10n-name="passwords-help-link">passwords support</a> for more help.
+diff --git a/toolkit/components/nimbus/ExperimentAPI.sys.mjs b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+index a8205f6..0467fbb 100644
+--- a/toolkit/components/nimbus/ExperimentAPI.sys.mjs
++++ b/toolkit/components/nimbus/ExperimentAPI.sys.mjs
+@@ -194,23 +194,7 @@ export const ExperimentAPI = new (class {
+   #firstStartupTimestamps = null;
+ 
+   constructor() {
+-    if (IS_MAIN_PROCESS) {
+-      // Ensure that the profile ID is cached in a pref.
+-      if (Services.prefs.prefHasUserValue(Prefs.NIMBUS_PROFILE_ID)) {
+-        this.#cachedProfileId = Services.prefs.getStringPref(
+-          Prefs.NIMBUS_PROFILE_ID
+-        );
+-      } else {
+-        this.#cachedProfileId = Services.uuid
+-          .generateUUID()
+-          .toString()
+-          .slice(1, -1);
+-        Services.prefs.setStringPref(
+-          Prefs.NIMBUS_PROFILE_ID,
+-          this.#cachedProfileId
+-        );
+-      }
+-    }
++    // Swiftlet (clean): no profile id; it only labels enrollments, and there are none.
+ 
+     this._onEnabledPrefChange = this._onEnabledPrefChange.bind(this);
+     this._annotateCrashReport = this._annotateCrashReport.bind(this);
+diff --git a/toolkit/components/nimbus/lib/SharedDataMap.sys.mjs b/toolkit/components/nimbus/lib/SharedDataMap.sys.mjs
+index d28ff82..5c8b286 100644
+--- a/toolkit/components/nimbus/lib/SharedDataMap.sys.mjs
++++ b/toolkit/components/nimbus/lib/SharedDataMap.sys.mjs
+@@ -25,26 +25,13 @@ export class SharedDataMap extends EventEmitter {
+     this._data = null;
+ 
+     if (IS_MAIN_PROCESS) {
+-      this._shutdownBlocker = () => {
+-        this._checkIfShutdownStarted();
+-      };
+-
+-      if (!this._checkIfShutdownStarted()) {
+-        lazy.AsyncShutdown.appShutdownConfirmed.addBlocker(
+-          "SharedDataMap: shutting down before init finished",
+-          this._shutdownBlocker
+-        );
+-      } // else we directly rejected our _readyDeferred promise.
+-
+-      /**
+-       * The NimbusEnrollments instance.
+-       * Only nullable in tests.
+-       *
+-       * @type {NimbusEnrollments | null}
+-       */
+-      this._db = lazy.NimbusEnrollments.persistenceEnabled
+-        ? new lazy.NimbusEnrollments()
+-        : null;
++      // Swiftlet (clean): Nimbus is not started, so the store is empty and ready
++      // at once; its enrollment database is not opened. Child processes get the
++      // empty data too.
++      this._db = null;
++      this._data = {};
++      this._syncToChildren({ flush: true });
++      this._checkIfReady();
+     } else {
+       this._syncFromParent();
+       Services.cpmm.sharedData.addEventListener("change", this);
+diff --git a/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs b/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
+index 743c385..2ed9e2e 100644
+--- a/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
++++ b/toolkit/components/satchel/megalist/aggregator/datasources/LoginDataSource.sys.mjs
+@@ -60,14 +60,10 @@ export const SUPPORT_URL =
+ 
+ export const PREFERENCES_URL = "about:preferences#privacy-logins";
+ 
+-const ORIGIN_BREACHED_URL =
+-  "https://support.mozilla.org/en-US/kb/firefox-password-manager-alerts-breached-websites";
+-
+-const VULNERABLE_PASSWORD_URL =
+-  "https://support.mozilla.org/en-US/kb/create-secure-passwords-keep-your-identity-safe";
+-
+-const IMPORT_FILE_SUPPORT_URL =
+-  "https://support.mozilla.org/kb/import-login-data-file";
++// Swiftlet (clean): no "Learn more" links to Mozilla's support site.
++const ORIGIN_BREACHED_URL = "";
++const VULNERABLE_PASSWORD_URL = "";
++const IMPORT_FILE_SUPPORT_URL = "";
+ 
+ const IMPORT_FILE_REPORT_URL = "about:loginsimportreport";
+ 
+diff --git a/toolkit/components/satchel/megalist/content/components/notification-message-bar/notification-message-bar.mjs b/toolkit/components/satchel/megalist/content/components/notification-message-bar/notification-message-bar.mjs
+index 5627332..7fe90ce 100644
+--- a/toolkit/components/satchel/megalist/content/components/notification-message-bar/notification-message-bar.mjs
++++ b/toolkit/components/satchel/megalist/content/components/notification-message-bar/notification-message-bar.mjs
+@@ -55,7 +55,7 @@ const notificationShell = ({
+       .messageL10nArgs=${ifDefined(messageL10nArgs)}
+     >
+       ${when(
+-        link,
++        link?.url,
+         () =>
+           html`<a
+             part="support-link"
+diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+index 69189be..5854934 100644
+--- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
++++ b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+@@ -5,12 +5,12 @@
+ const lazy = {};
+ 
+ ChromeUtils.defineESModuleGetters(lazy, {
+-  TelemetryController: "resource://gre/modules/TelemetryController.sys.mjs",
+-  TelemetryEnvironment: "resource://gre/modules/TelemetryEnvironment.sys.mjs",
++  TelemetryReportingPolicy:
++    "resource://gre/modules/TelemetryReportingPolicy.sys.mjs",
+ });
+ 
+ /**
+- * TelemetryStartup is needed to forward the "profile-after-change" notification
++ * TelemetryStartup used to forward the "profile-after-change" notification
+  * to TelemetryController.sys.mjs.
+  */
+ export function TelemetryStartup() {}
+@@ -18,26 +18,18 @@ export function TelemetryStartup() {}
+ TelemetryStartup.prototype.QueryInterface = ChromeUtils.generateQI([
+   "nsIObserver",
+ ]);
+-TelemetryStartup.prototype.observe = function (aSubject, aTopic) {
+-  if (aTopic == "profile-after-change") {
+-    // In the content process, this is done in ContentProcessSingleton.js.
+-    lazy.TelemetryController.observe(null, aTopic, null);
+-  }
+-  if (aTopic == "profile-after-change") {
+-    annotateEnvironment();
+-    lazy.TelemetryEnvironment.registerChangeListener(
+-      "CrashAnnotator",
+-      annotateEnvironment
+-    );
+-    lazy.TelemetryEnvironment.onInitialized().then(() => annotateEnvironment());
+-  }
++TelemetryStartup.prototype.observe = function () {
++  // Swiftlet (clean): Telemetry is not started; recording is switched off.
++  // Only the reporting policy is set up: it records the first run and the
++  // answer of the Terms of Use window, which first-run code waits for.
++  // about:telemetry and about:studies are blocked, as the DisableTelemetry
++  // policy does.
++  Services.telemetry.canRecordBase = false;
++  Services.telemetry.canRecordExtended = false;
++  lazy.TelemetryReportingPolicy.setup();
++  const { blockAboutPage } = ChromeUtils.importESModule(
++    "resource://gre/modules/PoliciesHelpers.sys.mjs"
++  );
++  blockAboutPage(null, "about:telemetry");
++  blockAboutPage(null, "about:studies");
+ };
+-
+-function annotateEnvironment() {
+-  try {
+-    let env = JSON.stringify(lazy.TelemetryEnvironment.currentEnvironment);
+-    Services.appinfo.annotateCrashReport("TelemetryEnvironment", env);
+-  } catch (e) {
+-    // crash reporting not built or disabled? Ignore errors
+-  }
+-}
+diff --git a/toolkit/components/telemetry/app/TelemetryControllerBase.sys.mjs b/toolkit/components/telemetry/app/TelemetryControllerBase.sys.mjs
+index fdd0a94..dfa1f76 100644
+--- a/toolkit/components/telemetry/app/TelemetryControllerBase.sys.mjs
++++ b/toolkit/components/telemetry/app/TelemetryControllerBase.sys.mjs
+@@ -2,7 +2,6 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+ import { Log } from "resource://gre/modules/Log.sys.mjs";
+ 
+ const LOGGER_NAME = "Toolkit.Telemetry";
+@@ -84,30 +83,9 @@ export var TelemetryControllerBase = Object.freeze({
+    * Set the Telemetry core recording flag for Unified Telemetry.
+    */
+   setTelemetryRecordingFlags() {
+-    // Enable extended Telemetry on pre-release channels and disable it
+-    // on Release/ESR.
+-    let prereleaseChannels = [
+-      "nightly",
+-      "nightly-autoland",
+-      "nightly-try",
+-      "aurora",
+-      "beta",
+-    ];
+-    if (!AppConstants.MOZILLA_OFFICIAL) {
+-      // Turn extended telemetry for local developer builds.
+-      prereleaseChannels.push("default");
+-    }
+-    const isPrereleaseChannel = prereleaseChannels.includes(
+-      AppConstants.MOZ_UPDATE_CHANNEL
+-    );
+-    const isReleaseCandidateOnBeta =
+-      AppConstants.MOZ_UPDATE_CHANNEL === "release" &&
+-      Services.prefs.getCharPref("app.update.channel", null) === "beta";
+-    Services.telemetry.canRecordBase = true;
+-    Services.telemetry.canRecordExtended =
+-      isPrereleaseChannel ||
+-      isReleaseCandidateOnBeta ||
+-      Services.prefs.getBoolPref(this.Preferences.OverridePreRelease, false);
++    // Swiftlet (clean): no recording, also in content processes.
++    Services.telemetry.canRecordBase = false;
++    Services.telemetry.canRecordExtended = false;
+   },
+ 
+   /**
+diff --git a/toolkit/components/telemetry/app/TelemetryReportingPolicy.sys.mjs b/toolkit/components/telemetry/app/TelemetryReportingPolicy.sys.mjs
+index 6f0982d..1ccdcad 100644
+--- a/toolkit/components/telemetry/app/TelemetryReportingPolicy.sys.mjs
++++ b/toolkit/components/telemetry/app/TelemetryReportingPolicy.sys.mjs
+@@ -1273,9 +1273,8 @@ var TelemetryReportingPolicyImpl = {
+     }
+ 
+     return this._ensureUserIsNotifiedPromise.then(() => {
+-      // The user has been notified and interacted with the modal.
+-      // Glean can now init on shutdown if necessary.
+-      Services.prefs.setBoolPref("telemetry.fog.init_on_shutdown", true);
++      // Swiftlet (clean): back to the default, which keeps Glean off at shutdown.
++      Services.prefs.clearUserPref("telemetry.fog.init_on_shutdown");
+     });
+   },
+ 
+diff --git a/toolkit/content/aboutAbout.js b/toolkit/content/aboutAbout.js
+index 6ee2fe9..8dc30cf 100644
+--- a/toolkit/content/aboutAbout.js
++++ b/toolkit/content/aboutAbout.js
+@@ -6,10 +6,21 @@ const { AboutPagesUtils } = ChromeUtils.importESModule(
+   "resource://gre/modules/AboutPagesUtils.sys.mjs"
+ );
+ 
++// Swiftlet (clean): pages that are blocked, off or only about Mozilla are not listed.
++const HIDDEN = [
++  "about:credits",
++  "about:mozilla",
++  "about:studies",
++  "about:telemetry",
++  "about:welcome",
++];
++
+ var gContainer;
+ window.onload = function () {
+   gContainer = document.getElementById("abouts");
+-  AboutPagesUtils.visibleAboutUrls.forEach(createProtocolListing);
++  AboutPagesUtils.visibleAboutUrls
++    .filter(url => !HIDDEN.includes(url))
++    .forEach(createProtocolListing);
+ };
+ 
+ function createProtocolListing(aUrl) {
+diff --git a/toolkit/content/aboutSupport.js b/toolkit/content/aboutSupport.js
+index bf5cd7a..6f46cbc 100644
+--- a/toolkit/content/aboutSupport.js
++++ b/toolkit/content/aboutSupport.js
+@@ -85,7 +85,11 @@ function toFluentID(str) {
+ // and it's the function's job to update the page with it.
+ var snapshotFormatters = {
+   async application(data) {
+-    $("application-box").textContent = data.name;
++    // Swiftlet (clean): the browser's own name; no about:studies link.
++    $("application-box").textContent = Services.strings
++      .createBundle("chrome://branding/locale/brand.properties")
++      .GetStringFromName("brandShortName");
++    $("about-studies-section")?.remove();
+     $("useragent-box").textContent = data.userAgent;
+     $("os-box").textContent = data.osVersion;
+     if (data.osTheme) {
+@@ -231,9 +235,6 @@ var snapshotFormatters = {
+       keySafebrowsingGoogleFound
+     );
+ 
+-    let keyMozillaFound = data.keyMozillaFound ? "found" : "missing";
+-    document.l10n.setAttributes($("key-mozilla-box"), keyMozillaFound);
+-
+     $("safemode-box").textContent = data.safeMode;
+ 
+     const formatHumanReadableBytes = (elem, bytes) => {
+diff --git a/toolkit/content/aboutSupport.xhtml b/toolkit/content/aboutSupport.xhtml
+index b950f88..ce847c4 100644
+--- a/toolkit/content/aboutSupport.xhtml
++++ b/toolkit/content/aboutSupport.xhtml
+@@ -267,13 +267,6 @@
+             </td>
+           </tr>
+ 
+-          <tr>
+-            <th class="column" data-l10n-id="app-basics-key-mozilla"/>
+-
+-            <td id="key-mozilla-box">
+-            </td>
+-          </tr>
+-
+           <tr>
+             <th class="column" data-l10n-id="app-basics-safe-mode"/>
+ 
+diff --git a/toolkit/mozapps/extensions/amManager.sys.mjs b/toolkit/mozapps/extensions/amManager.sys.mjs
+index e3d94a1..947b6fa 100644
+--- a/toolkit/mozapps/extensions/amManager.sys.mjs
++++ b/toolkit/mozapps/extensions/amManager.sys.mjs
+@@ -233,8 +233,6 @@ export class amGleanDaily {
+   QueryInterface = ChromeUtils.generateQI([Ci.nsITimerCallback]);
+ 
+   notify() {
+-    // Submit the addons Glean ping with reason "daily" when
+-    // the timer is notify the amGleanDaily nsITimerCallback.
+-    GleanPings.addons.submit("daily");
++    // Swiftlet (clean): no daily add-ons ping.
+   }
+ }
+diff --git a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
+index 2c4336a..30326cc 100644
+--- a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
++++ b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
+@@ -33,7 +33,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
+   JSONFile: "resource://gre/modules/JSONFile.sys.mjs",
+   Langpack: "resource://gre/modules/Extension.sys.mjs",
+-  TelemetrySession: "resource://gre/modules/TelemetrySession.sys.mjs",
+ });
+ 
+ XPCOMUtils.defineLazyServiceGetters(lazy, {
+@@ -3111,8 +3110,6 @@ export var XPIProvider = {
+     try {
+       Services.appinfo.annotateCrashReport("Add-ons", data);
+     } catch (e) {}
+-
+-    lazy.TelemetrySession.setAddOns(data);
+   },
+ 
+   /**
+diff --git a/toolkit/profile/ProfileMetrics.sys.mjs b/toolkit/profile/ProfileMetrics.sys.mjs
+index 89beb22..b1cd9f4 100644
+--- a/toolkit/profile/ProfileMetrics.sys.mjs
++++ b/toolkit/profile/ProfileMetrics.sys.mjs
+@@ -10,23 +10,7 @@ const MS_PER_DAY = 86400000;
+ 
+ export let ProfileMetrics = {
+   init() {
+-    let isNewProfile = !Services.prefs.getBoolPref(NEW_PROFILE_PREF, false);
+-
+-    let collectPromise = this._collectProfileData(isNewProfile).catch(e => {
+-      console.error("ProfileMetrics: failed to collect profile data", e);
+-    });
+-
+-    if (isNewProfile) {
+-      AsyncShutdown.profileBeforeChange.addBlocker(
+-        "ProfileMetrics: submit new profile ping",
+-        async () => {
+-          await collectPromise;
+-          this._onShutdown();
+-        }
+-      );
+-    }
+-
+-    return collectPromise;
++    // Swiftlet (clean): no profile metrics and no "new profile" ping.
+   },
+ 
+   _onShutdown() {
