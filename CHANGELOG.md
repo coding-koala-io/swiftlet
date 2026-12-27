@@ -5,6 +5,11 @@
 - Move from Firefox: a small window lists your Firefox profiles; tick the ones you want and each
   becomes a Swiftlet profile with its own icon, with passwords, bookmarks, history, sign-ins, add-ons and
   open tabs. Firefox keeps everything. On Linux the same as a command.
+- Import data: the first choice is "Firefox: everything" when this computer has Firefox. It opens a
+  page that lists your Firefox profiles and copies one or all, with passwords, bookmarks, history,
+  sign-ins, add-ons, settings and open tabs, then opens the copy. "Use it as my main Swiftlet" makes
+  Swiftlet start with a copy, and can be undone; the former profile is kept. Web pages and AI apps
+  cannot open the page.
 - Check this site: a menu item, and the tool `check_site` for AI apps. A report of what is broken or
   should be fixed on a page: search engines, AI search, accessibility, security headers and cookies,
   speed, and what the site is built with. Known security holes are looked up only on request.

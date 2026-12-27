@@ -44,6 +44,8 @@ by the browser itself, as in normal use. Every browser start goes through slot.p
 | a.memory.rules.headless | sleep rules, headless; picture-in-picture reported as skipped (official crashes there headless) | memory | yes, 16 of 62 | yes, 16 of 62 |
 | a.memory.rules (window) | the same with picture-in-picture | memory | not run in phase 2 (no visible windows) | not run |
 | a.ai.visible (window) | toolbar sign, panels, stop button | base | not run in phase 2 | not run |
+| a.import.page | Import data > Firefox: everything by real clicks (Settings and Library windows); about:import lists made-up Firefox profiles, hostile, long and odd names as text, refuses the open one, copies one and all; passwords, bookmark, history, cookie, setting and add-on arrive in the opened copy; main copy and undo through the start command; web pages cannot open, link, frame or fetch it; not installed says how (made-up Firefox folder through SWIFTLET_TEST_FIREFOX_DIR) | import, move.py, move.ps1, start commands | yes (no such choice, no page) | not run: blocked by this session's permission check (27 Dec 2026) |
+| a.import.ai | the AI cannot open about:import, go there, follow a link to it, or reach the person's tab | import | NO: a guard (the AI's refusals hold on official too) | - |
 | a.starts | 10 starts with a new empty profile finish | all | NO: passes on official (a guard against start-up crashes, not an achievement) | - |
 
 a.memory.tabsleep, fix3 (25 Dec 2026): `browser_tabsleep_time.js` has two tasks for tabs opened in the

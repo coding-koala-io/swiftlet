@@ -9,6 +9,7 @@ rem reports in %APPDATA%.
 rem An address or file given to this script (or dropped on the shortcut) is
 rem passed on to the browser; give it in quotes when it has & or spaces.
 rem "-profile <folder>" as the first two arguments uses that profile folder instead.
+rem A profile copied from Firefox can be made the main one (see below).
 rem The shortcuts start this file minimized: the window closes as soon as the
 rem browser runs, and is shown only when there is a message to read.
 setlocal
@@ -27,6 +28,11 @@ set "HERE=%~dp0"
 set "PROFILE_DIR=%HERE%profile"
 rem Installed by install.ps1: the profile lives in its own folder, named here.
 if exist "%HERE%profile-folder.txt" set /p PROFILE_DIR=<"%HERE%profile-folder.txt"
+rem A profile copied from Firefox that was made the main one (package\move.py main):
+rem main.txt in "<profile folder> from Firefox" names its folder. Undo: delete main.txt.
+set "MAIN_COPY="
+if exist "%PROFILE_DIR% from Firefox\main.txt" set /p MAIN_COPY=<"%PROFILE_DIR% from Firefox\main.txt"
+if defined MAIN_COPY if exist "%PROFILE_DIR% from Firefox\%MAIN_COPY%\prefs.js" set "PROFILE_DIR=%PROFILE_DIR% from Firefox\%MAIN_COPY%"
 rem Installed: if an update stopped before closing write access, close it now.
 set "AI_SID="
 if exist "%HERE%installed-by-install.ps1.txt" set /p AI_SID=<"%HERE%installed-by-install.ps1.txt"

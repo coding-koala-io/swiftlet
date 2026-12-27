@@ -9,6 +9,12 @@ Copy Firefox profiles into an installed Swiftlet: a window lists them, you tick 
       [-Choose "Work;Home"]     no window: copy the profiles with these names
       [-Target <folder>]       another installed Swiftlet than the one this file is in
       [-FirefoxDir <folder>] [-DesktopDir <folder>] [-StartMenuDir <folder>]   (tests)
+  For the browser's import page (Settings > Import data > Firefox: everything), no window,
+  one line of plain-ASCII JSON as the answer:
+      -Json -List              the Firefox profiles (move.py list)
+      -Json -From <folder>     copy the listed profile in that folder, with its shortcuts
+      -Json -Main <name>       make the copy in that folder the main one (move.py main)
+      -Json -Undo              the first Swiftlet profile is the main one again
 
 Each copy is a Swiftlet profile of its own in "<profile folder> from Firefox\<name>", in a folder
 that only this user, SYSTEM and Administrators can open, with its own shortcut "Swiftlet <name>" on
@@ -20,7 +26,12 @@ param(
   [string] $Target = "",
   [string] $FirefoxDir = "",
   [string] $DesktopDir = "",
-  [string] $StartMenuDir = ""
+  [string] $StartMenuDir = "",
+  [switch] $Json,
+  [switch] $List,
+  [string] $From = "",
+  [string] $Main = "",
+  [switch] $Undo
 )
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 2
@@ -34,7 +45,15 @@ $python = Join-Path $Target "python\python.exe"
 $system32 = Join-Path $env:SystemRoot "System32"
 if (-not (Test-Path (Join-Path $system32 "icacls.exe"))) { $system32 = "C:\Windows\System32" }
 
-function Stop-Move([string] $message) { Write-Host "STOPPED: $message"; exit 1 }
+# One line of JSON with only ASCII letters (the console's code page cannot change the others).
+function Write-Json($o) {
+  $j = ConvertTo-Json $o -Compress
+  [Console]::Out.WriteLine([regex]::Replace($j, '[^\x20-\x7e]', { param($m) '\u{0:x4}' -f [int][char]$m.Value }))
+}
+function Stop-Move([string] $message) {
+  if ($Json) { Write-Json @{ ok = $false; why = $message } } else { Write-Host "STOPPED: $message" }
+  exit 1
+}
 
 if (-not (Test-Path -LiteralPath $python) -or -not (Test-Path -LiteralPath (Join-Path $Target "profile-folder.txt"))) {
   Stop-Move "start this from an installed $NAME (install.ps1 first)."
@@ -75,7 +94,8 @@ function New-Store {
 }
 
 # Shortcuts through the shell's own interface: WScript.Shell loses letters outside the PC's code page.
-Add-Type -TypeDefinition @"
+# (Made when the first shortcut is made: compiling it takes a second.)
+$SHORTCUT_TYPE = @"
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -117,8 +137,11 @@ public static class SwiftletShortcut {
 
 # ($who, not $name: PowerShell does not tell $name from $NAME.)
 function Add-Shortcuts([string] $who, [string] $folder) {
-  $safe = ($who -replace '[\\/:*?"<>|\x00-\x1f]', ' ' -replace '\s+', ' ').Trim(" .")
+  # no letters a file name cannot have, no writing-direction marks, at most 60 letters
+  $safe = ($who -replace '[\\/:*?"<>|\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]', ' ' -replace '\s+', ' ').Trim(" .")
+  if ($safe.Length -gt 60) { $safe = $safe.Substring(0, 60).Trim(" .") }
   if (-not $safe) { $safe = "profile" }
+  if (-not ("SwiftletShortcut" -as [type])) { Add-Type -TypeDefinition $SHORTCUT_TYPE }
   $label = "$NAME $safe"
   for ($n = 2; @($DesktopDir, $StartMenuDir | Where-Object { Test-Path -LiteralPath (Join-Path $_ "$label.lnk") }).Count; $n++) { $label = "$NAME $safe $n" }
   foreach ($d in @($DesktopDir, $StartMenuDir)) {
@@ -141,6 +164,32 @@ function Copy-Profiles($list) {
     Write-Host $line
     $line
   }
+}
+
+if ($Json) {
+  if ($List) {
+    $all = @("-I", "-B", (Join-Path $PSScriptRoot "move.py"), "list", "--store", $store)
+    if ($FirefoxDir) { $all += @("--firefox-dir", $FirefoxDir) }
+    $out = @(& $python @all)
+    if (-not $out.Count) { Stop-Move "the copy program gave no answer" }
+    [Console]::Out.WriteLine($out[-1])
+    exit 0
+  }
+  if ($Main -or $Undo) {
+    $r = Invoke-Move $(if ($Undo) { @("main", "--undo") } else { @("main", "--set", $Main) })
+    Write-Json $r
+    exit [int](-not $r.ok)
+  }
+  $p = @(Get-Profiles | Where-Object { $_.path -eq $From })
+  if ($p.Count -ne 1) { Stop-Move "that folder is not one of the Firefox profiles listed." }
+  New-Store
+  $r = Invoke-Move @("copy", "--from", $p[0].path, "--patches", (Join-Path $Target "package\patches"), "--version", $version)
+  if ($r.ok) {
+    try { $r | Add-Member -NotePropertyName shortcut -NotePropertyValue (Add-Shortcuts $p[0].name $r.to) }
+    catch { $r | Add-Member -NotePropertyName shortcutError -NotePropertyValue "$_" }
+  }
+  Write-Json $r
+  exit [int](-not $r.ok)
 }
 
 $failed = $false

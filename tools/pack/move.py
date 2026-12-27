@@ -4,15 +4,24 @@
 """Copy Firefox profiles (passwords, bookmarks, history, sign-ins, add-ons, open tabs) for Swiftlet.
 
   move.py list [--json] --store DIR [--firefox-dir DIR ...]
-  move.py copy --from PROFILE --store DIR --patches DIR --version V
+  move.py copy --from PROFILE --store DIR --patches DIR --version V [--launcher F --desktop F]
+  move.py main --store DIR [--set NAME | --undo]
   move.py menu ...      (Linux: asks which ones, copies, adds a start command and a menu entry)
+  --install DIR         (Linux) instead of --store, --patches, --version, --launcher, --desktop:
+                        the installed Swiftlet in DIR (its install.json)
 
-Started by "Swiftlet move from Firefox.cmd" (Windows, move.ps1) and move-from-firefox.sh (Linux).
+Started by "Swiftlet move from Firefox.cmd" (Windows, move.ps1), move-from-firefox.sh (Linux)
+and the browser's own import page (Settings > Import data > Firefox: everything).
 Firefox's own profile is only read, and held closed while it is copied. A copy goes to
 STORE/<the same folder name>: Firefox signs the search engine choice with that name, so
 another name would reset it. A copy is made as <name>.copying and renamed at the end; a copy
 that exists is never written over. Nothing is sent anywhere, and no value of a profile is
 printed: only its name, size and date of last use.
+
+The main copy: STORE/main.txt holds the folder name of the copy that the start command opens
+instead of Swiftlet's first profile (`main --set NAME`; `main --undo` removes the file and the
+first profile is used again). Both profiles stay as they are. Only plain folder names (letters,
+digits, space, dot, dash, underscore) can be the main one: the Windows start file reads it.
 
 Left out of a copy: caches, locks, crash and usage reports and their ids, experiments, the Sync
 sign-in (two browsers must not be the same Sync device; sign in again), and the settings that
@@ -31,6 +40,9 @@ DROP = ("toolkit.telemetry.", "datareporting.", "app.normandy.", "app.shield.", 
         "services.sync.", "identity.fxaccounts.account.", "identity.fxaccounts.lastsignedinuserhash", "browser.startup.homepage_override.", "toolkit.startup.")
 KEEP = ("privacy.", "browser.uidensity", "browser.compactmode.show", "extensions.unifiedExtensions.button.")
 USER_PREF = re.compile(r'^\s*(?:user_pref|sticky_pref|pref)\(\s*"([^"]+)"')
+MAIN = "main.txt"
+PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}")
+INI_LINE = re.compile(r"^\s*(\[[^\]\r\n]+\]|[^=\[\r\n]+=.*)\s*$")
 
 
 class Stop(Exception):
@@ -118,13 +130,41 @@ def group_names(base):
     return names
 
 
+def main_copy(store):
+    """Folder name of the copy chosen as the main one, or None."""
+    with contextlib.suppress(OSError, UnicodeError):
+        name = (store / MAIN).read_text(encoding="ascii").strip()
+        if PLAIN.fullmatch(name) and (store / name / "prefs.js").is_file():
+            return name
+    return None
+
+
+def set_main(store, name):
+    """Makes the copy NAME the main one (None: the first profile again)."""
+    if name is None:
+        with contextlib.suppress(FileNotFoundError):
+            (store / MAIN).unlink()
+        return None
+    if not PLAIN.fullmatch(name) or name.endswith((" ", ".")):
+        raise Stop("its folder name has letters the start file cannot read; start it with its own shortcut")
+    if not (store / name / "prefs.js").is_file():
+        raise Stop("it is not copied")
+    part = store / (MAIN + ".new")
+    part.write_text(name, encoding="ascii")
+    os.replace(part, store / MAIN)
+    return name
+
+
 def profiles(dirs, store):
     found, seen = [], set()
+    main = main_copy(store)
     for base in dirs:
-        ini = configparser.RawConfigParser(strict=False)
+        ini = configparser.RawConfigParser(strict=False, interpolation=None)
         ini.optionxform = str
         with contextlib.suppress(OSError, configparser.Error, UnicodeError):
-            ini.read(base / "profiles.ini", encoding="utf-8-sig")
+            # only the lines a profile list can have: a broken line does not hide the others
+            text = (base / "profiles.ini").read_text(encoding="utf-8-sig")
+            ini.read_string("".join(l for l in text.splitlines(keepends=True) if INI_LINE.match(l)))
         named = {}
         for s in ini.sections():
             if s.startswith("Profile") and ini.has_option(s, "Path"):
@@ -142,10 +182,12 @@ def profiles(dirs, store):
                                                      os.path.join(path, "cookies.sqlite")) if os.path.isfile(f))
             with held(path) as free:
                 state = "ready" if free else "open"
-            if (store / os.path.basename(real)).exists():
+            leaf = os.path.basename(real)
+            if (store / leaf).exists():
                 state = "copied"
             found.append({"name": name, "path": real, "bytes": sum(s for _, s in files_of(path)),
-                          "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state})
+                          "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state,
+                          "copy": str(store / leaf), "main": leaf == main, "plain": bool(PLAIN.fullmatch(leaf))})
     return sorted(found, key=lambda p: p["used"], reverse=True)
 
 
@@ -218,18 +260,18 @@ def copy(source, store, patches, version):
 # ------------------------------------------------------------------- Linux
 def add_entry(name, dest, launcher, desktop):
     """~/.local/bin/swiftlet-<name> and a menu entry "Swiftlet <name>", from the installed ones."""
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "profile"
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower())[:60].strip("-") or "profile"
     base, n = slug, 2
     while launcher.with_name(f"swiftlet-{slug}").exists():
         slug, n = f"{base}-{n}", n + 1
-    text, hits = re.subn(r'--profile "[^"]*"', lambda _: "--profile " + shlex.quote(str(dest)),
-                         launcher.read_text(encoding="utf-8"))
+    text = re.sub(r"(?ms)^# main copy: begin$.*?^# main copy: end\n", "", launcher.read_text(encoding="utf-8"))
+    text, hits = re.subn(r'--profile "[^"]*"', lambda _: "--profile " + shlex.quote(str(dest)), text)
     if hits != 1:
         raise Stop(f"{launcher} is not the start command install.sh wrote")
     start = launcher.with_name(f"swiftlet-{slug}")
     start.write_text(text, encoding="utf-8")
     start.chmod(0o755)
-    shown = " ".join(re.sub(r"[\\\x00-\x1f]", " ", name).split())
+    shown = " ".join(re.sub(r"[\\\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]", " ", name).split())[:60]
     entry = desktop.read_text(encoding="utf-8").replace(f'"{launcher}"', f'"{start}"')
     entry = re.sub(r"^Name=Swiftlet$", lambda _: f"Name=Swiftlet {shown}", entry, count=1, flags=re.M)
     entry = re.sub(r"^MimeType=.*\n", "", entry, flags=re.M)    # links keep opening in the first Swiftlet
@@ -270,15 +312,42 @@ def menu(a, dirs, store):
     return bad
 
 
+def installed(a):
+    """--install DIR (Linux): the values install.sh wrote into DIR/install.json."""
+    d = pathlib.Path(a.install).resolve()
+    j = json.loads((d / "install.json").read_text(encoding="utf-8"))
+    if j.get("madeBy") != "Swiftlet install.sh":
+        raise Stop(f"{d} was not made by install.sh")
+    ini = (d / "firefox/application.ini").read_text(encoding="utf-8", errors="replace")
+    a.store = j["profile"] + " from Firefox"
+    a.patches = str(d / "package/patches")
+    a.version = re.search(r"^Version=(\S+)", ini, re.M)[1]
+    a.launcher, a.desktop = j["launcher"], j["desktop"]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("list", "copy", "menu"))
-    ap.add_argument("--store", required=True)
+    ap.add_argument("what", choices=("list", "copy", "main", "menu"))
+    ap.add_argument("--store")
+    ap.add_argument("--install")
     ap.add_argument("--firefox-dir", action="append", help="tests: look here instead of the usual places")
     ap.add_argument("--from", dest="source")
-    for n in ("patches", "version", "launcher", "desktop", "choose"):
+    ap.add_argument("--set")
+    ap.add_argument("--undo", action="store_true")
+    for n in ("patches", "version", "launcher", "desktop", "choose", "name"):
         ap.add_argument("--" + n)
     a = ap.parse_args()
+    try:
+        if a.install:
+            installed(a)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(json.dumps({"ok": False, "why": f"no installed Swiftlet in {a.install} ({e})"}))
+        return 1
+    except Stop as e:
+        print(json.dumps({"ok": False, "why": str(e)}))
+        return 1
+    if not a.store:
+        ap.error("--store or --install is needed")
     store = pathlib.Path(a.store).resolve()
     dirs = [pathlib.Path(d).resolve() for d in a.firefox_dir or firefox_dirs()]
     try:
@@ -287,11 +356,21 @@ def main():
             return 0
         if a.what == "menu":
             return menu(a, dirs, store)
+        if a.what == "main":
+            if a.set is not None or a.undo:
+                set_main(store, None if a.undo else a.set)
+            print(json.dumps({"ok": True, "main": main_copy(store)}))
+            return 0
+        if a.install:
+            store.mkdir(mode=0o700, parents=True, exist_ok=True)
         dest, n, size = copy(a.source, store, a.patches, a.version)
-        print(json.dumps({"ok": True, "to": str(dest), "files": n, "bytes": size}))
+        r = {"ok": True, "to": str(dest), "files": n, "bytes": size}
+        if a.launcher and a.desktop:
+            r["start"] = str(add_entry(a.name or dest.name, dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop)))
+        print(json.dumps(r))
         return 0
     except (Stop, OSError) as e:
-        print(json.dumps({"ok": False, "why": str(e)}) if a.what == "copy" else f"STOPPED: {e}")
+        print(json.dumps({"ok": False, "why": str(e)}) if a.what in ("copy", "main") else f"STOPPED: {e}")
         return 1
 
 

@@ -1,0 +1,832 @@
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index 87366ff96610347fada2e85b7c41b4a626d48075..249bd3e473ec3c5a7bb94b2da4a165d4d049daf6 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -943,6 +943,42 @@ BrowserGlue.prototype = {
+       AsanReporter.init();
+     }
+ 
++    // about:import ("Firefox: everything" of the import window): only the name
++    // is registered here; its page and FirefoxImport.sys.mjs load when it is
++    // opened. Flags as about:preferences: never for web pages (not
++    // URI_SAFE_FOR_UNTRUSTED_CONTENT), only in this process (no MUST_LOAD_IN_CHILD).
++    {
++      const page = Services.io.newURI(
++        "chrome://browser/content/firefoximport/firefoxImport.html"
++      );
++      const about = {
++        QueryInterface: ChromeUtils.generateQI(["nsIAboutModule"]),
++        getURIFlags: () =>
++          Ci.nsIAboutModule.ALLOW_SCRIPT |
++          Ci.nsIAboutModule.IS_SECURE_CHROME_UI,
++        getChromeURI: () => page,
++        newChannel(uri, loadInfo) {
++          const channel = Services.io.newChannelFromURIWithLoadInfo(
++            page,
++            loadInfo
++          );
++          channel.originalURI = uri;
++          return channel;
++        },
++      };
++      Components.manager
++        .QueryInterface(Ci.nsIComponentRegistrar)
++        .registerFactory(
++          Components.ID("{5b0e9c2a-6f3d-4e1b-8a7c-2d4f6e8a0b13}"),
++          "about:import",
++          "@mozilla.org/network/protocol/about;1?what=import",
++          {
++            QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
++            createInstance: iid => about.QueryInterface(iid),
++          }
++        );
++    }
++
+     if (AppConstants.ENABLE_WEBDRIVER) {
+       lazy.RemoteControlBanner.init();
+     }
+diff --git a/browser/components/firefoximport/FirefoxImport.sys.mjs b/browser/components/firefoximport/FirefoxImport.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a9a12ed93d87d4f1dc52819e4cfd226ff664995
+--- /dev/null
++++ b/browser/components/firefoximport/FirefoxImport.sys.mjs
+@@ -0,0 +1,261 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * "Firefox: everything": copy whole Firefox profiles (passwords, bookmarks,
++ * history, website sign-ins, add-ons, settings, open tabs) into Swiftlet from
++ * the browser's own import places. The work is done by the installed tool
++ * (package/move.py; on Windows through package/move.ps1, which also makes the
++ * copy's shortcuts); this module only starts it.
++ *
++ * - Every program is found from the folder the running browser was started
++ *   from (<install folder>/firefox/firefox(.exe)); nothing is searched on PATH
++ *   and nothing is taken from a page except an index into the list the tool
++ *   returned. Arguments are arrays; there is no shell.
++ * - Loaded only when the import window or about:import opens.
++ * - Tests name a made-up Firefox folder with the environment variable
++ *   SWIFTLET_TEST_FIREFOX_DIR (and the shortcut folder with
++ *   SWIFTLET_TEST_SHORTCUT_DIR); then no other folder is looked at.
++ */
++
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
++});
++
++export const PAGE = "about:import";
++const WIN = AppConstants.platform == "win";
++const TEST_DIR = "SWIFTLET_TEST_FIREFOX_DIR";
++const TEST_LINKS = "SWIFTLET_TEST_SHORTCUT_DIR";
++
++function file(base, ...names) {
++  const f = base.clone();
++  for (const n of names) {
++    f.append(n);
++  }
++  return f;
++}
++
++/** The Firefox folders the tool looks in (the same as move.py firefox_dirs). */
++async function firefoxDirs() {
++  const test = Services.env.get(TEST_DIR);
++  if (test) {
++    return [test];
++  }
++  const dir = key => Services.dirsvc.get(key, Ci.nsIFile);
++  if (WIN) {
++    const dirs = [file(dir("AppData"), "Mozilla", "Firefox").path];
++    const packages = file(dir("LocalAppData"), "Packages").path;
++    try {
++      for (const p of await IOUtils.getChildren(packages, { ignoreAbsent: true })) {
++        if (PathUtils.filename(p).startsWith("Mozilla.Firefox")) {
++          dirs.push(PathUtils.join(p, "LocalCache", "Roaming", "Mozilla", "Firefox"));
++        }
++      }
++    } catch (e) {}
++    return dirs;
++  }
++  const home = dir("Home").path;
++  const config = Services.env.get("XDG_CONFIG_HOME") || PathUtils.join(home, ".config");
++  return [
++    PathUtils.join(home, ".mozilla", "firefox"),
++    PathUtils.join(config, "mozilla", "firefox"),
++    PathUtils.join(home, "snap", "firefox", "common", ".mozilla", "firefox"),
++    PathUtils.join(home, ".var", "app", "org.mozilla.firefox", ".mozilla", "firefox"),
++  ];
++}
++
++/** Whether this user has a Firefox profile list (only its existence is checked). */
++export async function hasFirefoxProfile() {
++  for (const d of await firefoxDirs()) {
++    if (await IOUtils.exists(PathUtils.join(d, "profiles.ini"))) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/** The import window's first choice, or null when there is no Firefox profile. */
++export async function wizardEntry() {
++  if (!(await hasFirefoxProfile())) {
++    return null;
++  }
++  return {
++    type: "everything",
++    key: "firefox-everything",
++    displayName: "Firefox: everything",
++    brandImage: null,
++    resourceTypes: [],
++    profile: null,
++    hasPermissions: true,
++    lastModifiedDate: 0,
++  };
++}
++
++/** Opens (or shows) about:import in a browser window near win. */
++export function openPage(win) {
++  let w = win?.browsingContext?.topChromeWindow ?? win;
++  if (!w?.gBrowser) {
++    w = w?.opener?.gBrowser ? w.opener : Services.wm.getMostRecentWindow("navigator:browser");
++  }
++  w?.switchToTabHavingURI(PAGE, true, {
++    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++  });
++}
++
++/**
++ * The installed Swiftlet this browser runs from, or null: install.ps1 (Windows)
++ * or install.sh (Linux) put the program in <folder>/firefox.
++ */
++async function installed() {
++  const exe = Services.dirsvc.get("XREExeF", Ci.nsIFile);
++  const target = exe.parent.parent;
++  const at = (...n) => file(target, ...n).path;
++  if (WIN) {
++    const shell = file(Services.dirsvc.get("WinD", Ci.nsIFile), "System32", "WindowsPowerShell", "v1.0", "powershell.exe").path;
++    for (const p of [at("python", "python.exe"), at("package", "move.ps1"), at("package", "move.py"), at("profile-folder.txt"), shell]) {
++      if (!(await IOUtils.exists(p))) {
++        return null;
++      }
++    }
++    return { exe: exe.path, target: target.path, command: shell, script: at("package", "move.ps1") };
++  }
++  try {
++    const j = await IOUtils.readJSON(at("install.json"));
++    if (j.madeBy != "Swiftlet install.sh" || !(await IOUtils.exists(at("package", "move.py"))) || !(await IOUtils.exists(j.python))) {
++      return null;
++    }
++    return { exe: exe.path, target: target.path, command: j.python, script: at("package", "move.py") };
++  } catch (e) {
++    return null;
++  }
++}
++
++let install;
++let profiles = [];
++// A new number for every list: an action names the list it was chosen from.
++let listNumber = 0;
++let queue = Promise.resolve();
++
++/** Runs the tool once (one at a time); its answer is the last line, JSON. */
++function tool(windowsArgs, linuxArgs) {
++  const run = async () => {
++    install ??= await installed();
++    if (!install) {
++      return { ok: false, notInstalled: true };
++    }
++    const test = Services.env.get(TEST_DIR);
++    const links = Services.env.get(TEST_LINKS);
++    let args;
++    if (WIN) {
++      args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", install.script, "-Target", install.target, "-Json", ...windowsArgs];
++      if (test) {
++        args.push("-FirefoxDir", test);
++      }
++      if (links) {
++        args.push("-DesktopDir", links, "-StartMenuDir", links);
++      }
++    } else {
++      args = ["-I", "-B", install.script, ...linuxArgs, "--install", install.target];
++      if (test) {
++        args.push("--firefox-dir", test);
++      }
++    }
++    const proc = await lazy.Subprocess.call({
++      command: install.command,
++      arguments: args,
++      // A PowerShell 7 module path breaks Windows PowerShell's own modules.
++      environment: { PSModulePath: null },
++      environmentAppend: true,
++      stderr: "pipe",
++    });
++    const read = async pipe => {
++      let text = "";
++      let part;
++      while ((part = await pipe.readString())) {
++        text += part;
++      }
++      return text;
++    };
++    const [out, err] = await Promise.all([read(proc.stdout), read(proc.stderr), proc.stdin.close()]);
++    await proc.wait();
++    const last = out.trim().split(/\r?\n/).pop();
++    try {
++      return JSON.parse(last);
++    } catch (e) {
++      console.error("import tool:", out.slice(-2000), err.slice(-2000));
++      return { ok: false, why: "the copy program gave no answer" };
++    }
++  };
++  const result = queue.then(run, run);
++  queue = result.catch(() => {});
++  return result;
++}
++
++function pick({ list: n, index }) {
++  const p = n === listNumber && Number.isInteger(index) ? profiles[index] : null;
++  if (!p) {
++    throw new Error("no such profile");
++  }
++  return p;
++}
++
++/**
++ * The Firefox profiles: {list, profiles: [{name, bytes, used, state:
++ * ready|open|copied, main, plain, current}]}, or {notInstalled} / {why}.
++ * Actions take {list, index}: the number of the list and the place in it.
++ */
++export async function list() {
++  const r = await tool(["-List"], ["list"]);
++  listNumber++;
++  profiles = Array.isArray(r) ? r : [];
++  if (!Array.isArray(r)) {
++    return r;
++  }
++  const now = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
++  return { list: listNumber, profiles: r.map(p => ({
++    name: String(p.name),
++    bytes: Number(p.bytes) || 0,
++    used: String(p.used),
++    state: p.state,
++    main: !!p.main,
++    plain: !!p.plain,
++    current: p.copy == now,
++  })) };
++}
++
++/** Copies a listed profile. */
++export function copy(which) {
++  const p = pick(which);
++  return tool(["-From", p.path], ["copy", "--from", p.path, "--name", p.name]);
++}
++
++/** Makes the copy of a listed profile the main Swiftlet (null: the first profile again). */
++export function setMain(which) {
++  if (which === null) {
++    return tool(["-Undo"], ["main", "--undo"]);
++  }
++  const leaf = PathUtils.filename(pick(which).copy);
++  return tool(["-Main", leaf], ["main", "--set", leaf]);
++}
++
++/** Starts Swiftlet with the copy of a listed profile, in its own window. */
++export function open(which) {
++  const p = pick(which);
++  if (p.state != "copied") {
++    throw new Error("not copied");
++  }
++  const args = WIN ? ["-profile", p.copy] : ["--class=swiftlet", "--profile", p.copy];
++  const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
++  proc.init(Services.dirsvc.get("XREExeF", Ci.nsIFile));
++  proc.runwAsync(args, args.length);
++}
++
++/** Starts the copy and closes this Swiftlet (after "Use it as my main Swiftlet"). */
++export function restartWith(which) {
++  open(which);
++  Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
++}
+diff --git a/browser/components/firefoximport/firefoxImport.css b/browser/components/firefoximport/firefoxImport.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e0d6a4dea4a8ae3d2b332e38d9c34a48cd14152
+--- /dev/null
++++ b/browser/components/firefoximport/firefoxImport.css
+@@ -0,0 +1,119 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* about:import: flat, system font, the browser's own colours (light and dark). */
++body {
++  max-width: 44rem;
++  margin: 2.5rem auto;
++  padding: 0 1.25rem;
++  font: message-box;
++  font-size: 1rem;
++  line-height: 1.5;
++}
++
++h1 {
++  font-size: 1.5rem;
++  margin: 0;
++}
++
++#what {
++  margin: 0.25rem 0 1.25rem;
++}
++
++.quiet {
++  color: color-mix(in srgb, currentColor 70%, transparent);
++}
++
++#state {
++  display: flex;
++  align-items: center;
++  gap: 0.75rem;
++  min-height: 2rem;
++  margin: 0 0 0.75rem;
++}
++
++#working {
++  inline-size: 6rem;
++  flex: none;
++}
++
++#working[hidden] {
++  display: none;
++}
++
++#mainNote {
++  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
++  border-radius: var(--border-radius-small, 4px);
++  padding: 0.75rem 1rem;
++  margin: 0 0 1rem;
++}
++
++#mainNote p {
++  margin: 0 0 0.5rem;
++}
++
++ul {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++
++li {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: space-between;
++  gap: 0.5rem 1rem;
++  padding: 0.75rem 0;
++  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
++}
++
++li:last-child {
++  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
++}
++
++.who {
++  min-width: 0;
++  flex: 1 1 14rem;
++}
++
++.name {
++  display: block;
++  font-weight: 600;
++  overflow-wrap: anywhere;
++  unicode-bidi: isolate;
++}
++
++.do {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 0.5rem;
++}
++
++.do button,
++#actions button,
++#mainNote button {
++  margin: 0;
++}
++
++.note {
++  font-weight: 600;
++}
++
++#actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.5rem;
++  margin-top: 1rem;
++}
++
++#sync {
++  margin-top: 1rem;
++}
++
++.rownote {
++  flex-basis: 100%;
++  margin: 0;
++}
+diff --git a/browser/components/firefoximport/firefoxImport.html b/browser/components/firefoximport/firefoxImport.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..4212b0948217da5d39fc649b4ef36f85e3e72823
+--- /dev/null
++++ b/browser/components/firefoximport/firefoxImport.html
+@@ -0,0 +1,41 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++
++<!doctype html>
++<html lang="en">
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome:; script-src chrome:; style-src chrome:; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++    />
++    <meta name="color-scheme" content="light dark" />
++    <meta name="viewport" content="width=device-width" />
++    <title>Copy from Firefox</title>
++    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <link rel="stylesheet" href="chrome://browser/content/firefoximport/firefoxImport.css" />
++    <script type="module" src="chrome://browser/content/firefoximport/firefoxImport.mjs"></script>
++  </head>
++  <body>
++    <main>
++      <h1>Copy everything from Firefox</h1>
++      <p id="what">Passwords, bookmarks, history, website sign-ins, add-ons, settings and open tabs come along. Firefox keeps everything.</p>
++      <div id="state" role="status" aria-live="polite">
++        <progress id="working" aria-label="Working"></progress>
++        <span id="message">Looking for your Firefox profiles…</span>
++      </div>
++      <div id="mainNote" hidden>
++        <p id="mainText"></p>
++        <p class="quiet">AI apps stay connected to the profile they were set up in; connect them again in AI control.</p>
++        <button id="undoMain">Use the former profile again</button>
++      </div>
++      <ul id="list" aria-label="Your Firefox profiles"></ul>
++      <div id="actions" hidden>
++        <button id="copyAll" class="primary">Copy all</button>
++        <button id="again">Look again</button>
++      </div>
++      <p id="sync" class="quiet" hidden>If you use Sync, sign in to it once in each copy.</p>
++    </main>
++  </body>
++</html>
+diff --git a/browser/components/firefoximport/firefoxImport.mjs b/browser/components/firefoximport/firefoxImport.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f8ecd1f71bfe42b30897d7016af0298c9aa0850
+--- /dev/null
++++ b/browser/components/firefoximport/firefoxImport.mjs
+@@ -0,0 +1,192 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * about:import: copy Firefox profiles into Swiftlet (FirefoxImport.sys.mjs).
++ * Names and messages from the tool are put on screen with textContent only.
++ */
++
++const F = ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs");
++
++const $ = id => document.getElementById(id);
++let shown = { list: 0, profiles: [] };
++let busy = false;
++const rowNotes = new Map();
++
++function element(tag, className, text) {
++  const el = document.createElement(tag);
++  if (className) {
++    el.className = className;
++  }
++  if (text !== undefined) {
++    el.textContent = text;
++  }
++  return el;
++}
++
++function size(bytes) {
++  return bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`;
++}
++
++// A name in a sentence, isolated so that its own writing direction cannot turn the sentence.
++const q = name => `“\u2068${name}\u2069”`;
++
++function say(text) {
++  $("message").textContent = text;
++}
++
++function setBusy(on, text) {
++  busy = on;
++  $("working").hidden = !on;
++  $("list").setAttribute("aria-busy", on);
++  for (const b of document.querySelectorAll("button")) {
++    b.disabled = on;
++  }
++  if (text) {
++    say(text);
++  }
++}
++
++function button(id, label, onClick, primary = false) {
++  const b = element("button", primary ? "primary" : "", label);
++  b.id = id;
++  b.addEventListener("click", () => !busy && onClick());
++  return b;
++}
++
++const which = index => ({ list: shown.list, index });
++
++function row(p, index) {
++  const li = element("li");
++  const who = element("div", "who");
++  who.append(element("span", "name", p.name), element("span", "quiet", `${size(p.bytes)} · last used ${p.used}`));
++  const act = element("div", "do");
++  if (p.state == "ready") {
++    act.append(button(`copy-${index}`, "Copy", () => copyOne(index)));
++  } else if (p.state == "open") {
++    act.append(element("span", "note", "Close Firefox first"));
++  } else {
++    act.append(element("span", "note", p.main ? "Your main Swiftlet" : "Copied"));
++    if (p.current) {
++      act.append(element("span", "quiet", "(in use now)"));
++    } else {
++      act.append(button(`open-${index}`, "Open it", () => openOne(index), true));
++    }
++    if (!p.main && p.plain) {
++      act.append(button(`main-${index}`, "Use it as my main Swiftlet", () => makeMain(index)));
++    }
++    if (p.main && !p.current) {
++      act.append(button(`restart-${index}`, "Restart Swiftlet with it", () => F.restartWith(which(index))));
++    }
++  }
++  const note = rowNotes.get(p.name);
++  if (note) {
++    li.append(who, act, element("p", "quiet rownote", note));
++  } else {
++    li.append(who, act);
++  }
++  return li;
++}
++
++function render(r, message) {
++  const list = $("list");
++  const focused = document.activeElement?.id;
++  list.textContent = "";
++  $("actions").hidden = true;
++  $("sync").hidden = true;
++  $("mainNote").hidden = true;
++  if (r.notInstalled) {
++    say(
++      "Copying needs the installed Swiftlet, and this one runs from another folder. " +
++        "Install Swiftlet (see Install in its README), then open Settings, Import data in it."
++    );
++    return;
++  }
++  if (!r.profiles) {
++    say(`Something went wrong: ${r.why || "no answer"}.`);
++    $("actions").hidden = false;
++    $("copyAll").hidden = true;
++    return;
++  }
++  shown = r;
++  const ps = r.profiles;
++  if (!ps.length) {
++    say("No Firefox profile was found for this user.");
++    $("actions").hidden = false;
++    $("copyAll").hidden = true;
++    return;
++  }
++  ps.forEach((p, i) => list.append(row(p, i)));
++  const main = ps.find(p => p.main);
++  if (main) {
++    $("mainText").textContent = `Swiftlet opens with ${q(main.name)} from Firefox. Your former profile is kept.`;
++    $("mainNote").hidden = false;
++  }
++  const ready = ps.filter(p => p.state == "ready").length;
++  $("actions").hidden = false;
++  $("copyAll").hidden = ready < 2;
++  $("sync").hidden = !ps.some(p => p.state == "copied");
++  say(message ?? (ready ? "Choose what to copy." : ps.some(p => p.state == "copied") ? "Open a copy to use it." : ""));
++  if (focused && $(focused)) {
++    $(focused).focus();
++  }
++}
++
++async function load(message) {
++  setBusy(true, message ? undefined : "Looking for your Firefox profiles…");
++  let r;
++  try {
++    r = await F.list();
++  } catch (e) {
++    r = { why: String(e.message || e) };
++  }
++  setBusy(false);
++  render(r, message);
++}
++
++async function copyOne(index) {
++  const p = shown.profiles[index];
++  setBusy(true, `Copying ${q(p.name)}… Big profiles take a few minutes.`);
++  const r = await F.copy(which(index)).catch(e => ({ ok: false, why: e.message }));
++  rowNotes.set(p.name, r.ok ? "" : `Not copied: ${r.why}`);
++  await load(r.ok ? `Copied ${q(p.name)}. Open it, or make it your main Swiftlet.` : `${q(p.name)} was not copied.`);
++  $(`open-${index}`)?.focus();
++}
++
++async function copyAll() {
++  const todo = shown.profiles.map((p, i) => [p, i]).filter(([p]) => p.state == "ready");
++  let done = 0;
++  for (const [n, [p, i]] of todo.entries()) {
++    setBusy(true, `Copying ${n + 1} of ${todo.length}: ${q(p.name)}… Big profiles take a few minutes.`);
++    const r = await F.copy(which(i)).catch(e => ({ ok: false, why: e.message }));
++    rowNotes.set(p.name, r.ok ? "" : `Not copied: ${r.why}`);
++    done += !!r.ok;
++  }
++  await load(`Copied ${done} of ${todo.length}. Open one to use it.`);
++}
++
++function openOne(index) {
++  F.open(which(index));
++  say(`${q(shown.profiles[index].name)} opens in its own window.`);
++}
++
++async function makeMain(index) {
++  const p = shown.profiles[index];
++  setBusy(true, "Saving…");
++  const r = await F.setMain(which(index)).catch(e => ({ ok: false, why: e.message }));
++  await load(r.ok ? `From the next start, Swiftlet opens with ${q(p.name)}.` : `Not changed: ${r.why}`);
++  $(`restart-${index}`)?.focus();
++}
++
++$("again").addEventListener("click", () => !busy && load());
++$("copyAll").addEventListener("click", () => !busy && copyAll());
++$("undoMain").addEventListener("click", async () => {
++  if (busy) {
++    return;
++  }
++  setBusy(true, "Saving…");
++  const r = await F.setMain(null).catch(e => ({ ok: false, why: e.message }));
++  await load(r.ok ? "From the next start, Swiftlet opens with its former profile again." : `Not changed: ${r.why}`);
++});
++load();
+diff --git a/browser/components/firefoximport/jar.mn b/browser/components/firefoximport/jar.mn
+new file mode 100644
+index 0000000000000000000000000000000000000000..0acba3db225c042ecf509cd02d22d088decf7292
+--- /dev/null
++++ b/browser/components/firefoximport/jar.mn
+@@ -0,0 +1,8 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++browser.jar:
++    content/browser/firefoximport/firefoxImport.html  (firefoxImport.html)
++    content/browser/firefoximport/firefoxImport.mjs   (firefoxImport.mjs)
++    content/browser/firefoximport/firefoxImport.css   (firefoxImport.css)
+diff --git a/browser/components/firefoximport/moz.build b/browser/components/firefoximport/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..72daa6f49af16a969075886b1f55b270f2b60bf6
+--- /dev/null
++++ b/browser/components/firefoximport/moz.build
+@@ -0,0 +1,9 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++JAR_MANIFESTS += ["jar.mn"]
++
++MOZ_SRC_FILES += [
++    "FirefoxImport.sys.mjs",
++]
+diff --git a/browser/components/migration/MigrationWizardParent.sys.mjs b/browser/components/migration/MigrationWizardParent.sys.mjs
+index 18b5129936d9865422f7cd2d77a6aff9a9e75439..1b9be78e95079071bc4e45219e263e71cf5c885d 100644
+--- a/browser/components/migration/MigrationWizardParent.sys.mjs
++++ b/browser/components/migration/MigrationWizardParent.sys.mjs
+@@ -108,6 +108,20 @@ export class MigrationWizardParent extends JSWindowActorParent {
+           Glean.migration.timeToProduceMigratorList.stop();
+         }
+ 
++        // Swiftlet: "Firefox: everything" first, when this user has a Firefox
++        // profile; only where the wizard runs in this process (it opens
++        // about:import from here, see migration-wizard.mjs).
++        if (this.manager.isInProcess) {
++          const everything = await ChromeUtils.importESModule(
++            "moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs"
++          )
++            .wizardEntry()
++            .catch(() => null);
++          if (everything) {
++            filteredResults.unshift(everything);
++          }
++        }
++
+         return filteredResults;
+       }
+ 
+diff --git a/browser/components/migration/content/migration-wizard-constants.mjs b/browser/components/migration/content/migration-wizard-constants.mjs
+index e121466ad1e1ff8713d45dce63299a717c9b6ad1..8b0769ebe98bd5c515529712f56d55bf852e73ab 100644
+--- a/browser/components/migration/content/migration-wizard-constants.mjs
++++ b/browser/components/migration/content/migration-wizard-constants.mjs
+@@ -6,6 +6,8 @@ export const MigrationWizardConstants = Object.freeze({
+   MIGRATOR_TYPES: Object.freeze({
+     BROWSER: "browser",
+     FILE: "file",
++    // Swiftlet: "Firefox: everything" opens about:import (FirefoxImport.sys.mjs).
++    EVERYTHING: "everything",
+   }),
+ 
+   /**
+diff --git a/browser/components/migration/content/migration-wizard.mjs b/browser/components/migration/content/migration-wizard.mjs
+index be1f220d5e45169ceb87e601a1da5d639f2ed760..76323e0e179da1f8bda7639b44d6e03fba8a056b 100644
+--- a/browser/components/migration/content/migration-wizard.mjs
++++ b/browser/components/migration/content/migration-wizard.mjs
+@@ -79,6 +79,7 @@ export class MigrationWizard extends HTMLElement {
+               </ol>
+             </div>
+ 
++            <p class="everything-note">Passwords, bookmarks, history, website sign-ins, add-ons, settings and open tabs, from each Firefox profile you choose on the next page. Firefox keeps everything.</p>
+             <div id="migration-wizard-selection-list" data-l10n-id="migration-wizard-selection-list" class="resource-selection-preamble text-deemphasized hide-on-error"></div>
+             <details class="resource-selection-details hide-on-error" part="resource-selection-details">
+               <summary id="resource-selection-summary">
+@@ -1122,6 +1123,19 @@ export class MigrationWizard extends HTMLElement {
+    * externally to perform the actual migration.
+    */
+   #doImport() {
++    // Swiftlet: "Firefox: everything" copies whole profiles on its own page.
++    if (
++      this.#browserProfileSelector.selectedPanelItem?.getAttribute("type") ==
++      MigrationWizardConstants.MIGRATOR_TYPES.EVERYTHING
++    ) {
++      ChromeUtils.importESModule(
++        "moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs"
++      ).openPage(window);
++      this.dispatchEvent(
++        new CustomEvent("MigrationWizard:Close", { bubbles: true })
++      );
++      return;
++    }
+     let migrationEventDetail = this.#gatherMigrationEventDetails();
+ 
+     this.dispatchEvent(
+@@ -1337,7 +1351,10 @@ export class MigrationWizard extends HTMLElement {
+     );
+ 
+     let importButton = this.#shadowRoot.querySelector("#import");
+-    importButton.disabled = checkedResources == 0;
++    importButton.disabled =
++      checkedResources == 0 &&
++      panelItem.getAttribute("type") !=
++        MigrationWizardConstants.MIGRATOR_TYPES.EVERYTHING;
+ 
+     if (this.hasAttribute("option-expander-title-string")) {
+       let optionString = this.getAttribute("option-expander-title-string");
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index 29e21ef27cf4c0fdc1ef330e5fd2f71c8747946c..69bc942347baf9e2e2d27ba15cf52bf3297bffed 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -26,6 +26,7 @@ DIRS += [
+     "aboutlogins",
+     "aboutwelcome",
+     "aicontrol",
++    "firefoximport",
+     "aiwindow",
+     "asrouter",
+     "attribution",
+diff --git a/browser/themes/shared/migration/migration-wizard.css b/browser/themes/shared/migration/migration-wizard.css
+index 659924b83557c3abf17d05ff2d40b0380fa70d18..b6c7dedccacf9c0aa3f647414f9ca899dc3eed17 100644
+--- a/browser/themes/shared/migration/migration-wizard.css
++++ b/browser/themes/shared/migration/migration-wizard.css
+@@ -197,10 +197,19 @@ div[name="page-selection"][migrator-type="file"] > .buttons > #get-permissions,
+ div[name="page-selection"][migrator-type="file"] > .buttons > #import,
+ div[name="page-selection"][migrator-type="file"] > .resource-selection-details,
+ div[name="page-selection"][migrator-type="file"] > .resource-selection-preamble,
+-div[name="page-selection"][show-import-all] .resource-selection-preamble {
++div[name="page-selection"][show-import-all] .resource-selection-preamble,
++div[name="page-selection"][migrator-type="everything"] > .buttons > #import-from-file,
++div[name="page-selection"][migrator-type="everything"] > .buttons > #get-permissions,
++div[name="page-selection"][migrator-type="everything"] > .resource-selection-details,
++div[name="page-selection"][migrator-type="everything"] > .resource-selection-preamble,
++div[name="page-selection"]:not([migrator-type="everything"]) > .everything-note {
+   display: none;
+ }
+ 
++.everything-note {
++  margin-block: var(--space-large) 0;
++}
++
+ /**
+  * We're using <code> to ease legibility for paths on
+  * the user's system, but intentionally reduce the font

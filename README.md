@@ -157,10 +157,21 @@ Copies your Firefox profiles into Swiftlet: passwords, bookmarks, history, websi
 permissions, containers, add-ons, search engine choice, open tabs and your own settings.
 
 1. Close Firefox.
-2. Windows: double-click `Swiftlet move from Firefox.cmd` in `%LOCALAPPDATA%\Swiftlet`, tick the
-   profiles you want, click **Copy**. Linux: run `~/.local/opt/swiftlet/move-from-firefox.sh`.
+2. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
+   **Bookmarks > Manage Bookmarks > Import Data from Another Browser**). The first choice is
+   **Firefox: everything**. Click **Import**.
+3. A page lists your Firefox profiles with size and last use. Click **Copy** (or **Copy all**),
+   then **Open it**.
 
-![The window that lists your Firefox profiles](docs/images/move.png)
+![The page that lists your Firefox profiles](docs/images/import.png)
+
+The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
+`%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.
+
+**Use it as my main Swiftlet** makes Swiftlet start with that copy from the next start, also from
+links in other programs. Your former profile is kept as it is; **Use the former profile again**
+undoes it. Connect AI apps again in AI control after the switch. Profile names with letters other
+than A-Z, digits, space, dot, dash and underscore cannot be made main; open them with their own icon.
 
 Each copy is a Swiftlet profile of its own with its own icon, for example "Swiftlet Work". Your
 present Swiftlet profile stays as it is, and Firefox keeps everything: its profiles are only read.
@@ -172,7 +183,13 @@ Nothing is sent anywhere.
 - Left behind: caches, Firefox's usage and crash reports and their ids, and the few settings that
   Swiftlet sets itself for speed.
 - If you use Sync, sign in to it once in each copy. A primary password stays the same.
-- AI apps stay connected to your first Swiftlet profile only.
+- AI apps stay connected to the profile they were connected with.
+- A Firefox profile that Firefox has open is not copied: the page says "Close Firefox first".
+- Other browsers (Chrome, Edge and others) stay in Mozilla's import window. Bookmarks, history and
+  passwords come along. For Chrome on Windows the window asks for a passwords file that you save in
+  Chrome first. Payment cards come along on Linux only (Mozilla stopped this for Chrome and Edge on
+  Windows). Add-ons only from Chrome, and only those that Mozilla's add-on store matches; this asks
+  the store.
 - A profile that was last used by a newer Firefox than your Swiftlet is made for is not copied.
 
 ## Update

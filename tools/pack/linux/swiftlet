@@ -12,4 +12,16 @@
 MOZ_APP_REMOTINGNAME=swiftlet
 MOZ_CRASHREPORTER_DISABLE=1
 export MOZ_APP_REMOTINGNAME MOZ_CRASHREPORTER_DISABLE
+# main copy: begin
+# A profile copied from Firefox that was made the main one (package/move.py main): main.txt
+# names its folder. The start commands of the copies (move.py add_entry) leave this part out.
+if [ -f "@PROFILE@ from Firefox/main.txt" ]; then
+  m=$(head -n 1 "@PROFILE@ from Firefox/main.txt")
+  case "$m" in
+    ""|.*|*/*) ;;
+    *) [ -f "@PROFILE@ from Firefox/$m/prefs.js" ] &&
+         exec "@PROGRAM@/firefox/firefox" --class=swiftlet --profile "@PROFILE@ from Firefox/$m" "$@" ;;
+  esac
+fi
+# main copy: end
 exec "@PROGRAM@/firefox/firefox" --class=swiftlet --profile "@PROFILE@" "$@"

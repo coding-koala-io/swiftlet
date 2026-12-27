@@ -1040,5 +1040,19 @@
   "tests": [
    "a.keptpage.browser"
   ]
+ },
+ {
+  "name": "import",
+  "dir": "patches/26-import",
+  "sha256": "dd5164418982a6dc97d7938b298c2871f72a8d2e463e1a87d8bcd685e53acb16",
+  "came_from": "import",
+  "group": "import",
+  "purpose": "Import data: the first choice is Firefox: everything; its page about:import copies whole Firefox profiles (passwords, bookmarks, history, website sign-ins, add-ons, settings, open tabs) with the installed tool (package/move.py, move.ps1), and can make a copy the main Swiftlet.",
+  "achieves": "A person who clicks Import gets everything from Firefox, not only bookmarks; nothing loaded before the import window opens.",
+  "tests": [
+   "a.import.page",
+   "a.import.ai",
+   "a.move.profile"
+  ]
  }
 ]

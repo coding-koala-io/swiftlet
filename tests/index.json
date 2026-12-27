@@ -1032,6 +1032,41 @@
     }
    ],
    "provesLoss": "without the change the modules and about:bookmarks are missing, exit 1"
+  },
+  {
+   "id": "a.import.page",
+   "kind": "a",
+   "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), refuses the one Firefox holds open, copies one and all, opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how",
+   "change": "import (and tools/pack/move.py, move.ps1, the start commands)",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/import/test_import.py",
+      "{firefox}",
+      "{official}"
+     ]
+    }
+   ],
+   "provesLoss": "on the build without the change the import window has no Firefox: everything and about:import is unknown"
+  },
+  {
+   "id": "a.import.ai",
+   "kind": "a",
+   "achievement": "The AI cannot open about:import, go there, follow a page's link to it, or read, press or see the person's tab that shows it",
+   "change": "import",
+   "steps": [
+    {
+     "cmd": [
+      "{node}",
+      "{root}/tests/a/import/test_import_ai.mjs"
+     ],
+     "cwd": "tests/a/ai/page"
+    }
+   ],
+   "copy": "page",
+   "provesLoss": "guard: about:import is browser interface; without the change there is no page to protect (the checks of the AI's refusals pass there too)"
   }
  ]
 }
