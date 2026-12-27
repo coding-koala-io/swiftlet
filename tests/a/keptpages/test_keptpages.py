@@ -41,7 +41,7 @@ def check(name, ok, detail=""):
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#ff0000"/></svg>'
 LONG = """<!doctype html><html lang=en><title>Tea &lt;img src=x onerror=alert(1)&gt; guide</title>
 <style>body{margin:0;background:#fff;font:18px sans-serif}p{margin:20px}</style>
-<h1>Green tea</h1><p>Water at eighty degrees, <a href="/more">read more</a>. &lt;b&gt;not bold&lt;/b&gt;</p><div style="height:4500px"></div>
+<h1>Green tea</h1><p>Water at eighty degrees, <a href="/more_(tea)">read more</a>. <input type=radio name=r aria-label=Small> &lt;b&gt;not bold&lt;/b&gt;</p><div style="height:4500px"></div>
 <img loading=lazy src="/late.svg" width=300 height=200><p>The very last line about oolong.</p><div style="height:100px;background:#0000ff"></div>"""
 PAGES = {"/tea": LONG, "/plain": "<!doctype html><title>Plain page</title><h1>Plain</h1><p>Words about bicycles.</p>",
          "/web": "<!doctype html><title>Web</title><a id=a href='about:bookmarks'>x</a>"}
@@ -110,7 +110,7 @@ try:
     check("the bookmark panel offers to keep the page", ok and r["before"] == ["Keep the whole page", False, False], r if not ok else r["before"])
     check("ticked: the page is kept with the bookmark", ok and r["mark"] and r["i"] and r["label"] == "Whole page kept", r)
     check("the whole length is kept", ok and r["i"]["height"] > 4900 and r["i"]["parts"] == 3, ok and r["i"])
-    check("the text has the last line and the link", ok and "last line about oolong" in r["text"] and "[read more](/more)" in r["text"], ok and r["text"][:300])
+    check("the text has the last line and the link", ok and "last line about oolong" in r["text"] and "[read more](/more_(tea))" in r["text"], ok and r["text"][:300])
 
     r = js(f, f"""const i=await kept().info("{L}/tea"); const out=[]; for(const [n,want] of [[i.parts-1,"end"]]) {{
       const b=await createImageBitmap(new Blob([await kept().part("{L}/tea",n)],{{type:"image/webp"}})); const c=document.createElementNS("http://www.w3.org/1999/xhtml","canvas"); c.width=b.width;c.height=b.height;const x=c.getContext("2d");x.drawImage(b,0,0);
@@ -136,7 +136,7 @@ try:
     r = js(f, """const d=page(); d.getElementById("asText").click(); await until(()=>/oolong/.test(d.getElementById("text").textContent));
       return {text:d.getElementById("text").textContent,links:[...d.querySelectorAll("#text a")].map(a=>a.href),bold:d.querySelectorAll("#text b").length,hidden:d.getElementById("picture").hidden}""")
     ok = isinstance(r, dict)
-    check("Text shows the words with their links, markup stays text", ok and r["links"] == [f"{L}/more"] and "<b>not bold</b>" in r["text"] and r["bold"] == 0 and r["hidden"], r)
+    check("Text shows the words with their links, markup stays text", ok and r["links"] == [f"{L}/more_(tea)"] and "read more." in r["text"] and "radio" not in r["text"] and "<b>not bold</b>" in r["text"] and r["bold"] == 0 and r["hidden"], r)
     shot(f, "bookmarks-text")
     r = js(f, """const d=page(); const find=async w=>{const i=d.getElementById("find"); i.value=w; i.dispatchEvent(new d.defaultView.Event("input")); await sleep(500); return [...d.querySelectorAll("#list button")].map(b=>b.title.split("/").pop())};
       return [await find("oolong"),await find("plain"),await find("zzz"),await find("")]""")
@@ -164,7 +164,7 @@ try:
     r = js(f, """PanelUI.panel.state=="open"||await PanelUI.show(); await until(()=>PanelUI.panel.state=="open"); document.getElementById("appMenu-bookmarks-button").click();
       const item=await until(()=>document.getElementById("panelMenu_bookmarksPage")); await sleep(500); const label=item.getAttribute("label"); item.click(); await until(()=>gBrowser.currentURI.spec=="about:bookmarks"); return [label,gBrowser.currentURI.spec]""")
     check("the main menu opens it: Bookmarks, Bookmarks page", r == ["Bookmarks page", "about:bookmarks"], r)
-    check("only the test server was asked for pages", all(p in ("/tea", "/plain", "/web", "/late.svg", "/favicon.ico", "/more") for p in asked), sorted(set(asked)))
+    check("only the test server was asked for pages", all(p in ("/tea", "/plain", "/web", "/late.svg", "/favicon.ico") for p in asked), sorted(set(asked)))
 finally:
     f.close()
     server.shutdown()

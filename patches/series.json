@@ -1032,7 +1032,7 @@
  {
   "name": "keptpage",
   "dir": "patches/25-keptpage",
-  "sha256": "0f7a8363e33c106099aafe4bde126106b9eaf5f6e7699b4530f1a2960c4890c1",
+  "sha256": "9eb55fcbebd191fca73213eb5b6c99cbef6b90a9155185922efdc1ccd5b5487f",
   "came_from": "..\\kept\\keptpage.patch",
   "group": "light",
   "purpose": "A bookmark can keep the whole page: its picture and its text",

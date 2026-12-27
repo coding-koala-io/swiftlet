@@ -185,7 +185,7 @@ index 0000000..5fefef7
 +}
 diff --git a/browser/components/keptpages/KeptPages.sys.mjs b/browser/components/keptpages/KeptPages.sys.mjs
 new file mode 100644
-index 0000000..34e5759
+index 0000000..9f11b64
 --- /dev/null
 +++ b/browser/components/keptpages/KeptPages.sys.mjs
 @@ -0,0 +1,248 @@
@@ -214,7 +214,7 @@ index 0000000..34e5759
 +const MAX_WIDTH = 4000;
 +const LOAD_MS = 20000;
 +const SETTLE_MS = 800;
-+const CONTROL = /^\s*(?:- )?(?:button|checkbox|combobox|listbox|menuitem|option|radio|searchbox|slider|spinbutton|switch|tab|textbox) "/;
++const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|menuitem|option|radio|searchbox|slider|spinbutton|switch|tab|textbox) "/;
 +
 +ChromeUtils.defineLazyGetter(lazy, "folder", () => PathUtils.join(PathUtils.profileDir, "kept-pages"));
 +
@@ -518,7 +518,7 @@ index 0000000..79ef07e
 +</html>
 diff --git a/browser/components/keptpages/aboutBookmarks.mjs b/browser/components/keptpages/aboutBookmarks.mjs
 new file mode 100644
-index 0000000..516135a
+index 0000000..f5a2b97
 --- /dev/null
 +++ b/browser/components/keptpages/aboutBookmarks.mjs
 @@ -0,0 +1,232 @@
@@ -618,7 +618,7 @@ index 0000000..516135a
 +    }
 +    let at = 0;
 +    const plain = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-+    for (const m of line.matchAll(/\[([^\]]*)\]\(([^\s)]+)\)/g)) {
++    for (const m of line.matchAll(/\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)/g)) {
 +      const to = URL.parse(m[2], current.url)?.href; // links inside the site are short
 +      if (!/^https?:/.test(to)) {
 +        continue;
