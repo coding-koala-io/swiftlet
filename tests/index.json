@@ -1093,7 +1093,7 @@
       "-Headless"
      ],
      "pass": "total",
-     "minPassed": 41,
+     "minPassed": 42,
      "env": {
       "AICONTROL_RIG_FOLDER": "browser_ui"
      }

@@ -1058,7 +1058,7 @@
  {
   "name": "aimenu",
   "dir": "patches/27-aimenu",
-  "sha256": "2dcf3af83c133717bde81144480a2bfdc38e8afa3d02892e334364d23c03ca87",
+  "sha256": "bc5e477c556ed859e0e5a105a45b0e24e77a1e0064e6449235ab1d20cf3f2dc9",
   "came_from": "aimenu",
   "group": "ai",
   "purpose": "AI control menu made plain: Stop or Resume first, one click to the AI's tab and to a question that waits for an answer (menu and banner say so), errors in plain words with the next step, an app set up for another Swiftlet profile shown with Connect here, no redraw while nothing changes (focus and screen-reader status kept), Show setup instead of Connect on about:ai-control, plainer approval words.",

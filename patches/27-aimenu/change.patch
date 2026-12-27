@@ -1,5 +1,5 @@
 diff --git a/browser/components/aicontrol/ConfirmPrompt.sys.mjs b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
-index fd07975..c9ee8a9 100644
+index fd079752577aebcf3b48b2c779d81e2eb1fb573a..c9ee8a9afac12a84e556d5a16e534cb22b3772d2 100644
 --- a/browser/components/aicontrol/ConfirmPrompt.sys.mjs
 +++ b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
 @@ -165,6 +165,33 @@ export function isAsking(win) {
@@ -55,7 +55,7 @@ index fd07975..c9ee8a9 100644
          try {
            tab.setAttribute("attention", "true");
 diff --git a/browser/components/aicontrol/setup/ConnectApps.sys.mjs b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
-index a87a9c2..accf611 100644
+index a87a9c2bff4856380adfa6a2161f30a91ea27dc4..accf611cdc92101df80af6c499483f2816ac7db6 100644
 --- a/browser/components/aicontrol/setup/ConnectApps.sys.mjs
 +++ b/browser/components/aicontrol/setup/ConnectApps.sys.mjs
 @@ -38,6 +38,54 @@ const WIN = AppConstants.platform == "win";
@@ -206,7 +206,7 @@ index a87a9c2..accf611 100644
      settings.mcpServers[lazy.SERVER_NAME] = server;
      await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true });
 diff --git a/browser/components/aicontrol/test/browser_ui/browser.toml b/browser/components/aicontrol/test/browser_ui/browser.toml
-index 91ce837..95bde49 100644
+index 91ce837d06afeab93ae03d596d10728378129f3a..95bde49f63c5948b1d9ebb2da90f4c3362157b85 100644
 --- a/browser/components/aicontrol/test/browser_ui/browser.toml
 +++ b/browser/components/aicontrol/test/browser_ui/browser.toml
 @@ -10,6 +10,8 @@ support-files = ["cases.sjs"]
@@ -220,10 +220,10 @@ index 91ce837..95bde49 100644
  ["browser_aicontrol_ui_session.js"]
 diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
 new file mode 100644
-index 0000000..a1baf95
+index 0000000000000000000000000000000000000000..7490d6b019e3eb447507f96e2d914e297499059b
 --- /dev/null
 +++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,289 @@
 +/* Any copyright is dedicated to the Public Domain.
 + * http://creativecommons.org/publicdomain/zero/1.0/ */
 +
@@ -301,7 +301,9 @@ index 0000000..a1baf95
 +}
 +
 +function contrast(element) {
-+  const style = getComputedStyle(element.buttonEl ?? element);
++  // The colours are on the part inside the button; the button itself is transparent.
++  const style = getComputedStyle(element.shadowRoot.querySelector(".button-background"));
++  Assert.ok(!/^rgba\(.*, 0\)$|transparent/.test(style.backgroundColor), `it has a colour: ${style.backgroundColor}`);
 +  const [a, b] = [luminance(style.color), luminance(style.backgroundColor)].sort((x, y) => y - x);
 +  return (a + 0.05) / (b + 0.05);
 +}
@@ -512,7 +514,7 @@ index 0000000..a1baf95
 +  await stopAIControl();
 +});
 diff --git a/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
-index cfb8e1d..820712e 100644
+index cfb8e1d2ea88cb7c4b8347ec0ee16add310608b3..820712ea5d04c57198192d3ec0be5b68a991e0b1 100644
 --- a/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
 +++ b/browser/components/aicontrol/test/xpcshell/test_ConnectApps.js
 @@ -7,7 +7,7 @@
@@ -563,7 +565,7 @@ index cfb8e1d..820712e 100644
 +  Assert.ok(!sameFolder(HELPER.profileDir, other), "another folder");
 +});
 diff --git a/browser/components/aicontrol/tools/AgentSession.sys.mjs b/browser/components/aicontrol/tools/AgentSession.sys.mjs
-index 79f35d6..95fa81b 100644
+index 79f35d62ea6906c49120b92b81677b903fe1a2d0..95fa81b1b39b7bad8a6df6df7cc1adcfa693f69c 100644
 --- a/browser/components/aicontrol/tools/AgentSession.sys.mjs
 +++ b/browser/components/aicontrol/tools/AgentSession.sys.mjs
 @@ -614,6 +614,16 @@ class ContainerGuard {
@@ -584,7 +586,7 @@ index 79f35d6..95fa81b 100644
  
    handleEvent(event) {
 diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
-index bc9455a..8dcfbe2 100644
+index bc9455ad7f1293910f7d32fbe186a492a77ac948..8dcfbe28bbb67fe40ef640b5399c22bd39e49a2d 100644
 --- a/browser/components/aicontrol/ui/AIControlUI.sys.mjs
 +++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
 @@ -9,9 +9,11 @@
@@ -1448,7 +1450,7 @@ index bc9455a..8dcfbe2 100644
        "l10n-id": paused
          ? "ai-control-banner-resume"
 diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
-index bae1d8f..7e3b5df 100644
+index bae1d8f187698d5fe92c63642d165db1f5dc95ec..7e3b5dfe9c88f93136bd8933243c9a3993ebd2aa 100644
 --- a/browser/components/aicontrol/ui/aicontrol-ui.css
 +++ b/browser/components/aicontrol/ui/aicontrol-ui.css
 @@ -44,9 +44,18 @@
@@ -1520,7 +1522,7 @@ index bae1d8f..7e3b5df 100644
  
    &:popover-open {
 diff --git a/browser/locales-preview/aiControlApproval.ftl b/browser/locales-preview/aiControlApproval.ftl
-index 5ccc916..5e733cc 100644
+index 5ccc9161292c8a1c5e5240eb078551470366819b..5e733cc93570857242bb9b154c83dc0083f58356 100644
 --- a/browser/locales-preview/aiControlApproval.ftl
 +++ b/browser/locales-preview/aiControlApproval.ftl
 @@ -12,9 +12,9 @@
@@ -1537,7 +1539,7 @@ index 5ccc916..5e733cc 100644
  ai-control-approval-allow-once =
      .label = Allow once
 diff --git a/browser/locales-preview/aiControlSetup.ftl b/browser/locales-preview/aiControlSetup.ftl
-index e45d935..bb6dad9 100644
+index e45d9357758d674a85d6b6808f5c9af14765b17c..bb6dad94ea9ce4145313fb603e3e0660d77bb53f 100644
 --- a/browser/locales-preview/aiControlSetup.ftl
 +++ b/browser/locales-preview/aiControlSetup.ftl
 @@ -37,7 +37,7 @@ aicontrol-setup-try-again =
@@ -1572,7 +1574,7 @@ index e45d935..bb6dad9 100644
      .label = Show setup again
      .aria-label = Show setup again for { $appName }
 diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
-index 2845007..ddf3857 100644
+index 28450070c6fc6ceeb82f16f12aeb98b4ce2812f4..ddf38570728aba304846411d88c67168e0226ac4 100644
 --- a/browser/locales-preview/aiControlUI.ftl
 +++ b/browser/locales-preview/aiControlUI.ftl
 @@ -55,24 +55,35 @@ ai-control-panel-status-connected-many = { $count } AI apps are connected.
