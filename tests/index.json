@@ -946,6 +946,24 @@
     }
    ],
    "provesLoss": "official 162.0.2: nearly every screen fails, exit 1 (27 Dec 2026)"
+  },
+  {
+   "id": "a.move.profile",
+   "kind": "a",
+   "achievement": "Copying a Firefox profile into Swiftlet: 50 of 50 passwords (on Windows under a primary password), bookmarks, history, sign-in cookie, site permission, page storage, container, form entry, add-on, search engine choice, open tabs and own settings arrive; reports, caches and the Sync sign-in stay behind; the original stays byte for byte",
+   "change": "installer (tools/pack/move.py)",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/move/test_move.py",
+      "{firefox}/firefox.exe",
+      "{official}"
+     ]
+    }
+   ],
+   "provesLoss": "a plain copy of the whole folder: 4 of 28 fail (reports and caches come along, Swiftlet's speed settings are overridden), exit 1 (27 Dec 2026)"
   }
  ]
 }

@@ -77,7 +77,7 @@ ok "own profile folder, mode 700" "[ \"\$(stat -c %a '$PROF')\" = 700 ]"
 ok "start command written" "[ -x '$H/.local/bin/swiftlet' ] && grep -q '$P/firefox/firefox' '$H/.local/bin/swiftlet' && grep -q -- '--profile \"$PROF\"' '$H/.local/bin/swiftlet'"
 ok "menu entry: Exec, Icon, window class" "grep -qx 'Exec=\"$H/.local/bin/swiftlet\" %u' '$H/.local/share/applications/swiftlet.desktop' && grep -qx 'Icon=swiftlet' '$H/.local/share/applications/swiftlet.desktop' && grep -qx 'StartupWMClass=swiftlet' '$H/.local/share/applications/swiftlet.desktop'"
 ok "icons 16 32 48 64 128 under hicolor" "for s in 16 32 48 64 128; do cmp -s '$P/firefox/browser/chrome/icons/default/brand-window'\$s.png '$H/.local/share/icons/hicolor/'\$s'x'\$s'/apps/swiftlet.png' || exit 1; done"
-ok "nothing written outside the stand-in home" "[ -z \"\$(find '$T' -newer '$T/.start' ! -path '$H*' ! -path '$T' ! -path '$T/ff-*' ! -name '*.list')\" ]"
+ok "nothing written outside the stand-in home" "[ -z \"\$(find '$T' -newer '$T/.start' ! -path '$H*' ! -path '$T' ! -path '$T/ff-*' ! -path '$T/firefox*' ! -name '*.list')\" ]"
 ok "the official folder is unchanged" "[ \"\$(cd '$OFFICIAL' && find . \( -type f -o -type l \) -printf '%P %m %l\n' | sort | sha256sum)\" = '$OFFLIST' ]"
 
 # --- refusals after the install
@@ -106,6 +106,27 @@ ok "reinstall over our own install works" "[ $rc = 0 ]"
 ok "reinstall keeps the profile" "[ \"\$(cat '$PROF/places.sqlite')\" = 'user data' ]"
 ok "no .new or .old folder left" "[ ! -e '$P.new' ] && [ ! -e '$P.old' ]"
 
+# --- move-from-firefox.sh (package/move.py; what arrives in the browser: tests/a/move)
+F="$T/firefox"; mkdir -p "$F/Profiles/aa1.work" "$F/Profiles/bb2.home"
+printf '[Profile0]\nName=Work & Co\nIsRelative=1\nPath=Profiles/aa1.work\n\n[Profile1]\nName=home\nIsRelative=1\nPath=Profiles/bb2.home\n' > "$F/profiles.ini"
+for d in aa1.work bb2.home; do
+  printf 'user_pref("toolkit.telemetry.cachedClientID", "x");\nuser_pref("intl.accept_languages", "fa, en");\n' > "$F/Profiles/$d/prefs.js"
+  echo "logins of $d" > "$F/Profiles/$d/logins.json"; mkdir "$F/Profiles/$d/datareporting"
+done
+FLIST=$(cd "$F" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
+out=$(bash "$P/move-from-firefox.sh" --firefox-dir "$F" --choose all 2>&1); rc=$?
+echo "$out" | sed 's/^/  move: /'
+M="$PROF from Firefox"
+ok "move exits 0 and names both start commands" "[ $rc = 0 ] && [ -x '$H/.local/bin/swiftlet-work-co' ] && [ -x '$H/.local/bin/swiftlet-home' ]"
+ok "both profiles copied, folder only for this user" "grep -qx 'logins of aa1.work' '$M/aa1.work/logins.json' && [ -f '$M/bb2.home/logins.json' ] && [ \"\$(stat -c %a '$M')\" = 700 ]"
+ok "own settings kept, report ids and folders left out" "grep -q 'fa, en' '$M/aa1.work/prefs.js' && ! grep -q telemetry '$M/aa1.work/prefs.js' && [ ! -e '$M/aa1.work/datareporting' ]"
+ok "each start command opens its own copy" "grep -qF -- \"--profile '$M/aa1.work'\" '$H/.local/bin/swiftlet-work-co' && bash -n '$H/.local/bin/swiftlet-work-co'"
+ok "each has a menu entry, and links still open in the first Swiftlet" "grep -qx 'Name=Swiftlet Work & Co' '$H/.local/share/applications/swiftlet-work-co.desktop' && grep -q '^Exec=\"$H/.local/bin/swiftlet-work-co\"' '$H/.local/share/applications/swiftlet-work-co.desktop' && ! grep -q MimeType '$H/.local/share/applications/swiftlet-work-co.desktop'"
+ok "Firefox's own folder unchanged" "[ \"\$(cd '$F' && find . -type f -print0 | sort -z | xargs -0 sha256sum)\" = \"\$FLIST\" ]"
+"$H/.local/bin/swiftlet-work-co" --headless --screenshot "$T/copy.png" about:blank >/dev/null 2>&1 & 
+for i in $(seq 1 40); do [ -s "$T/copy.png" ] && break; sleep 1; done; sleep 3
+ok "a copy starts with its start command" "[ -s '$T/copy.png' ] && [ -f '$M/aa1.work/compatibility.ini' ]"
+
 # --- update.sh
 out=$(bash "$P/update.sh" --official "$T/none" 2>&1); rc=$?
 ok "update.sh with a missing folder stops and closes the folder again" "[ $rc != 0 ] && [ -z \"\$(find '$P/firefox' -perm -u+w ! -type l)\" ]"
@@ -116,6 +137,7 @@ echo "$out" | sed 's/^/  uninstall: /'
 ok "uninstall exits 0" "[ $rc = 0 ]"
 ok "program, start command, menu entry, icons removed" "[ ! -e '$P' ] && [ ! -e '$H/.local/bin/swiftlet' ] && [ ! -e '$H/.local/share/applications/swiftlet.desktop' ] && [ -z \"\$(find '$H/.local/share/icons' -name swiftlet.png)\" ]"
 ok "profile kept" "[ -f '$PROF/places.sqlite' ]"
+ok "copied profiles kept, their start commands and menu entries removed" "[ -f '$M/bb2.home/logins.json' ] && [ -z \"\$(ls '$H/.local/bin' | grep swiftlet)\" ] && [ -z \"\$(ls '$H/.local/share/applications' | grep swiftlet)\" ]"
 
 ok "the real home's .local is untouched" "[ -z \"\$(find \"\$HOME/.local\" -newer '$T/.start' 2>/dev/null)\" ]"
 echo "install test: $pass passed, $fail failed ($T)"

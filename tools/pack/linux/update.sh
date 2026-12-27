@@ -49,8 +49,8 @@ trap close EXIT
 rm -rf "$HERE/work"
 after=$(sha256sum "$HERE/firefox/omni.ja" "$HERE/firefox/browser/omni.ja" | cut -d' ' -f1 | tr '\n' ' ')
 (cd "$HERE/firefox" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$HERE/files.sha256"
-if [ "$before" != "$after" ] && [ -n "$PROFILE" ] && [ -d "$PROFILE/startupCache" ]; then
-  rm -rf "$PROFILE/startupCache"
+if [ "$before" != "$after" ] && [ -n "$PROFILE" ]; then
+  rm -rf "$PROFILE/startupCache" "$PROFILE from Firefox"/*/startupCache
   echo "removed $PROFILE/startupCache (compiled scripts of the old archives)"
 fi
 echo "OK: Swiftlet in $HERE/firefox rebuilt from $OFFICIAL"

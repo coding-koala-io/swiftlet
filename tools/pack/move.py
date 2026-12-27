@@ -1,0 +1,299 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+"""Copy Firefox profiles (passwords, bookmarks, history, sign-ins, add-ons, open tabs) for Swiftlet.
+
+  move.py list [--json] --store DIR [--firefox-dir DIR ...]
+  move.py copy --from PROFILE --store DIR --patches DIR --version V
+  move.py menu ...      (Linux: asks which ones, copies, adds a start command and a menu entry)
+
+Started by "Swiftlet move from Firefox.cmd" (Windows, move.ps1) and move-from-firefox.sh (Linux).
+Firefox's own profile is only read, and held closed while it is copied. A copy goes to
+STORE/<the same folder name>: Firefox signs the search engine choice with that name, so
+another name would reset it. A copy is made as <name>.copying and renamed at the end; a copy
+that exists is never written over. Nothing is sent anywhere, and no value of a profile is
+printed: only its name, size and date of last use.
+
+Left out of a copy: caches, locks, crash and usage reports and their ids, experiments, the Sync
+sign-in (two browsers must not be the same Sync device; sign in again), and the settings that
+Swiftlet itself sets for speed and against reports. Privacy settings and the bar height the
+user chose are kept.
+"""
+import argparse, configparser, contextlib, json, os, pathlib, re, shlex, shutil, sqlite3, sys, tempfile, time
+
+WIN = sys.platform == "win32"
+SKIP = {"parent.lock", ".parentlock", "lock", "compatibility.ini", "cache2", "startupcache", "shader-cache",
+        "thumbnails", "offlinecache", "jumplistcache", "datareporting", "saved-telemetry-pings", "crashes",
+        "minidumps", "experimentstoredata.json", "invalidprefs.js", "signedinuser.json", "weave"}
+DROP = ("toolkit.telemetry.", "datareporting.", "app.normandy.", "app.shield.", "nimbus.", "telemetry.",
+        "browser.newtabpage.activity-stream.impressionid", "browser.newtabpage.activity-stream.telemetry",
+        "browser.contextual-services.", "toolkit.profiles.", "browser.profiles.", "browser.backup.",
+        "services.sync.", "identity.fxaccounts.account.", "identity.fxaccounts.lastsignedinuserhash", "browser.startup.homepage_override.", "toolkit.startup.")
+KEEP = ("privacy.", "browser.uidensity", "browser.compactmode.show", "extensions.unifiedExtensions.button.")
+USER_PREF = re.compile(r'^\s*(?:user_pref|sticky_pref|pref)\(\s*"([^"]+)"')
+
+
+class Stop(Exception):
+    pass
+
+
+def long(p):
+    """A path Windows opens also when it is longer than 260 characters."""
+    p = os.path.abspath(p)
+    if not WIN or p.startswith("\\\\?\\"):
+        return p
+    return "\\\\?\\UNC" + p[1:] if p.startswith("\\\\") else "\\\\?\\" + p
+
+
+def firefox_dirs():
+    if WIN:
+        yield pathlib.Path(os.environ["APPDATA"], "Mozilla/Firefox")
+        packages = pathlib.Path(os.environ["LOCALAPPDATA"], "Packages")   # Firefox from the Microsoft Store
+        yield from (p / "LocalCache/Roaming/Mozilla/Firefox" for p in packages.glob("Mozilla.Firefox*"))
+        return
+    home = pathlib.Path.home()
+    yield home / ".mozilla/firefox"
+    yield pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config", "mozilla/firefox")
+    yield home / "snap/firefox/common/.mozilla/firefox"
+    yield home / ".var/app/org.mozilla.firefox/.mozilla/firefox"
+
+
+@contextlib.contextmanager
+def held(profile):
+    """Yields True when no browser uses the profile, and keeps it that way inside the block."""
+    lock = os.path.join(profile, "parent.lock" if WIN else ".parentlock")
+    if not os.path.isfile(lock):
+        yield True
+    elif WIN:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = ctypes.c_void_p
+        h = k.CreateFileW(ctypes.c_wchar_p(long(lock)), 0x80000000, 0, None, 3, 0x80, None)   # shared with nobody
+        free = h != ctypes.c_void_p(-1).value
+        try:
+            yield free
+        finally:
+            if free:
+                k.CloseHandle(ctypes.c_void_p(h))
+    else:
+        import fcntl
+        with open(lock, "r+b") as f:
+            try:
+                fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                free = True
+            except OSError:
+                free = False
+            yield free
+
+
+def files_of(profile):
+    """(relative path, size) of every file that is copied."""
+    root = long(profile)
+    for d, dirs, files in os.walk(root):
+        rel = os.path.relpath(d, root)
+        if rel == ".":
+            rel = ""
+            dirs[:] = [n for n in dirs if n.lower() not in SKIP]
+            files = [n for n in files if n.lower() not in SKIP]
+        for n in files:
+            p = os.path.join(d, n)
+            if os.path.isfile(p):   # not a socket or a broken link
+                yield os.path.join(rel, n), os.path.getsize(p)
+
+
+def group_names(base):
+    """Names of the profiles made in Firefox's own profile menu: {folder: name}."""
+    names = {}
+    for db in (base / "Profile Groups").glob("*.sqlite"):
+        try:                            # read from a copy: SQLite may write beside the file it opens
+            with tempfile.TemporaryDirectory() as t:
+                for f in db.parent.glob(db.name + "*"):
+                    shutil.copyfile(f, os.path.join(t, f.name))
+                with contextlib.closing(sqlite3.connect(os.path.join(t, db.name))) as c:
+                    rows = c.execute("SELECT path, name FROM Profiles").fetchall()
+        except (sqlite3.Error, OSError):
+            continue
+        for path, name in rows:
+            names[os.path.normcase(os.path.abspath(base / path))] = name
+    return names
+
+
+def profiles(dirs, store):
+    found, seen = [], set()
+    for base in dirs:
+        ini = configparser.RawConfigParser(strict=False)
+        ini.optionxform = str
+        with contextlib.suppress(OSError, configparser.Error, UnicodeError):
+            ini.read(base / "profiles.ini", encoding="utf-8-sig")
+        named = {}
+        for s in ini.sections():
+            if s.startswith("Profile") and ini.has_option(s, "Path"):
+                p = ini.get(s, "Path")
+                p = base / p if ini.get(s, "IsRelative", fallback="1") == "1" else pathlib.Path(p)
+                named[os.path.normcase(os.path.abspath(p))] = ini.get(s, "Name", fallback=p.name)
+        named.update(group_names(base))
+        for path, name in named.items():
+            prefs = os.path.join(path, "prefs.js")
+            if path in seen or not os.path.isfile(prefs):   # never used
+                continue
+            seen.add(path)
+            real = str(pathlib.Path(path).resolve())        # the folder name as it is written on disk
+            used = max(os.path.getmtime(f) for f in (prefs, os.path.join(path, "places.sqlite"),
+                                                     os.path.join(path, "cookies.sqlite")) if os.path.isfile(f))
+            with held(path) as free:
+                state = "ready" if free else "open"
+            if (store / os.path.basename(real)).exists():
+                state = "copied"
+            found.append({"name": name, "path": real, "bytes": sum(s for _, s in files_of(path)),
+                          "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state})
+    return sorted(found, key=lambda p: p["used"], reverse=True)
+
+
+def swiftlet_prefs(patches):
+    names = set()
+    for f in pathlib.Path(patches).glob("*.patch"):
+        names.update(re.findall(r'^\+pref\("([^"]+)"', f.read_text(encoding="utf-8", errors="replace"), re.M))
+    if not names:
+        raise Stop(f"the list of Swiftlet's own settings is missing in {patches}")
+    return {n for n in names if not n.startswith(KEEP)}
+
+
+def clean_prefs(text, ours):
+    keep = []
+    for line in text.splitlines(keepends=True):
+        m = USER_PREF.match(line)
+        if not (m and (m[1] in ours or m[1].lower().startswith(DROP))):
+            keep.append(line)
+    return "".join(keep)
+
+
+def number(v):
+    return [int(n) for n in re.findall(r"\d+", v.split("_")[0])[:3]]
+
+
+def copy(source, store, patches, version):
+    source = pathlib.Path(source).resolve()
+    dest, part = store / source.name, store / (source.name + ".copying")
+    if not (source / "prefs.js").is_file():
+        raise Stop(f"{source} is not a Firefox profile that was used")
+    if dest.exists():
+        raise Stop(f"it was copied before ({dest}); remove that folder first to copy it again")
+    ours = swiftlet_prefs(patches)
+    m = None
+    with contextlib.suppress(OSError):
+        m = re.search(r"^LastVersion=(\S+)", (source / "compatibility.ini").read_text(encoding="utf-8", errors="replace"), re.M)
+    if m and number(m[1]) > number(version):
+        raise Stop(f"it was last used by Firefox {m[1].split('_')[0]}, newer than this Swiftlet ({version}); update Swiftlet first")
+    with held(source) as free:
+        if not free:
+            raise Stop("Firefox is using it; close Firefox and try again")
+        todo = list(files_of(source))
+        need = sum(s for _, s in todo)
+        if shutil.disk_usage(store).free < need + (200 << 20):
+            raise Stop(f"not enough free space in {store}: {need >> 20} MB are needed")
+        if part.exists():
+            shutil.rmtree(long(part))       # left by a copy that was interrupted
+        try:
+            part.mkdir()
+            a, b = long(source), long(part)
+            for rel, _ in todo:
+                to = os.path.join(b, rel)
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copy2(os.path.join(a, rel), to)
+            wrong = [rel for rel, size in todo if os.path.getsize(os.path.join(b, rel)) != size]
+            if wrong:
+                raise Stop(f"{len(wrong)} files did not arrive complete")
+            for n in ("prefs.js", "user.js"):
+                f = part / n
+                if f.is_file():
+                    text = f.read_bytes().decode("utf-8", "surrogateescape")
+                    f.write_bytes(clean_prefs(text, ours).encode("utf-8", "surrogateescape"))
+            part.rename(dest)
+        except BaseException:
+            shutil.rmtree(long(part), ignore_errors=True)
+            raise
+    return dest, len(todo), need
+
+
+# ------------------------------------------------------------------- Linux
+def add_entry(name, dest, launcher, desktop):
+    """~/.local/bin/swiftlet-<name> and a menu entry "Swiftlet <name>", from the installed ones."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "profile"
+    base, n = slug, 2
+    while launcher.with_name(f"swiftlet-{slug}").exists():
+        slug, n = f"{base}-{n}", n + 1
+    text, hits = re.subn(r'--profile "[^"]*"', lambda _: "--profile " + shlex.quote(str(dest)),
+                         launcher.read_text(encoding="utf-8"))
+    if hits != 1:
+        raise Stop(f"{launcher} is not the start command install.sh wrote")
+    start = launcher.with_name(f"swiftlet-{slug}")
+    start.write_text(text, encoding="utf-8")
+    start.chmod(0o755)
+    shown = " ".join(re.sub(r"[\\\x00-\x1f]", " ", name).split())
+    entry = desktop.read_text(encoding="utf-8").replace(f'"{launcher}"', f'"{start}"')
+    entry = re.sub(r"^Name=Swiftlet$", lambda _: f"Name=Swiftlet {shown}", entry, count=1, flags=re.M)
+    entry = re.sub(r"^MimeType=.*\n", "", entry, flags=re.M)    # links keep opening in the first Swiftlet
+    desktop.with_name(f"swiftlet-{slug}.desktop").write_text(entry, encoding="utf-8")
+    return start
+
+
+def menu(a, dirs, store):
+    found = profiles(dirs, store)
+    if not found:
+        print("No Firefox profile was found.")
+        return 1
+    note = {"ready": "", "open": "  (open in Firefox: close Firefox first)", "copied": "  (copied before)"}
+    print("Your Firefox profiles:")
+    for i, p in enumerate(found, 1):
+        print(f"  {i}. {p['name']}  {p['bytes'] >> 20} MB, last used {p['used']}{note[p['state']]}")
+    answer = a.choose or input("Which ones? (for example 1 3, or all; Enter stops) ")
+    if answer.strip().lower() == "all":
+        chosen = [p for p in found if p["state"] != "copied"]
+    else:
+        chosen = [found[int(n) - 1] for n in re.findall(r"\d+", answer) if 0 < int(n) <= len(found)]
+    if not chosen:
+        print("Nothing was copied.")
+        return 0
+    bad = 0
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    store.chmod(0o700)
+    for p in chosen:
+        try:
+            print(f"Copying {p['name']}...", flush=True)
+            dest, _, _ = copy(p["path"], store, a.patches, a.version)
+            print(f"  done. Start it from the menu (Swiftlet {p['name']}) or with: "
+                  f"{add_entry(p['name'], dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop))}")
+        except (Stop, OSError) as e:
+            bad = 1
+            print(f"  NOT copied: {e}")
+    print("Firefox keeps everything it had. If you use Sync, sign in to it once in each copy.")
+    return bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("what", choices=("list", "copy", "menu"))
+    ap.add_argument("--store", required=True)
+    ap.add_argument("--firefox-dir", action="append", help="tests: look here instead of the usual places")
+    ap.add_argument("--from", dest="source")
+    for n in ("patches", "version", "launcher", "desktop", "choose"):
+        ap.add_argument("--" + n)
+    a = ap.parse_args()
+    store = pathlib.Path(a.store).resolve()
+    dirs = [pathlib.Path(d).resolve() for d in a.firefox_dir or firefox_dirs()]
+    try:
+        if a.what == "list":
+            print(json.dumps(profiles(dirs, store)))      # plain ASCII, whatever the console's code page is
+            return 0
+        if a.what == "menu":
+            return menu(a, dirs, store)
+        dest, n, size = copy(a.source, store, a.patches, a.version)
+        print(json.dumps({"ok": True, "to": str(dest), "files": n, "bytes": size}))
+        return 0
+    except (Stop, OSError) as e:
+        print(json.dumps({"ok": False, "why": str(e)}) if a.what == "copy" else f"STOPPED: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

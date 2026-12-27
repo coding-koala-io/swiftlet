@@ -151,6 +151,30 @@ Swiftlet is now in `~/.local/opt/swiftlet`, with its profile in `~/.local/share/
 a start command `~/.local/bin/swiftlet`, and a "Swiftlet" entry in your desktop's menu. No root.
 Options: `--prefix`, `--profile`, `--python` (`--help` lists them).
 
+## Move from Firefox
+
+Copies your Firefox profiles into Swiftlet: passwords, bookmarks, history, website sign-ins, site
+permissions, containers, add-ons, search engine choice, open tabs and your own settings.
+
+1. Close Firefox.
+2. Windows: double-click `Swiftlet move from Firefox.cmd` in `%LOCALAPPDATA%\Swiftlet`, tick the
+   profiles you want, click **Copy**. Linux: run `~/.local/opt/swiftlet/move-from-firefox.sh`.
+
+![The window that lists your Firefox profiles](docs/images/move.png)
+
+Each copy is a Swiftlet profile of its own with its own icon, for example "Swiftlet Work". Your
+present Swiftlet profile stays as it is, and Firefox keeps everything: its profiles are only read.
+Nothing is sent anywhere.
+
+- The copies are in `%LOCALAPPDATA%\Swiftlet profile from Firefox` (Linux:
+  `~/.local/share/swiftlet/profile from Firefox`). They hold your passwords; only you, SYSTEM and
+  Administrators can open them. Uninstalling keeps them; delete that folder if you do not need them.
+- Left behind: caches, Firefox's usage and crash reports and their ids, and the few settings that
+  Swiftlet sets itself for speed.
+- If you use Sync, sign in to it once in each copy. A primary password stays the same.
+- AI apps stay connected to your first Swiftlet profile only.
+- A profile that was last used by a newer Firefox than your Swiftlet is made for is not copied.
+
 ## Update
 
 Swiftlet does not update itself. Mozilla's updates for your normal Firefox do not reach it.

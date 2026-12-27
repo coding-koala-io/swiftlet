@@ -386,7 +386,7 @@ def assemble(upstream_dir=None, adlist_overlay=True, tree_dir=None):
         man["platform"] = PLATFORM      # read by make_base.py (absent = win)
     (src / "manifest.json").write_text(json.dumps(man, indent=1), encoding="utf-8")
     shutil.copyfile(ROOT / "adlist/adfilter.extra.txt", pkg / "adfilter.extra.txt")
-    for n in ("make.py", "make_base.py", "adlist.py", "adlist-sources.json", "clear-startup-cache.ps1"):
+    for n in ("make.py", "make_base.py", "adlist.py", "adlist-sources.json", "clear-startup-cache.ps1", "move.py", "move.ps1"):
         shutil.copyfile(TOOLS / "pack" / n, pkg / n)
     files = {f.relative_to(pkg).as_posix(): sha(f.read_bytes()) for f in sorted(pkg.rglob("*")) if f.is_file()}
     (pkg / "package.json").write_text(json.dumps({
@@ -787,12 +787,13 @@ def cmd_package():
     out.mkdir(parents=True)
     shutil.copytree(pkg, out / "package")
     if PLATFORM == "win":
-        for n in ("install.ps1", "uninstall.ps1", "Swiftlet.cmd", "Swiftlet update.cmd"):
+        for n in ("install.ps1", "uninstall.ps1", "Swiftlet.cmd", "Swiftlet update.cmd",
+                  "Swiftlet move from Firefox.cmd"):
             shutil.copyfile(TOOLS / "pack/win" / n, out / n)
         shutil.copyfile(ROOT / "patches/16-brand/files/loose/browser/chrome/icons/default/brand-window.ico",
                         out / "Swiftlet.ico")
     else:
-        for n in ("install.sh", "update.sh", "uninstall.sh", "swiftlet", "swiftlet.desktop"):
+        for n in ("install.sh", "update.sh", "uninstall.sh", "move-from-firefox.sh", "swiftlet", "swiftlet.desktop"):
             shutil.copy2(TOOLS / "pack/linux" / n, out / n)
     for n in ("README.md", "LICENSE", "THIRD-PARTY.md", "CHANGELOG.md", "SECURITY.md"):
         shutil.copyfile(ROOT / n, out / n)
@@ -804,7 +805,7 @@ def cmd_package():
             for p in files:
                 z.write(p, f"{name}/{p.relative_to(out).as_posix()}")
     else:
-        run = {"install.sh", "update.sh", "uninstall.sh", "swiftlet", "package/source/swiftlet-agent"}
+        run = {"install.sh", "update.sh", "uninstall.sh", "move-from-firefox.sh", "swiftlet", "package/source/swiftlet-agent"}
         for p in [out, *out.rglob("*")]:
             os.chmod(p, 0o755 if p.is_dir() or p.relative_to(out).as_posix() in run else 0o644)
         arc = dist / f"{name}.tar.xz"

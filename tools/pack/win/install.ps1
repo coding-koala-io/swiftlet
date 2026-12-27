@@ -141,6 +141,7 @@ $NAME = "Swiftlet"
 $DEFAULT_TARGET = Join-Path $env:LOCALAPPDATA $NAME
 $START_CMD = "$NAME.cmd"
 $UPDATE_CMD = "$NAME update.cmd"
+$MOVE_CMD = "$NAME move from Firefox.cmd"
 $ICON = "$NAME.ico"
 $LINK = "$NAME.lnk"
 # The browser's Windows taskbar identity (AppUserModelID), the same rule as
@@ -333,7 +334,7 @@ $FULL = [System.Security.AccessControl.FileSystemRights]::FullControl
 
 # ------------------------------------------------------------------ checks
 $Source = Get-FullPath $Source
-foreach ($f in @($START_CMD, $UPDATE_CMD, $UNINSTALL, $ICON, "package\make.py", "package\adlist.py", "package\package.json", "package\clear-startup-cache.ps1")) {
+foreach ($f in @($START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "package\move.py", "package\move.ps1", "package\make.py", "package\adlist.py", "package\package.json", "package\clear-startup-cache.ps1")) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source $f))) { Stop-Install "$Source\$f is missing; unpack the whole release again." }
 }
 # 1. The Firefox version first: this release is made for exactly one version.
@@ -471,7 +472,7 @@ try {
     # until make.py has built and checked the new one (it switches only at the end).
     Invoke-Checked $icacls @($Target, "/grant", "*$($me.Value):(OI)(CI)M", "/Q")
     $opened = $true
-    foreach ($old in @("python", "package", "work", $START_CMD, $UPDATE_CMD, $UNINSTALL, $ICON, "shortcuts.txt",
+    foreach ($old in @("python", "package", "work", $START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "shortcuts.txt",
                        "profile-folder.txt", "firefox-folder.txt")) {
       $p = Join-Path $Target $old
       if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
@@ -482,7 +483,7 @@ try {
     $opened = $true
     $madeTarget = $true
   }
-  foreach ($f in @($START_CMD, $UPDATE_CMD, $UNINSTALL, $ICON)) {
+  foreach ($f in @($START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON)) {
     Copy-Item -LiteralPath (Join-Path $Source $f) -Destination $Target
   }
   # The build package (no compiled Python files).
@@ -581,6 +582,7 @@ foreach ($lnk in $links) {
 
 Write-Host "OK: $NAME is installed in $Target (you can run it but not change it; only an update changes it). Profile: $ProfileDir."
 Write-Host "Start $NAME with `"$startCmd`"$(if ($links) { ' or the ' + $NAME + ' shortcut' }). Update it with `"$(Join-Path $Target $UPDATE_CMD)`"."
+Write-Host "Copy your Firefox profiles into it with `"$(Join-Path $Target $MOVE_CMD)`"."
 Write-Host "Remove it with `"$(Join-Path $Target $UNINSTALL)`" (keeps the profile unless -RemoveProfile)."
 Write-Host "AI apps (Claude Code, Codex, Antigravity) control $NAME through $Target\firefox\swiftlet-agent.exe;"
 Write-Host "connect each one to that file again (README.md says how)."

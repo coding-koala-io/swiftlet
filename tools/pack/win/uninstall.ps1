@@ -23,7 +23,8 @@ What it removes:
   - with -RemoveProfile only: the profile folder named in
     <Target>\profile-folder.txt, only if install.ps1 made it (its own marker
     file). Without -RemoveProfile the profile is kept (bookmarks, settings,
-    logins) and a later install uses it again.
+    logins) and a later install uses it again. Profiles copied from Firefox
+    ("<profile> from Firefox") are always kept; their shortcuts are removed.
 It stops before removing anything when a program of <Target> runs or the
 profile is in use, or when a folder was not made by install.ps1.
 Folders are removed with rmdir, which removes a link inside them as a link
@@ -101,8 +102,12 @@ function Test-OurFolder([string] $path, [string] $marker, [string[]] $userRights
   return "its permissions are not the ones install.ps1 sets: $($e.Entries -join ', ')"
 }
 
+# Through the Explorer shell: WScript.Shell cannot open a name with letters outside the PC's code page.
 function Get-LinkTarget([string] $lnk) {
-  try { return (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath } catch { return $null }
+  try {
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $lnk))
+    return $folder.ParseName((Split-Path -Leaf $lnk)).GetLink.Path
+  } catch { return $null }
 }
 
 # rmdir /s /q removes a junction or link inside as a link, never its target.
@@ -144,7 +149,12 @@ if (-not $StartMenuDir) { $StartMenuDir = [Environment]::GetFolderPath([Environm
 $candidates = @()
 $sf = Join-Path $Target "shortcuts.txt"
 if (Test-Path -LiteralPath $sf) { $candidates += @(Get-Content -LiteralPath $sf | Where-Object { $_.Trim() }) }
-foreach ($d in @($DesktopDir, $StartMenuDir)) { if ($d) { $candidates += (Join-Path $d $LINK) } }
+foreach ($d in @($DesktopDir, $StartMenuDir)) {
+  if (-not $d) { continue }
+  $candidates += (Join-Path $d $LINK)
+  # The profiles copied from Firefox (move.ps1) have their own "<NAME> <profile>" shortcuts.
+  if (Test-Path -LiteralPath $d) { $candidates += @(Get-ChildItem -LiteralPath $d -Filter "$NAME *.lnk" -File | ForEach-Object { $_.FullName }) }
+}
 $startCmd = Join-Path $Target $START_CMD
 $seen = @{}
 $links = @()
@@ -189,6 +199,9 @@ if ($ProfileDir -and (Test-Path -LiteralPath $ProfileDir)) {
   } else {
     Write-Host "kept $ProfileDir (your bookmarks and settings; -RemoveProfile removes it, or install again to use it)"
   }
+}
+if ($ProfileDir -and (Test-Path -LiteralPath "$ProfileDir from Firefox")) {
+  Write-Host "kept $ProfileDir from Firefox (the profiles you copied from Firefox, with their passwords; delete that folder if you do not need them)"
 }
 Write-Host "OK: $NAME is uninstalled."
 exit 0

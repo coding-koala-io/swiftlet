@@ -33,6 +33,13 @@ done
 # only our own files: the start command and menu entry must still be the ones we wrote
 grep -q "$HERE/firefox/firefox" "$LAUNCHER" 2>/dev/null && rm -f "$LAUNCHER"
 grep -q "$LAUNCHER" "$DESKTOP" 2>/dev/null && rm -f "$DESKTOP"
+# the start commands and menu entries of profiles copied from Firefox (move-from-firefox.sh)
+for f in "$LAUNCHER"-*; do
+  grep -q "$HERE/firefox/firefox" "$f" 2>/dev/null || continue
+  d="$(dirname "$DESKTOP")/$(basename "$f").desktop"
+  grep -qF "\"$f\"" "$d" 2>/dev/null && rm -f "$d"
+  rm -f "$f"
+done
 for s in 16 32 48 64 128; do
   f="$ICONS/${s}x$s/apps/swiftlet.png"
   [ -f "$f" ] && cmp -s "$f" "$HERE/firefox/browser/chrome/icons/default/brand-window$s.png" && rm -f "$f"
@@ -42,6 +49,7 @@ if [ "$RMPROFILE" = 1 ] && [ -n "$PROFILE" ] && [ -d "$PROFILE" ]; then
 else
   echo "kept the profile $PROFILE (remove it with --remove-profile)"
 fi
+[ -d "$PROFILE from Firefox" ] && echo "kept $PROFILE from Firefox (the profiles you copied from Firefox, with their passwords; delete that folder if you do not need them)"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname "$DESKTOP")" 2>/dev/null || true
 chmod -R u+w "$HERE"
 rm -rf "$HERE"

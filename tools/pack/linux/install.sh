@@ -113,7 +113,7 @@ failed() { echo "STOPPED: $*"; chmod -R u+w "$NEW" 2>/dev/null; rm -rf "$NEW"
            [ -e "$PREFIX" ] && echo "The Swiftlet that was installed before stays as it was."; exit 1; }
 cp -a "$HERE/package" "$NEW/package"
 find "$NEW/package" -name __pycache__ -type d -prune -exec rm -rf {} +
-for f in update.sh uninstall.sh README.md LICENSE THIRD-PARTY.md; do
+for f in update.sh uninstall.sh move-from-firefox.sh README.md LICENSE THIRD-PARTY.md; do
   [ -f "$HERE/$f" ] && cp "$HERE/$f" "$NEW/$f"
 done
 chmod 755 "$NEW"/*.sh
@@ -146,6 +146,8 @@ mv "$NEW" "$PREFIX"
 # 4. profile: Swiftlet's own, never Mozilla Firefox's
 mkdir -p "$PROFILE"
 chmod 700 "$PROFILE"
+# compiled scripts of the browser that was here before (also in profiles copied from Firefox)
+rm -rf "$PROFILE/startupCache" "$PROFILE from Firefox"/*/startupCache
 
 # 5. start command, menu entry, icons
 sed -e "s#@PROGRAM@#$PREFIX#g" -e "s#@PROFILE@#$PROFILE#g" "$HERE/swiftlet" > "$BIN/swiftlet.new"
@@ -164,4 +166,5 @@ command -v gtk-update-icon-cache >/dev/null && [ -f "$ICONS/index.theme" ] && gt
 
 echo "OK: Swiftlet installed in $PREFIX, profile $PROFILE"
 echo "Start it from the menu (Swiftlet) or with: $BIN/swiftlet"
+echo "Copy your Firefox profiles into it with: $PREFIX/move-from-firefox.sh"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on PATH; start it with the full path or add $BIN to PATH." ;; esac
