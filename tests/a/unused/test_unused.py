@@ -153,9 +153,14 @@ await addon.uninstall(); shut();
 """
 WINDOWS = """
 OpenBrowserWindow({private: true});
-r.private = await until(() => { for (const w of Services.wm.getEnumerator("navigator:browser")) {
+r.private = await until(async () => { for (const w of Services.wm.getEnumerator("navigator:browser")) {
   if (!PrivateBrowsingUtils.isWindowPrivate(w) || !w.gBrowser) continue; const b = w.gBrowser.selectedBrowser;
-  if (b.currentURI.spec == "about:privatebrowsing" && !b.webProgress.isLoadingDocument) return true; } return false; });
+  // the page marks itself when it has all its answers; closed before that, the browser logs an error
+  if (b.currentURI.spec == "about:privatebrowsing" && !b.webProgress.isLoadingDocument && await new Promise(res => {
+    const mm = b.messageManager, got = m => { mm.removeMessageListener("test:settled", got); res(m.data); };
+    mm.addMessageListener("test:settled", got);
+    mm.loadFrameScript("data:,sendAsyncMessage('test:settled', ['PrivateBrowsingRenderComplete', 'SearchBannerInitialized']" +
+      ".every(a => content.document.documentElement.hasAttribute(a)))", false); })) return true; } return false; });
 for (const w of Services.wm.getEnumerator("navigator:browser")) if (PrivateBrowsingUtils.isWindowPrivate(w)) w.close();
 r.library = {};
 for (const view of ["History", "AllBookmarks", "Downloads"]) {

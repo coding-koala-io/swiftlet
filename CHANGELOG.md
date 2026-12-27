@@ -1,6 +1,8 @@
 # Changes
 
-## 0.1.2 (not released yet)
+## 0.2.0
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.1.1.
 
 - Move from Firefox: a small window lists your Firefox profiles; tick the ones you want and each
   becomes a Swiftlet profile with its own icon, with passwords, bookmarks, history, sign-ins, add-ons and
