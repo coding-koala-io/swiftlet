@@ -10,10 +10,67 @@ Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and le
 time, blocks ads, and has a built-in AI control that an AI app on your own computer can use, but
 only when you turn it on.
 
-![Swiftlet showing its own project page](docs/images/page-light.png)
+![Swiftlet with its slim bars on a shop page](docs/images/hero.png)
 
 Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
 `swiftlet-0.2.0-windows-x64.zip`, `swiftlet-0.2.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+
+## The main features in pictures
+
+The shop in these pictures is made up. The AI app "Demo AI app" is our test program; it uses Swiftlet
+the same way Claude Code or Codex does. Window pictures leave out open menus, so the menu and the
+question were placed back where they were open.
+
+### An AI app can use the browser, and you see everything it does
+
+**1. Connect it with one click.** The AI control button lists the AI apps on your computer. It is off
+until you turn it on.
+
+![The AI control menu: a Connect button for each AI app, How AI sees this page, Check this site, Turn on AI control](docs/images/ai-menu.png)
+
+**2. It works in its own tab.** Here it filled in a checkout form. The purple frame and the bar at the
+top show that an AI is at work; **Stop** ends it at once. AI tabs have their own cookies, so
+the AI is not signed in to your accounts.
+
+![An AI app filling in a checkout form in its own tab, with a purple frame, a Stop button and Show AI tab](docs/images/ai-working.png)
+
+**3. It asks before it pays or sends.** The AI pressed "Pay now", and Swiftlet asks you first. No
+answer means no.
+
+![Swiftlet asks: Demo AI app wants to send the form Pay now. Don't allow, or Allow once](docs/images/ai-asks.png)
+
+**4. You can look back at every step.** The list shows each action and its result; here the payment was
+refused. What the AI typed is not stored.
+
+![The list What the AI did, with the refused payment in red](docs/images/ai-activity.png)
+
+### See a page the way an AI sees it
+
+Text with links and buttons instead of a picture, and how long it is.
+
+![How AI sees this page: a brewing guide as plain text, 122 words](docs/images/ai-view.png)
+
+### Check a site
+
+What is broken, what to improve and how: search engines, AI search, accessibility, security and speed.
+
+![A site check report: 0 broken, 5 to improve, 6 fine](docs/images/site-check.png)
+
+### Keep a whole page with a bookmark
+
+The page stays readable when the site is gone.
+
+![The Bookmarks page showing a kept page](docs/images/kept-pages.png)
+
+### Bring everything from Firefox
+
+Passwords, bookmarks, history, website sign-ins, add-ons and open tabs, for each of your profiles.
+
+![The page that lists your Firefox profiles, each with a Copy button](docs/images/import.png)
+
+### Dark mode
+
+![A shop page and the AI control menu in dark mode](docs/images/dark.png)
 
 ## What it is, and what it is not
 
@@ -162,8 +219,6 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
    **Firefox: everything**. Click **Import**.
 3. A page lists your Firefox profiles with size and last use. Click **Copy** (or **Copy all**),
    then **Open it**.
-
-![The page that lists your Firefox profiles](docs/images/import.png)
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
 `%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.
