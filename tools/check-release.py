@@ -187,11 +187,13 @@ def make_fingerprints(out, folders):
                             if len(l.strip()) >= MIN_LINE:
                                 lines.add(sha(l.strip().encode())[:16])
     # Mozilla's licence header and the SVG namespace line are in our own pictures too
+    # and one setting's ordinary CSS line, which stands in one picture, is in style files too
     common = {sha(l.encode())[:16] for l in (
         "<!-- This Source Code Form is subject to the terms of the Mozilla Public",
         "- License, v. 2.0. If a copy of the MPL was not distributed with this",
         "- file, You can obtain one at http://mozilla.org/MPL/2.0/. -->",
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">")}
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">",
+        "@media -moz-pref(\"browser.nova.enabled\") {")}
     rec = {"about": "Hashes (sha256) of Mozilla's official files and pictures, and 16-digit hashes of the "
                     "lines of its SVG pictures, made from the official Firefox folders by "
                     "tools/check-release.py --make-fingerprints. Hashes only: no Mozilla content.",
