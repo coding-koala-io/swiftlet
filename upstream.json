@@ -123,6 +123,7 @@
    "browser/components/enterprisepolicies/content/aboutPolicies.html": "f256fadd77d3bc4b635c459f288bd452553a4af5c0f5a84ed0c3072ac19b03fa",
    "browser/components/enterprisepolicies/content/aboutPolicies.js": "706338c42eb79943edad3337d1b0538fc5bd8c0955d6ab20c97e8f5f112a9e4a",
    "browser/components/installerprefs/InstallerPrefs.sys.mjs": "9fd269572f57e8ea837681f11092a68dcabb86084c3893271b7bbb08600c5bf4",
+   "browser/components/migration/MigrationWizardChild.sys.mjs": "1b8a15399df3033e147cf33fa371ba165983dedffa6e068aa7707b6e0b442050",
    "browser/components/migration/MigrationWizardParent.sys.mjs": "60310f4aa6ecf5406d9bff92efd74307ca17b3e6f70ddc6026a962badbe00bc9",
    "browser/components/migration/content/migration-wizard-constants.mjs": "2cded81cfc5a2c39eeba2ca7d796155128f4820ecc62dc753dc510618ce41400",
    "browser/components/migration/content/migration-wizard.mjs": "b3bd9bc8a574296a3433a7016eee090f924e12c5540e9819ef45d06a3d517337",

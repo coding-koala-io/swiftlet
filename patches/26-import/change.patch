@@ -47,10 +47,10 @@ index 87366ff96610347fada2e85b7c41b4a626d48075..249bd3e473ec3c5a7bb94b2da4a165d4
      }
 diff --git a/browser/components/firefoximport/FirefoxImport.sys.mjs b/browser/components/firefoximport/FirefoxImport.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..5a9a12ed93d87d4f1dc52819e4cfd226ff664995
+index 0000000000000000000000000000000000000000..aff73337d85a2c158c18ec7ee64da9a17e6e7963
 --- /dev/null
 +++ b/browser/components/firefoximport/FirefoxImport.sys.mjs
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,263 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -233,7 +233,9 @@ index 0000000000000000000000000000000000000000..5a9a12ed93d87d4f1dc52819e4cfd226
 +      }
 +      return text;
 +    };
-+    const [out, err] = await Promise.all([read(proc.stdout), read(proc.stderr), proc.stdin.close()]);
++    // (a program that has ended already has no input left to close)
++    proc.stdin.close().catch(() => {});
++    const [out, err] = await Promise.all([read(proc.stdout), read(proc.stderr)]);
 +    await proc.wait();
 +    const last = out.trim().split(/\r?\n/).pop();
 +    try {
@@ -711,6 +713,23 @@ index 0000000000000000000000000000000000000000..72daa6f49af16a969075886b1f55b270
 +MOZ_SRC_FILES += [
 +    "FirefoxImport.sys.mjs",
 +]
+diff --git a/browser/components/migration/MigrationWizardChild.sys.mjs b/browser/components/migration/MigrationWizardChild.sys.mjs
+index 101aa66f59936b45bb54d5d0c5df518f842c5c27..42080e8b6358ead88f8401928fab0c3389fedbf2 100644
+--- a/browser/components/migration/MigrationWizardChild.sys.mjs
++++ b/browser/components/migration/MigrationWizardChild.sys.mjs
+@@ -63,7 +63,11 @@ export class MigrationWizardChild extends JSWindowActorChild {
+   ) {
+     let migrators = await this.sendQuery("GetAvailableMigrators");
+     let hasBrowserMigrators = migrators.some(migrator => {
+-      return migrator.type == MigrationWizardConstants.MIGRATOR_TYPES.BROWSER;
++      // Swiftlet: "Firefox: everything" counts too (a Firefox may be the only one).
++      return (
++        migrator.type == MigrationWizardConstants.MIGRATOR_TYPES.BROWSER ||
++        migrator.type == MigrationWizardConstants.MIGRATOR_TYPES.EVERYTHING
++      );
+     });
+     let hasFileMigrators = migrators.some(migrator => {
+       return migrator.type == MigrationWizardConstants.MIGRATOR_TYPES.FILE;
 diff --git a/browser/components/migration/MigrationWizardParent.sys.mjs b/browser/components/migration/MigrationWizardParent.sys.mjs
 index 18b5129936d9865422f7cd2d77a6aff9a9e75439..1b9be78e95079071bc4e45219e263e71cf5c885d 100644
 --- a/browser/components/migration/MigrationWizardParent.sys.mjs
@@ -794,7 +813,7 @@ index be1f220d5e45169ceb87e601a1da5d639f2ed760..76323e0e179da1f8bda7639b44d6e03f
      if (this.hasAttribute("option-expander-title-string")) {
        let optionString = this.getAttribute("option-expander-title-string");
 diff --git a/browser/components/moz.build b/browser/components/moz.build
-index 29e21ef27cf4c0fdc1ef330e5fd2f71c8747946c..69bc942347baf9e2e2d27ba15cf52bf3297bffed 100644
+index a81cc09bff3b2ac44fd8fb340e6511bb81145d70..7434a0cee8e8c5b110967c5dd14df5c9e7319ae9 100644
 --- a/browser/components/moz.build
 +++ b/browser/components/moz.build
 @@ -26,6 +26,7 @@ DIRS += [

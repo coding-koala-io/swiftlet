@@ -215,8 +215,11 @@ try:
 
     # ---- a Swiftlet folder laid out as the installers lay it out
     target.mkdir()
-    link(target / "firefox", build)
-    links.append(target / "firefox")
+    if WIN:
+        link(target / "firefox", build)
+        links.append(target / "firefox")
+    else:   # a real folder, as install.sh makes it: Linux names a linked program by its real place
+        shutil.copytree(build, target / "firefox", symlinks=True)
     pkg = target / "package"
     (pkg / "patches").mkdir(parents=True)
     for n in ("move.py", "move.ps1"):
@@ -256,6 +259,13 @@ try:
     try:
         sw.start()
         sw.wait_for_idle_startup()
+        # As on a PC whose only other browser is Firefox: the window must still open with our choice.
+        r = js(sw, r"""
+const { MigrationUtils } = ChromeUtils.importESModule("moz-src:///browser/components/migration/MigrationUtils.sys.mjs");
+Object.defineProperty(MigrationUtils, "availableMigratorKeys", { configurable: true, get: () => [] });
+return MigrationUtils.availableMigratorKeys.length;
+""")
+        check("(no other browser is offered to the import window)", r == 0, r)
         r = js(sw, r"""
 const w = W();
 w.openPreferences("paneGeneral");
@@ -360,7 +370,7 @@ return { message: message() };
                 break
             time.sleep(0.1)
         opened = found[0] if found else None
-        check("Open it starts Swiftlet with the copy", opened is not None and pathlib.Path(opened.exe()).name.lower() == EXE.lower())
+        check("Open it starts Swiftlet with the copy", opened is not None and pathlib.Path(opened.exe()).name.lower() in (EXE.lower(), "firefox-bin"))   # Linux: firefox-bin
         lock = copy / ("parent.lock" if WIN else ".parentlock")
         for _ in range(300):
             if lock.exists() or not opened:
