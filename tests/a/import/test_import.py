@@ -222,6 +222,10 @@ try:
     finally:
         f.close()
         (work / "user.js").unlink(missing_ok=True)
+    # The remote-control port of this test must not come along: a browser that Swiftlet starts inherits
+    # remote control here (never outside a test), and closes itself when that port is taken. 0: any free port.
+    text = (work / "prefs.js").read_text(encoding="utf-8")
+    (work / "prefs.js").write_text(re.sub(r'(user_pref\("marionette\.port", )\d+', r"\g<1>0", text), encoding="utf-8", newline="")
     check("made-up profile made with the official Firefox", isinstance(made, dict) and "error" not in made and made.get("defaults"), made)
     with contextlib.closing(sqlite3.connect(work / "places.sqlite")) as c:
         there = c.execute("SELECT count(*) FROM moz_bookmarks WHERE title = 'Made-up bookmark'").fetchone()[0]
@@ -399,10 +403,14 @@ return { message: message() };
                 break
             time.sleep(0.1)
         time.sleep(3)
-        for p in [opened, *opened.children(recursive=True)] if opened else []:
+        running = browsers_with(copy)      # looked up again: one that ends by itself is a failure
+        check("it keeps running", len(running) >= 1)
+        for b in running:
             with contextlib.suppress(psutil.NoSuchProcess):   # a helper process ends by itself with the main one
-                p.kill()
-        psutil.wait_procs([opened] if opened else [], timeout=20)
+                for p in [b, *b.children(recursive=True)]:
+                    with contextlib.suppress(psutil.NoSuchProcess):
+                        p.kill()
+        psutil.wait_procs(running, timeout=20)
         opened = None
 
         r = js(sw, r"""
