@@ -1131,7 +1131,8 @@ index 79ef07e055a72038cbccaf3e6dca18d76f8d80ae..6a5985bfcf382093eaacd6e909e6e17f
        #list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 0.6rem; padding: 0.5rem; border-radius: 4px; cursor: pointer; }
        #list button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 @@ -31,19 +33,25 @@
-       #list img { width: 16px; height: 16px; margin-top: 0.15rem; }
+-      #list img { width: 16px; height: 16px; margin-top: 0.15rem; }
++      #list img { width: 16px; height: 16px; margin-top: 0.15rem; -moz-context-properties: fill; fill: currentColor; }
        #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
        #list .where { grid-column: 2; font-size: 0.85em; }
 -      main { height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 1rem 1.5rem 3rem; }
