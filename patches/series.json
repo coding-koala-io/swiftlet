@@ -1131,5 +1131,22 @@
     "sha256": "228d6d0d58d5260f7d898c1ffecdc4302571aecc892559418f32f00312f8c8ff"
    }
   ]
+ },
+ {
+  "name": "aitidy",
+  "dir": "patches/32-aitidy",
+  "sha256": "3033a1116fa9d688f49b0f7fe285ddf68c90058cf00a7c76e896b4702db84807",
+  "came_from": "aitidy, 28 Dec 2026 (UI review of 28 Dec 2026, AI part)",
+  "group": "ai",
+  "purpose": "AI part of the UI review of 28 Dec 2026: the question before a risky action says who wants to press what on which site and one plain reason, no amount; the AI menu shows per state only what matters (no Connect, This page or switch while an AI works); the bar is calm unless an answer is needed; plain verbs, results and site names in the menu and the history; about:ai-control with the easiest way first, manual set-up folded away, shorter limits that keep every warning, the shared page look and no flicker; no address-bar container label for AI tabs.",
+  "achieves": "Fewer words and choices while an AI works, the same safety: the question, its default, timeout and keyboard, Stop, the frame, the separate cookies and what is asked are unchanged.",
+  "tests": [
+   "a.ai.xpcshell",
+   "a.ai.setup",
+   "a.ai.e2e",
+   "a.ai.pageview",
+   "a.ai.menu",
+   "a.ai.toolnames"
+  ]
  }
 ]

@@ -7,7 +7,7 @@
 // Exit code = number of failures.
 import fs from "node:fs";
 import http from "node:http";
-import { Helper, PORT, startBrowser } from "./lib.mjs";
+import { Helper, PORT, personSteps, startBrowser } from "./lib.mjs";
 
 let bad = 0;
 const check = (name, ok, detail = "") => {
@@ -103,7 +103,7 @@ try {
   check("a hostile page cannot fake the accessibility check", /Pictures without a text/.test(trusted(evil.text)), evil.text);
   check("a hostile page's words stay in the page-text part", !evil.isError && !/EVILWORDS/.test(trusted(evil.text)) && (evil.text.match(/<\/untrusted-web-content>/g) ?? []).length == 1, evil.text);
 
-  const personReply = (await h.call("rig_sitecheck_person", { url: `${L}/bad`, other: "about:blank", ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) })).text;
+  const personReply = await personSteps(h, "rig_sitecheck_person", { url: `${L}/bad`, other: "about:blank", ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) });
   if (!personReply.startsWith("{")) console.log(personReply, h.err.slice(-1500), fs.existsSync(b.out ?? "") ? fs.readFileSync(b.out, "utf8").slice(-1500) : "");
   const person = JSON.parse(personReply);
   check("menu: the item is there, and off on pages that are not web pages", person.item == "Check this site" && person.offElsewhere === true, JSON.stringify({ ...person, text: "" }).slice(-600));

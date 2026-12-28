@@ -187,7 +187,8 @@ step("the approval question appeared once", result.prompts?.length == 1, JSON.st
 step("the page showed 'waiting for your answer' meanwhile",
   [result.prompts?.[0]?.pageState, result.prompts?.[0]?.pageStateAfterShot].includes("asking"),
   `${result.prompts?.[0]?.pageState} then ${result.prompts?.[0]?.pageStateAfterShot} after ${result.prompts?.[0]?.askingSeenAfterMs} ms`);
-step("the call is in the activity list", result.activityRow?.includes("tabs_list") && result.activityRow?.includes("Stand-in app"), JSON.stringify(result.activityRow));
+// One app in the list: no App column; the action in plain words.
+step("the call is in the activity list", result.activityRow?.includes("Looked at its tabs") && !result.activityRow?.includes("Stand-in app"), JSON.stringify(result.activityRow));
 step("the app shows a last-use time and 'allowed'", /Last used/.test(result.lastUsed ?? "") && result.stateAfterApproval == "allowed", `${result.lastUsed} / ${result.stateAfterApproval}`);
 step("Remove deleted the key file", result.tokenFileAfterRemove === false);
 step(
