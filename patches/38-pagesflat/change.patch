@@ -159,10 +159,30 @@ index dfdde6482f67beca7f87f523811cb34152f3f07c..b6a91f3ca76b4e8fc08695ce13dec1c8
      if (!p.main && p.plain) {
        act.append(button(`main-${index}`, "Use it as my main Swiftlet", () => makeMain(index)));
 diff --git a/browser/components/preferences/config/about-firefox.mjs b/browser/components/preferences/config/about-firefox.mjs
-index 0c879851d46196abe535703d116948ed3011cb96..69331e7421f19021e4cad7f46510488ea13df409 100644
+index 0c879851d46196abe535703d116948ed3011cb96..e37fcae91ec6b069d0b81ad1ad5a42f891ca63f4 100644
 --- a/browser/components/preferences/config/about-firefox.mjs
 +++ b/browser/components/preferences/config/about-firefox.mjs
-@@ -472,6 +472,8 @@ Preferences.addSetting({
+@@ -200,7 +200,9 @@ Preferences.addSetting(
+ Preferences.addSetting({
+   id: "updateAppInfo",
+   getControlConfig(config) {
+-    let version = AppConstants.MOZ_APP_VERSION_DISPLAY;
++    let version = Services.prefs
++      .getDefaultBranch("")
++      .getStringPref("swiftlet.version", AppConstants.MOZ_APP_VERSION_DISPLAY);
+     let distribution;
+     let distributionId;
+     let releaseNotesURL = "";
+@@ -271,6 +273,8 @@ Preferences.addSetting({
+ });
+ Preferences.addSetting({
+   id: "showUpdateHistory",
++  // Swiftlet: the updater is off, so its history is always empty; "What's new" has the releases.
++  visible: () => UpdatesHelpers.showUpdatesInstallation,
+   deps: ["disableShowUpdateHistory"],
+   disabled: deps => deps.disableShowUpdateHistory.locked,
+   onUserClick: () => UpdatesHelpers.showUpdates(),
+@@ -472,6 +476,8 @@ Preferences.addSetting({
  });
  Preferences.addSetting({
    id: "supportShareIdeas",
@@ -171,6 +191,17 @@ index 0c879851d46196abe535703d116948ed3011cb96..69331e7421f19021e4cad7f46510488e
  });
  
  // Firefox newsletter settings
+@@ -587,7 +593,9 @@ SettingGroupManager.registerGroups({
+             id: "supportGetHelp",
+             l10nId: "support-get-help",
+             control: "moz-box-link",
+-            supportPage: "preferences",
++            controlAttrs: {
++              href: Services.urlFormatter.formatURLPref("app.support.baseURL"),
++            },
+           },
+           {
+             id: "supportShareIdeas",
 diff --git a/browser/components/preferences/config/account-sync.mjs b/browser/components/preferences/config/account-sync.mjs
 index 95f4fc4cab96e15c48835bdf2bcdb81514480442..b827cdedeb4c5c6a0b790fae7c6f697a3df852ab 100644
 --- a/browser/components/preferences/config/account-sync.mjs
@@ -331,6 +362,21 @@ index 89d9775ab021a1b380e085637c6125f06e916546..4fdc5ba03ea33e421c6965b8be157068
 +.status-image {
 +  display: none;
 +}
+diff --git a/browser/components/preferences/widgets/update-state/update-state.mjs b/browser/components/preferences/widgets/update-state/update-state.mjs
+index 8206f07366022721fa031ba64c18cef57eb4a3bd..eaca725dc93116f584aaf2a6e6d92d5ae74890c9 100644
+--- a/browser/components/preferences/widgets/update-state/update-state.mjs
++++ b/browser/components/preferences/widgets/update-state/update-state.mjs
+@@ -57,9 +57,8 @@ const updateStatusToMetadata = {
+     buttonAction: "check",
+   },
+   policyDisabled: {
++    // Swiftlet: the line says how to update; no greyed-out button beside it.
+     l10nId: "settings-update-policy-disabled",
+-    buttonL10nId: "update-checkForUpdatesButton",
+-    buttonDisabled: true,
+   },
+   noUpdatesFound: {
+     l10nId: "settings-update-no-updates-found",
 diff --git a/browser/locales/en-US/browser/aboutLogins.ftl b/browser/locales/en-US/browser/aboutLogins.ftl
 index 511ade9d460b337860c1f3be523377518ddda487..ad2c2c125528904756b8963924fcb104e5422ebf 100644
 --- a/browser/locales/en-US/browser/aboutLogins.ftl
@@ -351,6 +397,21 @@ index 511ade9d460b337860c1f3be523377518ddda487..ad2c2c125528904756b8963924fcb104
  
  ## Login
  
+diff --git a/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl b/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
+index f23f1b5aab147909c4e5a752c86b5dd0ecbdcad2..dde173bd00e5924d3933090cdfd241a068f95692 100644
+--- a/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
++++ b/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
+@@ -64,8 +64,8 @@ about-private-browsing-felt-privacy-v1-info-link = Who might be able to see my a
+ # "You're off the record" is an English idiom meant to communicate that you
+ # are not being recorded. If there is not a comparable phrase in the locale,
+ # fall back to "Your browsing will be deleted"
+-about-private-browsing-nova-info-header = You’re off the record
+-about-private-browsing-nova-info-subheader2 = We’ll erase every search and sign-in when you close all your Private Windows. { -brand-short-name }’s built-in protections are on here too, like blocking trackers.
++about-private-browsing-nova-info-header = Private window
++about-private-browsing-nova-info-subheader2 = When you close all private windows, { -brand-short-name } deletes their history, cookies and site data.
+ about-private-browsing-nova-info-body = Closing all your Private Windows deletes your cookies, history, and site data.
+ about-private-browsing-nova-info-link = Who might still be able to see my activity?
+ about-private-browsing-private-window-basics-link = Private Window basics
 diff --git a/browser/locales/en-US/browser/aboutSessionRestore.ftl b/browser/locales/en-US/browser/aboutSessionRestore.ftl
 index ddb7f962384211764e53341fdc4ee79206d0e05a..8563eed0b5d9cfd8de336ec011296904d9517286 100644
 --- a/browser/locales/en-US/browser/aboutSessionRestore.ftl
@@ -399,7 +460,7 @@ index ddb7f962384211764e53341fdc4ee79206d0e05a..8563eed0b5d9cfd8de336ec011296904
  ## The following strings are used in about:welcomeback
  
 diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
-index 0c9b77ea1420e9350ec9bcd19d65c83e11e70644..714c82886f5932b3b5f59d642366f0b9f3773cce 100644
+index 0c9b77ea1420e9350ec9bcd19d65c83e11e70644..eb5561eb3525ff09c12fc0a0ea7ea5bf5eabbb4f 100644
 --- a/browser/locales/en-US/browser/preferences/preferences.ftl
 +++ b/browser/locales/en-US/browser/preferences/preferences.ftl
 @@ -53,8 +53,8 @@ category-list =
@@ -413,6 +474,15 @@ index 0c9b77ea1420e9350ec9bcd19d65c83e11e70644..714c82886f5932b3b5f59d642366f0b9
  
  pane-search-title2 = Search
    .title = Search
+@@ -761,7 +761,7 @@ update-in-progress-cancel-button = &Continue
+ 
+ support-application-heading =
+     .label = { -brand-short-name } support
+-    .description = Troubleshoot issues or share ideas with the community.
++    .description = Help and questions on the project page.
+ 
+ support-get-help =
+     .label = Get help
 @@ -888,7 +888,7 @@ network-proxy-connection-settings2 =
  ## Home Section
  
@@ -642,6 +712,81 @@ index 47ae0e36f3fdd7320caea0bfa9b0ec40e222a23e..3179ecc1d0a8eabdefd8422c4c936ae4
 +    opacity: 0;
 +  }
 +}
+diff --git a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
+index 1658360902656014351d287df0c994b99ae2b947..af515fae128f0e41948614e9246a3a5cc4fd4bad 100644
+--- a/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
++++ b/browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
+@@ -767,3 +767,57 @@ content-search-handoff-ui {
+     }
+   }
+ }
++
++/* Swiftlet (pagesflat): one plain dark page. No mask picture, no drawing behind the page, no
++   purple; the search field with the same 4px corners as the address bar. The line at the bottom
++   said the same as the one under the heading. */
++.logo-and-wordmark,
++html.private body::before,
++#info-body {
++  display: none;
++}
++
++html.private .container {
++  align-items: stretch;
++  max-width: 680px;
++}
++
++.nova-tagline {
++  font-size: var(--font-size-xlarge);
++  font-weight: var(--font-weight-semibold);
++  margin-block: clamp(var(--space-xxlarge), 12vh, 120px) var(--space-small);
++  text-align: start;
++}
++
++.nova-subheader {
++  margin-block: 0 var(--space-xlarge);
++  max-width: none;
++}
++
++.search-inner-wrapper {
++  min-width: 0;
++}
++
++content-search-handoff-ui {
++  --content-search-handoff-ui-border-radius: var(--border-radius-small);
++}
++
++html.private .info-border {
++  margin-block: var(--space-large) 0;
++  padding: 0;
++}
++
++html.private .info {
++  text-align: start;
++}
++
++@media not (prefers-contrast) {
++  html.private {
++    --background-color-canvas: #202124;
++  }
++
++  content-search-handoff-ui {
++    --content-search-handoff-ui-background-color: #2e2f33;
++    --content-search-handoff-ui-unfocused-border-color: #4a4c52;
++  }
++}
+diff --git a/browser/themes/shared/privatebrowsing/favicon.svg b/browser/themes/shared/privatebrowsing/favicon.svg
+index 3749916eb55493f967bc0e2880a870eb1bdb0cef..94f82af6c55720b5773c11d83701c3ecf0f38923 100644
+--- a/browser/themes/shared/privatebrowsing/favicon.svg
++++ b/browser/themes/shared/privatebrowsing/favicon.svg
+@@ -1,4 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 16 16"><rect width="16" height="16" fill="#fff" rx="8"/><rect width="16" height="16" fill="#764edd" rx="8"/><path fill="#000" d="M14.112 9.004c-.6 0-.907-.435-1.021-1.026-.166-.857-.454-1.667-.796-2.475-.176-.415-.498-1.37-1.029-1.478-.604-.125-1.137.2-1.826 1.582-.567 1.14-.95 1.933-.95 1.933v.008l-.39-.004h-.195s-.01 0-.01.002l-.389.004v-.008s-.383-.796-.95-1.933C5.87 4.225 5.334 3.902 4.73 4.026c-.531.11-.853 1.066-1.03 1.48-.34.807-.629 1.615-.795 2.473-.114.592-.419 1.025-1.02 1.027-.155 0-.258.16-.204.302.128.344.523.562.853.689-.148.039-.59-.05-.61.172-.016.181.446.364.57.423 1.163.56 2.234 1.565 3.61 1.387.599-.078 1.035-.5 1.525-.76a.8.8 0 0 1 .742 0c.49.26.926.682 1.525.76 1.376.178 2.446-.827 3.61-1.387.124-.06.584-.242.57-.423-.018-.22-.46-.133-.61-.172.33-.127.725-.345.853-.689a.225.225 0 0 0-.203-.302zm-9.75.294c-.017-.185.386-.327.532-.35.869-.145 2.02.194 2.3 1.094-.798.728-2.44.226-2.832-.742zm4.438.744c.28-.9 1.431-1.24 2.3-1.095.146.024.55.166.532.351-.393.968-2.035 1.472-2.832.742z"/><path fill="url(#a)" d="M14.112 9.004c-.6 0-.907-.435-1.021-1.026-.166-.857-.454-1.667-.796-2.475-.176-.415-.498-1.37-1.029-1.478-.604-.125-1.137.2-1.826 1.582-.567 1.14-.95 1.933-.95 1.933v.008l-.39-.004h-.195s-.01 0-.01.002l-.389.004v-.008s-.383-.796-.95-1.933C5.87 4.225 5.334 3.902 4.73 4.026c-.531.11-.853 1.066-1.03 1.48-.34.807-.629 1.615-.795 2.473-.114.592-.419 1.025-1.02 1.027-.155 0-.258.16-.204.302.128.344.523.562.853.689-.148.039-.59-.05-.61.172-.016.181.446.364.57.423 1.163.56 2.234 1.565 3.61 1.387.599-.078 1.035-.5 1.525-.76a.8.8 0 0 1 .742 0c.49.26.926.682 1.525.76 1.376.178 2.446-.827 3.61-1.387.124-.06.584-.242.57-.423-.018-.22-.46-.133-.61-.172.33-.127.725-.345.853-.689a.225.225 0 0 0-.203-.302zm-9.75.294c-.017-.185.386-.327.532-.35.869-.145 2.02.194 2.3 1.094-.798.728-2.44.226-2.832-.742zm4.438.744c.28-.9 1.431-1.24 2.3-1.095.146.024.55.166.532.351-.393.968-2.035 1.472-2.832.742z"/><defs><linearGradient id="a" x1="10.233" x2="10.236" y1="16.014" y2="-1.167" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset="1" stop-color="#d7bfff"/></linearGradient></defs></svg>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#f2f3f5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M1.5 5.5c2.2-1.6 4.6-1.4 6.5.2 1.9-1.6 4.3-1.8 6.5-.2 0 3.6-1.3 5.8-3.6 5.8-1.3 0-2.1-.9-2.9-1.9-.9 1-1.7 1.9-3 1.9C2.8 11.3 1.5 9.1 1.5 5.5z"/>
++  <path d="M4 7.4c.6-.5 1.5-.5 2 0M10 7.4c.6-.5 1.5-.5 2 0"/>
++</svg>
 diff --git a/browser/themes/shared/sanitizeDialog_v2.css b/browser/themes/shared/sanitizeDialog_v2.css
 index 07153c2d19685f1f8a5da94ae817402aeda47b1a..8630c843f0b209f2de59c8a9d10c28650a268782 100644
 --- a/browser/themes/shared/sanitizeDialog_v2.css
@@ -799,6 +944,19 @@ index c477a13de313d3197b617c8aa12a1d875d5ca400..755bb6f1b9f388e3071de5f326ff071f
 +    /* Swiftlet: one small corner, as every other box */
 +    --segmented-control-border-radius: var(--border-radius-small);
      --segmented-control-padding: var(--space-xsmall);
+   }
+ }
+diff --git a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+index 518b35f0a9435bb19215600d82e5f7a860fc6619..7e26bced25c3be6f9151f3805ef949d335335e1d 100644
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+@@ -69,7 +69,7 @@
+       --toggle-dot-background-color: var(--toggle-border-color);
+       --toggle-dot-background-color-hover: var(--toggle-border-color-hover);
+       --toggle-dot-background-color-active: var(--toggle-border-color-active);
+-      --toggle-dot-background-color-on-pressed: var(--background-color-box);
++      --toggle-dot-background-color-on-pressed: var(--button-text-color-primary);
+     }
    }
  }
 diff --git a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
@@ -1059,7 +1217,7 @@ index 55d55b9222b021b6541b785284d257afbbddc89d..bbef78863ac871b9dd64d02afd009a46
 +  display: none;
 +}
 diff --git a/toolkit/themes/shared/design-system/dist/tokens-shared.css b/toolkit/themes/shared/design-system/dist/tokens-shared.css
-index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..009b0e1c728feac0c0e52be90c8e3337f7fb72a8 100644
+index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..04e50b1598fdb5e928c77cb014bb365d106c8e5e 100644
 --- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
 +++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
 @@ -876,6 +876,10 @@
@@ -1073,6 +1231,33 @@ index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..009b0e1c728feac0c0e52be90c8e3337
        --color-blue-0: #ecf3f8;
        --color-blue-10: #c5eafe;
        --color-blue-20: #a2d3ff;
+@@ -1195,3 +1199,14 @@
+     }
+   }
+ }
++
++/* Swiftlet: text on filled buttons, once for the window and for pages (the platform and brand
++   token files each have their own dark value, made for a bright cyan fill). Delete buttons are
++   light red in dark, so their text stays dark there. */
++@media not (forced-colors) {
++  :root,
++  :host(.anonymous-content-host) {
++    --button-text-color-primary: var(--color-white);
++    --button-text-color-destructive: light-dark(var(--color-white), var(--color-gray-100));
++  }
++}
+diff --git a/toolkit/themes/shared/in-content/common-shared.css b/toolkit/themes/shared/in-content/common-shared.css
+index d09e3713fae0919d0c704fe9b8cb616fb1762a7e..ca34ab3c9d60442ecc131d4c97499e31869448b4 100644
+--- a/toolkit/themes/shared/in-content/common-shared.css
++++ b/toolkit/themes/shared/in-content/common-shared.css
+@@ -307,6 +307,7 @@ xul|button.primary:not([disabled]):hover:active {
+   --button-background-color-primary: var(--button-background-color-destructive);
+   --button-background-color-primary-hover: var(--button-background-color-destructive-hover);
+   --button-background-color-primary-active: var(--button-background-color-destructive-active);
++  --button-text-color-primary: var(--button-text-color-destructive);
+ }
+ 
+ @media not (forced-colors) {
 diff --git a/toolkit/themes/shared/in-content/info-pages.css b/toolkit/themes/shared/in-content/info-pages.css
 index f84ef64b5321ba0d6e0ecc17c0efd7af3f28ca76..5a31de0c7d41505f686d949b168940514db0614e 100644
 --- a/toolkit/themes/shared/in-content/info-pages.css
