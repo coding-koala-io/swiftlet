@@ -8,8 +8,9 @@ profile, headless and without the internet.
 
 Reads the visible texts and links of: the first start, every Settings page, the add-ons pages,
 about:protections, about:debugging, the help menu, the address bar and
-the About window. Allowed: the account pages of Sync, addons.mozilla.org as a link, web developer documentation, and the lines
-of the About window that say what Swiftlet is based on.
+the About window. Allowed: the account pages of Sync, addons.mozilla.org as a link and web developer documentation.
+The About window names neither Mozilla nor Firefox (no "Based on" line, no trademark sentence): it shows
+Swiftlet's own version (the project's VERSION).
 """
 import os
 import pathlib
@@ -41,8 +42,7 @@ const walk = n => {
 };
 walk(DOC.documentElement);
 return out;"""
-ALLOWED = [r"Based on Mozilla Firefox [\d.]+", r"Firefox and the Firefox logos are trademarks of the Mozilla Foundation",
-           r"https://(accounts|api\.accounts)\.firefox\.com", r"https://addons\.mozilla\.org/",
+ALLOWED = [r"https://(accounts|api\.accounts)\.firefox\.com", r"https://addons\.mozilla\.org/",
            r"addons://|^\S+@mozilla\.org$",  # internal ids (a Sync device knows the themes by them)
            r"https://firefox-source-docs\.mozilla\.org/",  # documentation for web developers
            # Settings, file types: Windows gives the name of the default program of this PC
@@ -117,7 +117,9 @@ with tempfile.TemporaryDirectory(prefix="screens-", ignore_cleanup_errors=True) 
                         "return w && w.document.readyState == 'complete' && w.document.getElementById('version').textContent;", chrome=True)
         lines = f.chrome(READ.replace("DOC", "Services.wm.getMostRecentWindow('Browser:About').document"))
         screen("About window", lines)
-        check("About window says what Swiftlet is based on", "Based on Mozilla Firefox" in (about or ""), about)
+        version = (pathlib.Path(__file__).resolve().parents[3] / "VERSION").read_text(encoding="utf-8").strip()
+        check(f"About window shows Swiftlet's own version {version}, no Based on line", (about or "").startswith(f"Version {version} (")
+              and not re.search("mozilla|firefox|based on", about or "", re.I), about)
         f.chrome("Services.wm.getMostRecentWindow('Browser:About').close(); return true;")
         links = f.chrome("return ['app.support.baseURL', 'app.feedback.baseURL', "
                          "'swiftlet.releaseNotesURL'].map(p => Services.urlFormatter.formatURLPref(p));")

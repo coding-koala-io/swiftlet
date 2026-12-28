@@ -8,8 +8,9 @@
 The name comes from brand/brand.json of this project (one value: "name"). Checks:
   - brand.ftl and brand.properties (packed in browser/omni.ja): the four short/full names and the
     product name are the name, and none of them says Firefox; -vendor-short-name stays Mozilla
-    (it names Mozilla's services); the trademark line still credits Mozilla's Firefox
-  - about dialog text says it is based on Mozilla Firefox (honest origin line)
+    (no text shows it any more, change names); no trademark line (the About window has none)
+  - the about dialog's version line is Swiftlet's own version ("Version { $version }"), not "Based on
+    Mozilla Firefox" (change names; the credits stay in about:license, LICENSE and THIRD-PARTY.md)
   - the about dialog and Settings say "To update, close <name> and run <name> update." where
     Firefox says "Updates disabled by your organization", and the top of Settings says "Some
     settings are fixed in <name> (for example, updates are turned off)." instead of "Your browser
@@ -67,15 +68,16 @@ for key in ("-brand-shorter-name", "-brand-short-name", "-brand-shortcut-name", 
     check(f"brand.ftl {key} is {NAME}", v == NAME, v)
 check("brand.ftl -vendor-short-name stays Mozilla", ftl_value(ftl, "-vendor-short-name") == "Mozilla",
       ftl_value(ftl, "-vendor-short-name"))
-tm = ftl_value(ftl, "trademarkInfo") or ""
-check("brand.ftl trademark line names the name and still credits Mozilla's Firefox",
-      NAME in tm and "Mozilla" in tm and "Firefox" in tm, tm)
+check("brand.ftl has no trademark line (the About window shows none)", ftl_value(ftl, "trademarkInfo") is None,
+      ftl_value(ftl, "trademarkInfo"))
 props = text(br, "chrome/en-US/locale/branding/brand.properties")
 for key in ("brandShorterName", "brandShortName", "brandFullName"):
     m = re.search(rf"(?m)^{key}=(.*)$", props)
     check(f"brand.properties {key} is {NAME}", m and m.group(1).strip() == NAME, m and m.group(1))
 about = text(br, "localization/en-US/browser/aboutDialog.ftl")
-check("about dialog says it is based on Mozilla Firefox", re.search(r"based on Mozilla Firefox", about, re.I), "")
+check("about dialog: the version line is Swiftlet's own version, with no Mozilla or Firefox",
+      ftl_value(about, "aboutDialog-version") == "Version { $version } ({ $bits }-bit)"
+      and not re.search(r"mozilla|firefox|based on", about, re.I), ftl_value(about, "aboutDialog-version"))
 # updates are off by the browser's own policy: the about dialog and Settings say how to update
 # instead of "Updates disabled by your organization" (there is no organization)
 upd = f"To update, close {NAME} and run {NAME} update."

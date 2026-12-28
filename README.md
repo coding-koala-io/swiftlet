@@ -390,7 +390,7 @@ made no internet request we could see; official Firefox made 5):
   or your AI app asks for it.
 - **The ad lists**, from their publishers, at install and at each update.
 
-Where the name still shows: the About window says "Based on Mozilla Firefox" with its version, the
+Where the name still shows: the About window shows only Swiftlet and its own version; the
 licence page keeps Mozilla's notices (its licence asks for that), and websites are told
 "Firefox/162.0", because many sites refuse browsers they do not know. "Learn more" links to
 Mozilla's help pages are gone; "Get help" and "Feedback" open this project. The tools for web

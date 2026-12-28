@@ -864,7 +864,7 @@
   {
    "id": "a.brand.files",
    "kind": "a",
-   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID)",
+   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog (own version line, no trademark line) and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID)",
    "change": "brand",
    "steps": [
     {
@@ -933,7 +933,7 @@
   {
    "id": "a.notrace.screens",
    "kind": "a",
-   "achievement": "No screen a user meets names Mozilla or Firefox (first start, Settings, add-ons, help, About), except Sync and the \"based on\" lines",
+   "achievement": "No screen a user meets names Mozilla or Firefox (first start, Settings, add-ons, help, About), except Sync; the About window shows Swiftlet's own version and no \"based on\" line",
    "change": "notrace",
    "steps": [
     {
@@ -1222,6 +1222,23 @@
     }
    ],
    "provesLoss": "not run on the build without the change (it has no Profiles item, so the menu checks cannot pass)"
+  },
+  {
+   "id": "a.names.check",
+   "kind": "a",
+   "achievement": "No visible Mozilla or Firefox: every localisation text of both archives (brand terms put in), every about: page, each Settings pane and its search, the add-on lists, the main window's menus, panels and tooltips, the About window (Swiftlet's own version from VERSION, only a licences link), page info, default bookmarks and search engines; a short commented allow-list (Mozilla's crash program, Firefox for Android in remote debugging, licence page, import from Firefox, web developer compatibility data)",
+   "change": "names",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/names/test_names.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "build before change 36 (28 Dec 2026): exit 1; localisation 115 texts not allowed; the main window (VPN, Relay, Profiler), the About window (Based on line, trademark sentence, Firefox version, Mozilla links), about:buildconfig, about:logging, about:mozilla and about:third-party fail"
   }
  ]
 }

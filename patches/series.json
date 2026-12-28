@@ -1211,5 +1211,31 @@
    "a.import.page",
    "a.move.profile"
   ]
+ },
+ {
+  "name": "names",
+  "dir": "patches/36-names",
+  "sha256": "f65617f2b3a21c6d7cfb6471179d11cfa541bffffe7dcaa5e9f967039b6c50a1",
+  "came_from": "names helper (28 Dec 2026)",
+  "group": "brand",
+  "purpose": "No visible Mozilla or Firefox: the About window shows Swiftlet and its own version (VERSION, written in at build time) with only a licences link (no Based on line, no trademark sentence, no Mozilla links); Mozilla's service names in panels and pages become plain words (VPN, Relay, Monitor, Profiler, Suggest, Labs); first-start terms, onboarding, promotions and the Nightly bookmark texts of switched-off parts removed; about:mozilla and about:buildconfig not shipped, about:buildconfig blocked; plain words in about:support (Engine), about:processes, about:third-party, about:memory, the add-on badge, developer tools and Settings examples; built-in themes without author; PDF producer Swiftlet.",
+  "achieves": "No localisation text, about: page, Settings pane or search, add-on list, main-window menu, panel or tooltip, About or page-info window, default bookmark or search engine names Mozilla or Firefox, outside a short commented allow-list.",
+  "tests": [
+   "a.names.check"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-28 13:32"
+   },
+   {
+    "refit": "2026-12-28 13:34"
+   },
+   {
+    "refit": "2026-12-28 13:34"
+   },
+   {
+    "refit": "2026-12-28 13:43"
+   }
+  ]
  }
-]
+]

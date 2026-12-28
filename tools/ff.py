@@ -333,6 +333,12 @@ def assemble(upstream_dir=None, adlist_overlay=True, tree_dir=None):
     recs = apply_series(tree)
     for r in recs:
         print(f"applied {r['name']}")
+    # Swiftlet's own version (VERSION) goes in where a change has the mark @SWIFTLET_VERSION@
+    # (the pref swiftlet.version, shown in the About window)
+    ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip().encode()
+    for p in sorted(touched):
+        if (tree / p).exists() and b"@SWIFTLET_VERSION@" in (b := (tree / p).read_bytes()):
+            (tree / p).write_bytes(b.replace(b"@SWIFTLET_VERSION@", ver))
     final = {p: (tree / p).read_bytes() for p in sorted(touched) if (tree / p).exists()}
     gone = sorted(p for p in head if p not in final)
     if gone:

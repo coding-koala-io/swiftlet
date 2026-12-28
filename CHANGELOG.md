@@ -16,6 +16,20 @@
 - A Firefox profile that Firefox has open can be copied (it said "Close Firefox first"); **Copy all**
   includes it. After the last copy the page offers to make the profile used last the main one.
 - Copying a big profile reads each small file once instead of up to three times.
+- The About window shows Swiftlet and its own version ("Version 0.2.1 (64-bit)"), with one link to the
+  open-source licences: no "Based on Mozilla Firefox" line, no trademark sentence, no Mozilla links.
+  about:support calls the engine's number "Engine".
+- No menu, panel, page or setting names Mozilla or Firefox any more: Mozilla's service names in
+  switched-off panels are plain words (VPN, Relay, Monitor, Profiler), the first-start terms, onboarding,
+  promotion and Nightly bookmark texts are gone, about:processes says "Privileged sites", the add-on badge
+  says "Official extension", the Settings examples use example.com, the built-in themes name no author,
+  and PDF files saved from the PDF viewer name Swiftlet as their producer.
+- about:mozilla and about:buildconfig are not shipped (about:buildconfig is blocked).
+- The Linux menu entry says "Fast, light web browser".
+- New test a.names.check: every text of the browser, every about: page, Settings and its search, the
+  menus and panels, the About and page-info windows, bookmarks and search engines; it fails on any
+  "Mozilla" or "Firefox" outside a short list (licence page, Mozilla's crash program, importing from
+  Firefox, Firefox for Android in remote debugging, web compatibility data).
 
 ## 0.2.1
 

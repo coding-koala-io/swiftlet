@@ -1,0 +1,9 @@
+Archive entries left out of the build (change names). One line each: the archive, two or more
+spaces, an entry name (or a folder ending in "/", which takes every entry below it), two or
+more spaces, the reason.
+
+omni.ja  chrome/toolkit/content/global/mozilla.html            about:mozilla, Mozilla's own page (blocked since change leftovers)
+omni.ja  chrome/toolkit/content/global/aboutMozilla.css        style of about:mozilla
+omni.ja  localization/en-US/toolkit/about/aboutMozilla.ftl     text of about:mozilla ("The Book of Mozilla")
+omni.ja  chrome/toolkit/content/global/buildconfig.html        about:buildconfig, the build options of Mozilla's own build ("used to build Firefox"); blocked
+omni.ja  chrome/toolkit/content/global/buildconfig.css         style of about:buildconfig

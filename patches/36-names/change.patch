@@ -1,0 +1,966 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index d680f828fda395fbdd85d1c45685786d0688620a..cd7ebd227d919b1d8f089934e25d2101521fb015 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4338,3 +4338,6 @@ pref("signon.firefoxRelay.learn_more_url", "");
+ pref("signon.firefoxRelay.manage_url", "");
+ pref("signon.firefoxRelay.privacy_policy_url", "");
+ pref("signon.firefoxRelay.terms_of_service_url", "");
++// Swiftlet (names): Swiftlet's own version, shown in the About window; tools/ff.py writes the
++// project's VERSION in place of the mark when it assembles the build.
++pref("swiftlet.version", "@SWIFTLET_VERSION@");
+diff --git a/browser/base/content/aboutDialog.js b/browser/base/content/aboutDialog.js
+index c3c82b7d89c19551863fda4fa90a0a0e33045ac5..aa0b7165e8eaa2c1dd07559ec11ab80da55c587f 100644
+--- a/browser/base/content/aboutDialog.js
++++ b/browser/base/content/aboutDialog.js
+@@ -12,11 +12,6 @@ var { AppConstants } = ChromeUtils.importESModule(
+   "resource://gre/modules/AppConstants.sys.mjs"
+ );
+ 
+-const lazy = {};
+-ChromeUtils.defineESModuleGetters(lazy, {
+-  Referrals: "moz-src:///browser/components/referrals/Referrals.sys.mjs",
+-});
+-
+ if (AppConstants.MOZ_UPDATER) {
+   Services.scriptloader.loadSubScript(
+     "chrome://browser/content/aboutDialog-appUpdater.js",
+@@ -53,8 +48,11 @@ function init() {
+     ["base-arch-nightly", "aboutdialog-version-arch-nightly"],
+   ]);
+   let versionIdKey = "base";
++  // Own name: Swiftlet's own version (the project's VERSION, written in at build time).
+   let versionAttributes = {
+-    version: AppConstants.MOZ_APP_VERSION_DISPLAY,
++    version: Services.prefs
++      .getDefaultBranch("")
++      .getStringPref("swiftlet.version", AppConstants.MOZ_APP_VERSION_DISPLAY),
+   };
+ 
+   let arch = Services.sysinfo.get("arch");
+@@ -73,9 +71,6 @@ function init() {
+     let month = buildID.slice(4, 6);
+     let day = buildID.slice(6, 8);
+     versionAttributes.isodate = `${year}-${month}-${day}`;
+-
+-    document.getElementById("experimental").hidden = false;
+-    document.getElementById("communityDesc").hidden = true;
+   }
+ 
+   // Use Fluent arguments for append version and the architecture of the build
+@@ -117,53 +112,6 @@ function init() {
+     }
+   }
+ 
+-  // contributeDescReferrals contains the Share Firefox link, so we
+-  // toggle which description based on the referrals config flag
+-  let referralsEnabled = Services.prefs.getBoolPref(
+-    "browser.referrals.enabled",
+-    false
+-  );
+-  // Own name: no "make a donation or get involved" line for Mozilla.
+-  document.getElementById("contributeDesc").hidden = true;
+-  let contributeDescReferrals = document.getElementById(
+-    "contributeDescReferrals"
+-  );
+-  contributeDescReferrals.hidden = !referralsEnabled;
+-
+-  // An element named directly by aria-describedby is still read out while it
+-  // is hidden, so the list has to name whichever blurb is shown. Rewrite
+-  // either id to the shown one so this holds whatever state we started from.
+-  let shownContributeDescId = referralsEnabled
+-    ? "contributeDescReferrals"
+-    : "contributeDesc";
+-  let describedBy = document.documentElement
+-    .getAttribute("aria-describedby")
+-    .split(" ")
+-    .map(id =>
+-      id == "contributeDesc" || id == "contributeDescReferrals"
+-        ? shownContributeDescId
+-        : id
+-    );
+-  document.documentElement.setAttribute(
+-    "aria-describedby",
+-    [...new Set(describedBy)].join(" ")
+-  );
+-
+-  if (referralsEnabled) {
+-    contributeDescReferrals.addEventListener(
+-      "click",
+-      event => {
+-        if (
+-          event.target.closest('[data-l10n-name="helpus-shareFirefoxLink"]')
+-        ) {
+-          event.preventDefault();
+-          lazy.Referrals.openReferralsTab(window, "about_dialog");
+-        }
+-      },
+-      true
+-    );
+-  }
+-
+   if (AppConstants.IS_ESR) {
+     document.getElementById("release").hidden = false;
+   }
+@@ -174,14 +122,6 @@ function init() {
+       window.close();
+     });
+   if (AppConstants.MOZ_UPDATER) {
+-    document
+-      .getElementById("aboutDialogHelpLink")
+-      .addEventListener("click", () => {
+-        openHelpLink("firefox-help");
+-      });
+-    document
+-      .getElementById("submit-feedback")
+-      .addEventListener("click", openFeedbackPage);
+     document
+       .getElementById("checkForUpdatesButton")
+       .addEventListener("command", () => {
+diff --git a/browser/base/content/aboutDialog.xhtml b/browser/base/content/aboutDialog.xhtml
+index 36f847f1a595c77d3f394eee9bffb68a0f88d998..23423070958fcda85fb228d07f1d6eeda2934e02 100644
+--- a/browser/base/content/aboutDialog.xhtml
++++ b/browser/base/content/aboutDialog.xhtml
+@@ -103,7 +103,7 @@
+                 <label id="version" class="update"/>
+                 <label id="releasenotes" is="text-link" hidden="true" data-l10n-id="releaseNotes-link"/>
+               </hbox>
+-              <description class="text-blurb">
++              <description class="text-blurb" hidden="true">
+                 <label id="aboutDialogHelpLink" is="text-link" data-l10n-id="aboutdialog-help-user"/>
+                 <label id="submit-feedback" is="text-link" data-l10n-id="aboutdialog-submit-feedback"/>
+               </description>
+@@ -121,22 +121,8 @@
+           <vbox id="experimental" hidden="true">
+             <description class="text-blurb" id="warningDesc" data-l10n-id="warningDesc-version"></description>
+             <description class="text-blurb" id="communityExperimentalDesc" data-l10n-id="community-exp">
+-              <label is="text-link" href="https://www.mozilla.org/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="community-exp-mozillaLink"/>
+-              <label is="text-link" useoriginprincipal="true" href="about:credits" data-l10n-name="community-exp-creditsLink"/>
+             </description>
+           </vbox>
+-          <description class="text-blurb" id="communityDesc" data-l10n-id="community-2">
+-            <label is="text-link" href="https://github.com/coding-koala-io/swiftlet" data-l10n-name="community-projectLink"/>
+-          </description>
+-          <description class="text-blurb" id="contributeDesc" data-l10n-id="helpus">
+-            <label is="text-link" href="https://foundation.mozilla.org/?form=firefox-about" data-l10n-name="helpus-donateLink"/>
+-            <label is="text-link" href="https://www.mozilla.org/contribute/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="helpus-getInvolvedLink"/>
+-          </description>
+-          <description class="text-blurb" id="contributeDescReferrals" data-l10n-id="helpus-referrals2" hidden="true">
+-            <label is="text-link" href="https://foundation.mozilla.org/?form=firefox-about" data-l10n-name="helpus-donateLink"/>
+-            <label is="text-link" useoriginprincipal="true" href="about:referrals" data-l10n-name="helpus-shareFirefoxLink"/>
+-            <label is="text-link" href="https://www.mozilla.org/contribute/?utm_source=firefox-browser&#38;utm_medium=firefox-desktop&#38;utm_campaign=about-dialog" data-l10n-name="helpus-getInvolvedLink"/>
+-          </description>
+ 
+         </vbox>
+       </vbox>
+@@ -145,7 +131,6 @@
+       <hbox pack="center">
+         <label is="text-link" class="bottom-link" useoriginprincipal="true" href="about:license" data-l10n-id="bottomLinks-license"/>
+       </hbox>
+-      <description id="trademark" data-l10n-id="trademarkInfo"></description>
+     </vbox>
+   </html:div>
+ 
+diff --git a/browser/branding/official/locales/en-US/brand.ftl b/browser/branding/official/locales/en-US/brand.ftl
+index bbdc6de10adc495fa82922f40e799060a142c624..71469a80bc042a980c7e69d8cbe766ce8ef18c24 100644
+--- a/browser/branding/official/locales/en-US/brand.ftl
++++ b/browser/branding/official/locales/en-US/brand.ftl
+@@ -24,4 +24,3 @@
+ # remain unchanged across different versions (Nightly, Beta, etc.).
+ -brand-product-name = Swiftlet
+ -vendor-short-name = Mozilla
+-trademarkInfo = Swiftlet is based on Mozilla Firefox. Firefox and the Firefox logos are trademarks of the Mozilla Foundation.
+diff --git a/browser/components/urlbar/content/enUS-searchFeatures.ftl b/browser/components/urlbar/content/enUS-searchFeatures.ftl
+index 15c124402d5ffd4c907091c8ee31199c9941d001..5125f2e25782a57d4bc3bcd598401ca4cde75607 100644
+--- a/browser/components/urlbar/content/enUS-searchFeatures.ftl
++++ b/browser/components/urlbar/content/enUS-searchFeatures.ftl
+@@ -109,9 +109,6 @@ firefox-suggest-onboarding-introduction-title-4 =
+ firefox-suggest-onboarding-introduction-title-5 =
+   Together, we can create the kind of search
+   experience the Internet deserves
+-firefox-suggest-onboarding-introduction-title-6 =
+-  Meet { -firefox-suggest-brand-name }, the next
+-  evolution in search
+ firefox-suggest-onboarding-introduction-title-7 =
+   Find the best of the web, faster.
+ 
+@@ -152,33 +149,17 @@ firefox-suggest-onboarding-main-title-9 =
+ 
+ ##
+ 
+-firefox-suggest-onboarding-main-description-1 = Allowing { -vendor-short-name } to process your search queries means you’re helping us create smarter, more relevant search suggestions. And, as always, we’ll keep your privacy top of mind.
+-firefox-suggest-onboarding-main-description-2 = When you allow { -vendor-short-name } to process your search queries, you’re helping build a better { -firefox-suggest-brand-name } for everyone. And, as always, we’ll keep your privacy top of mind.
+-firefox-suggest-onboarding-main-description-3 = What if your browser helped you zero in on what you’re actually looking for? Allowing { -vendor-short-name } to process your search queries helps us create more relevant search suggestions that still keep your privacy top of mind.
+-firefox-suggest-onboarding-main-description-4 = You’re trying to get where you’re going on the web and get on with it. When you allow { -vendor-short-name } to process your search queries, we can help you get there faster—while keeping your privacy top of mind.
+-firefox-suggest-onboarding-main-description-5 = Allowing { -vendor-short-name } to process your search queries will help us create more relevant suggestions for everyone. And, as always, we’ll keep your privacy top of mind.
+-firefox-suggest-onboarding-main-description-6 = Allowing { -vendor-short-name } to process your search queries will help us create more relevant search suggestions. We’re building { -firefox-suggest-brand-name } to help you get where you’re going on the Internet while keeping your privacy in mind.
+-firefox-suggest-onboarding-main-description-7 = Allowing { -vendor-short-name } to process your search queries helps us create more relevant search suggestions.
+-firefox-suggest-onboarding-main-description-8 = Allowing { -vendor-short-name } to process your search queries helps us provide more relevant search suggestions. We don’t use this data to profile you on the web.
+-firefox-suggest-onboarding-main-description-9 =
+-  We’re building a better search experience. When you allow { -vendor-short-name } to process your search queries, we can create more relevant search suggestions for you.
+-  <a data-l10n-name="learn-more-link">Learn more</a>
+ 
+ firefox-suggest-onboarding-main-privacy-first = No user profiling. Privacy-first, always.
+ 
+ firefox-suggest-onboarding-main-accept-option-label = Allow. <a data-l10n-name="learn-more-link">Learn more</a>
+ firefox-suggest-onboarding-main-accept-option-label-2 = Enable
+ 
+-firefox-suggest-onboarding-main-accept-option-description-1 = Help improve the { -firefox-suggest-brand-name } feature with more relevant suggestions. Your search queries will be processed.
+-firefox-suggest-onboarding-main-accept-option-description-2 = Recommended for people who support improving the { -firefox-suggest-brand-name } feature. Your search queries will be processed.
+-firefox-suggest-onboarding-main-accept-option-description-3 = Help improve the { -firefox-suggest-brand-name } experience. Your search queries will be processed.
+ 
+ firefox-suggest-onboarding-main-reject-option-label = Don’t allow.
+ firefox-suggest-onboarding-main-reject-option-label-2 = Keep disabled
+ 
+-firefox-suggest-onboarding-main-reject-option-description-1 = Keep the default { -firefox-suggest-brand-name } experience with the strictest data-sharing controls.
+ firefox-suggest-onboarding-main-reject-option-description-2 = Recommended for people who prefer the strictest data-sharing controls. Keep the default experience.
+-firefox-suggest-onboarding-main-reject-option-description-3 = Leave the default { -firefox-suggest-brand-name } experience with the strictest data-sharing controls.
+ 
+ firefox-suggest-onboarding-main-submit-button = Save preferences
+ firefox-suggest-onboarding-main-skip-link = Not now
+@@ -196,8 +177,6 @@ urlbar-search-mode-actions-en = Actions
+ # This string is shown as title when Yelp realtime suggestion are disabled.
+ urlbar-result-yelp-realtime-opt-in-title = Find great places nearby and more
+ 
+-# This string is shown as description when Yelp realtime suggestion are disabled.
+-urlbar-result-yelp-realtime-opt-in-description = Get suggestions for nearby places and services — plus updates on stocks, sports scores, and more from our partners by sharing search query data with { -vendor-short-name }. <a data-l10n-name="learn-more-link">Learn more</a>
+ 
+ # This string is shown in the result menu.
+ urlbar-result-menu-dont-show-yelp-realtime3 = Don’t show { -yelp-brand-name } suggestions
+diff --git a/browser/locales/en-US/browser/aboutDialog.ftl b/browser/locales/en-US/browser/aboutDialog.ftl
+index 92c63342dc438c06bb1aba865a31ead341b5092a..e4b7c35a210ce2ebf3fb4f412de9b81cae3c48bd 100644
+--- a/browser/locales/en-US/browser/aboutDialog.ftl
++++ b/browser/locales/en-US/browser/aboutDialog.ftl
+@@ -71,20 +71,18 @@ settings-update-internal-error = Unable to check for updates due to internal err
+ #   $channel (String): description of the update channel (e.g. "release", "beta", "nightly" etc.)
+ aboutdialog-channel-description = You are currently on the <label data-l10n-name="current-channel">{ $channel }</label> update channel.
+ 
+-warningDesc-version = { -brand-short-name } is experimental and may be unstable.
+ 
+-aboutdialog-help-user = { -brand-product-name } Help
+-aboutdialog-submit-feedback = Submit Feedback
+ 
+-community-exp = <label data-l10n-name="community-exp-mozillaLink">{ -vendor-short-name }</label> is a <label data-l10n-name="community-exp-creditsLink">global community</label> working together to keep the Web open, public and accessible to all.
+ 
+-community-2 = { -brand-short-name } is made by the <label data-l10n-name="community-projectLink">Swiftlet project</label>.
+ 
+-helpus = Want to help? <label data-l10n-name="helpus-donateLink">Make a donation</label> or <label data-l10n-name="helpus-getInvolvedLink">get involved!</label>
+ 
+-helpus-referrals2 = Want to help? <label data-l10n-name="helpus-donateLink">Make a donation</label>, <label data-l10n-name="helpus-shareFirefoxLink">share { -brand-product-name }</label>, or <label data-l10n-name="helpus-getInvolvedLink">get involved!</label>
+ 
+-bottomLinks-license = Licensing Information
++warningDesc-version = { -brand-short-name } is experimental and may be unstable.
++aboutdialog-help-user = { -brand-product-name } Help
++aboutdialog-submit-feedback = Submit Feedback
++community-exp = { -brand-short-name } is open-source software.
++
++bottomLinks-license = Open-source licences
+ bottom-links-terms = Terms of Use
+ bottom-links-privacy = Privacy Notice
+ 
+@@ -92,7 +90,7 @@ bottom-links-privacy = Privacy Notice
+ # Variables:
+ #   $version (String): version of Firefox, e.g. 66.0.1
+ #   $bits (Number): bits of the architecture (32 or 64)
+-aboutDialog-version = Based on Mozilla Firefox { $version } ({ $bits }-bit)
++aboutDialog-version = Version { $version } ({ $bits }-bit)
+ 
+ # Example of resulting string: 66.0a1 (2019-01-16) (64-bit)
+ # Variables:
+@@ -105,7 +103,7 @@ aboutDialog-version-nightly = { $version } ({ $isodate }) ({ $bits }-bit)
+ # Variables:
+ #   $version (String): version of Firefox, e.g. 66.0.1
+ #   $arch (String): name of the architecture (arm, aarch64, etc.)
+-aboutdialog-version-arch = Based on Mozilla Firefox { $version } ({ $arch })
++aboutdialog-version-arch = Version { $version } ({ $arch })
+ 
+ # Example of resulting string: 131.0a1 (2024-08-27) (aarch64)
+ # Variables:
+diff --git a/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl b/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
+index bb8ebc3ed97aadd9bf19bea861a410e66a523aa2..f23f1b5aab147909c4e5a752c86b5dd0ecbdcad2 100644
+--- a/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
++++ b/browser/locales/en-US/browser/aboutPrivateBrowsing.ftl
+@@ -21,8 +21,6 @@ about-private-browsing-not-private = You are currently not in a private window.
+ 
+ about-private-browsing-hide-activity = Hide your activity and location, everywhere you browse
+ about-private-browsing-get-privacy = Get privacy protections everywhere you browse
+-about-private-browsing-hide-activity-1 = Hide browsing activity and location with { -mozilla-vpn-brand-name }. One click creates a secure connection, even on public Wi-Fi.
+-about-private-browsing-prominent-cta = Stay private with { -mozilla-vpn-brand-name }
+ 
+ # This string is the title for the banner for search engine selection
+ # in a private window.
+diff --git a/browser/locales/en-US/browser/addonNotifications.ftl b/browser/locales/en-US/browser/addonNotifications.ftl
+index 363e636f7ea01a129712b6006be6412c7e83f2cf..a07732592681f3baf440be8335a9d0415f62540b 100644
+--- a/browser/locales/en-US/browser/addonNotifications.ftl
++++ b/browser/locales/en-US/browser/addonNotifications.ftl
+@@ -76,7 +76,7 @@ webext-imported-addons = Finalize installing extensions imported to { -brand-sho
+ #  $name (String): The name of the add-on that will be removed.
+ addon-removal-title = Remove { $name }?
+ addon-removal-button = Remove
+-addon-removal-abuse-report-checkbox = Report this extension to { -vendor-short-name }
++addon-removal-abuse-report-checkbox = Report this extension
+ # "it" refers to the local AI model that is paired to the AI feature
+ addon-mlmodel-removal-body = If you use the features or extensions that use this model, it will be re-added.
+ 
+diff --git a/browser/locales/en-US/browser/browser.ftl b/browser/locales/en-US/browser/browser.ftl
+index f970909185a4caef0f9e4bc9951d83ad67906565..a5bdf049c55269a73a77b3aa7021ecf86e5baa95 100644
+--- a/browser/locales/en-US/browser/browser.ftl
++++ b/browser/locales/en-US/browser/browser.ftl
+@@ -801,8 +801,6 @@ urlbar-result-weather-provider-sponsored = { $provider } · Sponsored
+ # This string is shown as title when Market suggestion are disabled.
+ urlbar-result-market-opt-in-title = Get stock market data right in your search bar
+ 
+-# This string is shown as description when Market suggestion are disabled.
+-urlbar-result-market-opt-in-description = Show market updates and more from our partners when you share search query data with { -vendor-short-name }. <a data-l10n-name="learn-more-link">Learn more</a>
+ 
+ # This string is shown as button to activate online when realtime suggestion are disabled.
+ urlbar-result-realtime-opt-in-allow = Show suggestions
+@@ -1483,7 +1481,7 @@ urlbar-addons-shortcut-moved-dismiss = Got it
+ 
+ ## Mozilla data reporting notification (Telemetry, Firefox Health Report, etc)
+ 
+-data-reporting-notification-message = { -brand-short-name } automatically sends some data to { -vendor-short-name } so that we can improve your experience.
++data-reporting-notification-message = { -brand-short-name } does not send usage data.
+ data-reporting-notification-button =
+     .label = Choose What I Share
+     .accesskey = C
+diff --git a/browser/locales/en-US/browser/firefoxRelay.ftl b/browser/locales/en-US/browser/firefoxRelay.ftl
+index 2ea0e907780addea257faf0b735989716d7389dc..87771d6da74afd872c04c54088ddbc047b4b541b 100644
+--- a/browser/locales/en-US/browser/firefoxRelay.ftl
++++ b/browser/locales/en-US/browser/firefoxRelay.ftl
+@@ -33,9 +33,6 @@ firefox-relay-dismiss =
+     .accesskey = D
+ # This is followed, on a new line, by firefox-relay-opt-in-subtitle-1
+ firefox-relay-opt-in-title-1 = Protect your email address:
+-# This is preceded by firefox-relay-opt-in-title-1 (on a different line), which
+-# ends with a colon. You might need to adapt the capitalization of this string.
+-firefox-relay-opt-in-subtitle-1 = Use { -relay-brand-name } email mask
+ firefox-relay-use-mask-title-1 = Use an email mask
+ firefox-relay-use-mask-title = Use { -relay-brand-name } email mask
+ # This is followed, on a new line, by firefox-relay-opt-in-subtitle-b
+diff --git a/browser/locales/en-US/browser/genai.ftl b/browser/locales/en-US/browser/genai.ftl
+index 4982455f6ceed61dad65e38ac92d203db28e82c8..c92b4a1351f1717359082cc3c70bec447f06c666 100644
+--- a/browser/locales/en-US/browser/genai.ftl
++++ b/browser/locales/en-US/browser/genai.ftl
+@@ -10,7 +10,7 @@ genai-settings-chat-copilot-links = By choosing Copilot, you agree to the <a dat
+ genai-settings-chat-gemini-links = By choosing Google Gemini, you agree to the <a data-l10n-name="link1">Google Terms of Service</a>, <a data-l10n-name="link2">Generative AI Prohibited Use Policy</a>, and <a data-l10n-name="link3">Gemini Apps Privacy Notice</a>.
+ genai-settings-chat-huggingchat-links = By choosing HuggingChat, you agree to the <a data-l10n-name="link1">HuggingChat Privacy Notice</a> and <a data-l10n-name="link2">Hugging Face Privacy Policy</a>.
+ genai-settings-chat-lechat-links-2 = By choosing Mistral Vibe, you agree to the Mistral AI <a data-l10n-name="link1">Terms of Service</a> and <a data-l10n-name="link2">Privacy Policy</a>.
+-genai-settings-chat-localhost-links = Bring your own private local chatbot such as <a data-l10n-name="link1">llamafile</a> from { -vendor-short-name }’s Innovation group.
++genai-settings-chat-localhost-links = Bring your own private local chatbot such as <a data-l10n-name="link1">llamafile</a>.
+ genai-settings-chat-scout-links = By choosing Yahoo Scout, you agree to the Yahoo <a data-l10n-name="link1">Terms of Service</a> and <a data-l10n-name="link2">Privacy Policy</a>.
+ 
+ ## Chatbot prompts
+diff --git a/browser/locales/en-US/browser/ipProtection.ftl b/browser/locales/en-US/browser/ipProtection.ftl
+index b28e45a2e68cd9720bfd274b8f9204bc6a662d7a..0e72742504c95c46474f4f3f49fd44d5f19878f7 100644
+--- a/browser/locales/en-US/browser/ipProtection.ftl
++++ b/browser/locales/en-US/browser/ipProtection.ftl
+@@ -54,7 +54,6 @@ ipprotection-summer-promo-offramp-generic-description-default-browser-users-no-u
+ # Message shown to current subscribers of Mozilla VPN
+ # Refers to subscribers now receiving unlimited bandwidth and more locations in the Firefox built-in VPN
+ ipprotection-summer-promo-offramp-subscriber-title = Your built-in VPN just got better
+-ipprotection-summer-promo-offramp-subscriber-description = You now get unlimited bandwidth and more locations as a { -mozilla-vpn-brand-name } subscriber.
+ 
+ # Default browser incentive summer promo offramp message
+ # "Make Firefox your go-to browser" refers to setting Firefox to default.
+@@ -62,16 +61,12 @@ ipprotection-summer-promo-offramp-subscriber-description = You now get unlimited
+ ipprotection-summer-promo-offramp-default-browser-incentive-title = Keep your extra built-in VPN locations
+ ipprotection-summer-promo-offramp-default-browser-incentive-description = Make { -brand-product-name } your go-to browser and get more than 20 extra places to browse from after August 31.
+ 
+-# Mozilla VPN upsell summer promo offramp message
+-# "Level up" refers to enhancing VPN functionality from the Firefox built-in VPN
+-ipprotection-summer-promo-offramp-subscription-upsell-title = Level up with { -mozilla-vpn-brand-name }
+ ipprotection-summer-promo-offramp-subscription-upsell-description = Keep unlimited bandwidth after August 31, with 300+ locations on 5 devices to make your browsing harder to trace back to you.
+ 
+ ## Summer promo offramp callout buttons
+ 
+ ipprotection-summer-promo-offramp-open-vpn-primary-button = Open VPN
+ ipprotection-summer-promo-offramp-set-to-default-primary-button = Set to default
+-ipprotection-summer-promo-offramp-get-subscription-button = Get { -mozilla-vpn-brand-name }
+ ipprotection-summer-promo-offramp-dismiss-secondary-button = Dismiss
+ 
+ ## Callout shown when the user opens a private browsing window
+@@ -407,12 +402,6 @@ ip-protection-autostart-checkbox =
+ ip-protection-autostart-private-checkbox =
+   .label = In private windows
+ 
+-ip-protection-vpn-upgrade-link =
+-  .label = Get even more protection outside { -brand-short-name } with { -mozilla-vpn-brand-name }
+-  .description = Choose custom VPN locations and add protection to all your apps on up to five devices, whether you’re at home or on public Wi-Fi.
+-ip-protection-vpn-upgrade-link-1 =
+-  .label = Take protection further with { -mozilla-vpn-brand-name }
+-  .description = Choose from 300+ locations and protect all your apps on up to 5 devices.
+ 
+ ## IP Protection dialogs
+ 
+diff --git a/browser/locales/en-US/browser/newtab/asrouter.ftl b/browser/locales/en-US/browser/newtab/asrouter.ftl
+index 233a25d1bf1950f942d94fe6ba5de85e2bf68c14..b9dd04e2e9b78354baf5c6367bd4b6b9761ca77c 100644
+--- a/browser/locales/en-US/browser/newtab/asrouter.ftl
++++ b/browser/locales/en-US/browser/newtab/asrouter.ftl
+@@ -135,8 +135,6 @@ cfr-doorhanger-video-support-primary-button = Update Now
+ # This header text can be explicitly wrapped.
+ spotlight-public-wifi-vpn-header = Looks like you’re using public Wi-Fi
+ spotlight-public-wifi-vpn-body = To hide your location and browsing activity, consider a Virtual Private Network. It will help keep you protected when browsing in public places like airports and coffee shops.
+-spotlight-public-wifi-vpn-primary-button = Stay private with { -mozilla-vpn-brand-name }
+-  .accesskey = S
+ spotlight-public-wifi-vpn-link = Not Now
+   .accesskey = N
+ 
+@@ -447,8 +445,6 @@ set-default-menu-message-primary-button-short-variant = Make { -brand-short-name
+ # "on us" in this context means "for free" or "at no cost"
+ relay-50-masks-announcement-title = 50 email masks, on us
+ relay-50-masks-announcement-subtitle = Now you get 50 free masks (up from 5). Use one for every account to keep your real email private.
+-relay-50-masks-announcement-primary-button = Go to { -relay-brand-name }
+-  .accesskey = G
+ relay-50-masks-announcement-secondary-button = Dismiss
+   .accesskey = D
+ 
+diff --git a/browser/locales/en-US/browser/newtab/onboarding.ftl b/browser/locales/en-US/browser/newtab/onboarding.ftl
+index 6a0d29ef01677d80fb409753f5b8156f2a388c44..2e85c232c998c46829804b1db4dce480d1a9ebcb 100644
+--- a/browser/locales/en-US/browser/newtab/onboarding.ftl
++++ b/browser/locales/en-US/browser/newtab/onboarding.ftl
+@@ -276,7 +276,6 @@ mr2022-onboarding-privacy-segmentation-button-secondary-label = Show detailed in
+ ## MR2022 Multistage Gratitude screen strings
+ 
+ mr2022-onboarding-gratitude-title = You’re helping us build a better web
+-mr2022-onboarding-gratitude-subtitle = Thank you for using { -brand-short-name }, backed by the Mozilla Foundation. With your support, we’re working to make the internet more open, accessible, and better for everyone.
+ mr2022-onboarding-gratitude-primary-button-label = See what’s new
+ mr2022-onboarding-gratitude-secondary-button-label = Start browsing
+ 
+@@ -332,7 +331,6 @@ onboarding-mobile-download-security-and-privacy-subtitle = When you’re synced
+ 
+ # Gratitude screen
+ onboarding-gratitude-security-and-privacy-title = { -brand-short-name } has your back
+-onboarding-gratitude-security-and-privacy-subtitle = Thank you for using { -brand-short-name }, backed by the Mozilla Foundation. With your support, we’re working to make the internet safer and more accessible for everyone.
+ 
+ # Sign up or Sign in screen
+ onboarding-sign-up-title = Sync your data across devices
+@@ -349,7 +347,6 @@ onboarding-new-user-survey-subtitle = Your feedback helps make { -brand-short-na
+ 
+ # When translating "next" it means the next screen in onboarding.
+ onboarding-new-user-survey-next-button-label = Next
+-onboarding-new-user-survey-legal-link-label = By selecting “{ onboarding-new-user-survey-next-button-label },” you agree to Firefox’s <a data-l10n-name="privacy_notice">Privacy Notice</a>
+ 
+ # When translating "brand new" it means completely new.
+ onboarding-new-user-survey-time-based-option-1 = I’m brand new
+@@ -615,7 +612,6 @@ onboarding-refresh-tou-pin = { PLATFORM() ->
+ }
+ onboarding-refresh-tou-default-unchecked = Keep built-in protection every time you browse
+ onboarding-refresh-tou-pin-unchecked = Keep the only major independent browser a click away
+-onboarding-refresh-terms-of-use-with-links = By continuing, you agree to the <a data-l10n-name="terms_of_use">Firefox Terms of Use</a> and our <a data-l10n-name="privacy_notice">Privacy Notice</a>. To help improve the browser, { -brand-product-name } sends diagnostic and interaction data to { -vendor-short-name }.
+ onboarding-refresh-data-collection-link = Manage data collection settings
+ 
+ onboarding-refresh-primary-button = Continue
+@@ -648,8 +644,6 @@ smartwindow-switcher-callout = Switch between Smart and Classic Windows anytime.
+ 
+ ## Smart Window ToU modal
+ 
+-# Existing users
+-smartwindow-existing-user-fx-tou-title = Firefox Terms of Use
+ smartwindow-existing-user-fx-tou-body = To use { -smart-window-brand-name }, please accept the <a data-l10n-name="terms_of_use">Terms of Use</a> and updated <a data-l10n-name="privacy_notice">Privacy Notice</a>.
+ smartwindow-existing-user-fx-tou-accept = Accept
+ smartwindow-existing-user-fx-tou-go-back = Go back
+diff --git a/browser/locales/en-US/browser/policies/policies-descriptions.ftl b/browser/locales/en-US/browser/policies/policies-descriptions.ftl
+index dc6b059fe6857652103c244dc6650bbc0d892145..9fb6a26e24e18f38c57112550234b7ec9c7c7b28 100644
+--- a/browser/locales/en-US/browser/policies/policies-descriptions.ftl
++++ b/browser/locales/en-US/browser/policies/policies-descriptions.ftl
+@@ -89,7 +89,7 @@ policy-DisableFeedbackCommands = Disable commands to send feedback from the Help
+ policy-DisableFirefoxAccounts1 = Disable account-based services, including sync.
+ 
+ # Firefox Screenshots is the name of the feature, and should not be translated.
+-policy-DisableFirefoxScreenshots = Disable the Firefox Screenshots feature.
++policy-DisableFirefoxScreenshots = Disable the Screenshots feature.
+ 
+ policy-DisableFirefoxStudies = Prevent { -brand-short-name } from running studies.
+ 
+diff --git a/browser/locales/en-US/browser/preferences/connection.ftl b/browser/locales/en-US/browser/preferences/connection.ftl
+index 8240f620bc866c1eade1d32c70fb3f3802e2c7a3..76637ee2c47a8e5a1ca1b476b84f4be809cf78f1 100644
+--- a/browser/locales/en-US/browser/preferences/connection.ftl
++++ b/browser/locales/en-US/browser/preferences/connection.ftl
+@@ -61,7 +61,7 @@ connection-proxy-socks5 =
+ connection-proxy-noproxy = No proxy for
+     .accesskey = N
+ 
+-connection-proxy-noproxy-desc = Example: .mozilla.org, .net.nz, 192.168.1.0/24
++connection-proxy-noproxy-desc = Example: .example.org, .net.nz, 192.168.1.0/24
+ 
+ # Do not translate "localhost", "127.0.0.1/8" and "::1". (You can translate "and".)
+ connection-proxy-noproxy-localhost-desc-2 = Connections to localhost, 127.0.0.1/8, and ::1 are never proxied.
+diff --git a/browser/locales/en-US/browser/preferences/moreFromMozilla.ftl b/browser/locales/en-US/browser/preferences/moreFromMozilla.ftl
+index 6390ecdcff7e23ab59848160add08f9bc82ccb0f..66a1670e66772b9a941db7fa37f5f422ed579350 100644
+--- a/browser/locales/en-US/browser/preferences/moreFromMozilla.ftl
++++ b/browser/locales/en-US/browser/preferences/moreFromMozilla.ftl
+@@ -4,10 +4,10 @@
+ 
+ ## These strings are used in the about:preferences moreFromMozilla page
+ 
+-more-from-moz-title2 = More from { -vendor-short-name }
+-  .title = More from { -vendor-short-name }
++more-from-moz-title2 = More products
++  .title = More products
+ more-from-moz-page-header =
+-    .heading = More from { -vendor-short-name }
++    .heading = More products
+ more-from-moz-firefox-mobile =
+     .label = { -brand-product-name } for Mobile
+     .description = The mobile browser that puts your privacy first.
+@@ -16,14 +16,11 @@ more-from-moz-learn-more-link = Learn more
+ 
+ ## These strings are for the Thunderbird card in about:preferences moreFromMozilla page
+ 
+-more-from-moz-thunderbird-title = { -thunderbird-brand-name }
+ more-from-moz-thunderbird-description = Free email, calendar, and contacts — organized your way.
+ more-from-moz-thunderbird-button = Get { -thunderbird-brand-short-name }
+ 
+ ## These strings are for the Mozilla New Products card in about:preferences moreFromMozilla page
+ 
+-more-from-moz-new-products-title = { -vendor-short-name } New Products
+-more-from-moz-new-products-description = Discover the latest products from { -vendor-short-name }.
+ more-from-moz-new-products-button = See new products
+ 
+ ## These strings are for the config-based (SRD) moreFromMozilla page using
+@@ -62,7 +59,7 @@ more-from-moz-firefox-enterprise-card =
+     .description = Browser governance for regulated and security-sensitive organizations.
+ 
+ more-from-moz-new-products-card2 =
+-    .label = { -vendor-short-name } New Products
++    .label = New products
+     .description = Explore our latest ideas and experimental technologies.
+ 
+ more-from-moz-mozilla-monitor-box-link =
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index 61e88e3fbfcd96d3041d929757cf1ee742d4f49a..0c9b77ea1420e9350ec9bcd19d65c83e11e70644 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -1092,7 +1092,7 @@ addressbar-locbar-suggest-sponsored-option-2 =
+ # with their own vendor name, since the online suggest is created and maintained
+ # by Mozilla.
+ addressbar-firefox-suggest-online =
+-    .label = Retrieve suggestions from Mozilla as you type
++    .label = Retrieve suggestions as you type
+ 
+ addressbar-dismissed-suggestions-label-2 =
+     .label = Dismissed suggestions
+@@ -1907,13 +1907,13 @@ data-collection-preferences-across-profiles =
+     .message = These settings apply to every { -brand-product-name } profile on this device.
+ data-collection-profiles-link = View all profiles
+ data-collection-health-report-telemetry-disabled =
+-    .message = You’re no longer allowing { -vendor-short-name } to capture technical and interaction data. All past data will be deleted within 30 days.
++    .message = You’re no longer allowing technical and interaction data to be captured. All past data will be deleted within 30 days.
+ data-collection-health-report =
+-    .label = Send technical and interaction data to { -vendor-short-name }
++    .label = Send technical and interaction data
+     .accesskey = r
+     .description = This helps us improve { -brand-product-name } features, performance, and stability.
+ data-collection-health-report-disabled =
+-    .label = Send technical and interaction data to { -vendor-short-name }
++    .label = Send technical and interaction data
+     .accesskey = r
+     .description = Data reporting is disabled for this build configuration.
+ data-collection-run-studies =
+@@ -1923,11 +1923,11 @@ data-collection-studies-link =
+     .label = View { -brand-short-name } studies
+ data-collection-backlogged-crash-reports =
+     .label = Automatically send crash reports
+-    .description = This helps { -vendor-short-name } diagnose and fix issues with the browser. Reports may include personal or sensitive data.
++    .description = This helps diagnose and fix issues with the browser. Reports may include personal or sensitive data.
+     .accesskey = c
+ data-collection-usage-ping =
+-    .label = Send daily usage ping to { -vendor-short-name }
+-    .description = This helps { -vendor-short-name } to estimate active users.
++    .label = Send daily usage ping
++    .description = This helps to estimate active users.
+     .accesskey = u
+ 
+ backup-multi-profile-warning-message =
+@@ -1947,7 +1947,7 @@ collection-health-report-disabled2 = Data reporting is disabled for this build c
+ collection-backlogged-crash-reports2 =
+     .label = Automatically send crash reports
+     .accesskey = c
+-collection-backlogged-crash-reports-description = This helps { -vendor-short-name } diagnose and fix issues with the browser. Reports may include personal or sensitive data.
++collection-backlogged-crash-reports-description = This helps diagnose and fix issues with the browser. Reports may include personal or sensitive data.
+ 
+ ## Privacy Section - Security
+ ##
+diff --git a/browser/locales/en-US/browser/preonboarding.ftl b/browser/locales/en-US/browser/preonboarding.ftl
+index 1254d4aad94f934d1b56994f1bfce31de978a8f7..33bd92d2f7eadab199a6a46e27779e0fcd03086c 100644
+--- a/browser/locales/en-US/browser/preonboarding.ftl
++++ b/browser/locales/en-US/browser/preonboarding.ftl
+@@ -5,7 +5,6 @@
+ ## Preonboarding modal screen strings
+ 
+ preonboarding-title = Welcome to { -brand-product-name }
+-preonboarding-subtitle = By continuing, you agree to the Firefox Terms of Use and our Privacy Notice.
+ preonboarding-primary-cta = Confirm and continue
+ preonboarding-primary-cta-v2 = Continue
+ 
+@@ -20,11 +19,7 @@ preonboarding-privacy-notice-header-button-title = Read our Privacy Notice
+ # Label for header style button that toggles showing the data preference checklist
+ preonboarding-manage-data-header-button-title = Manage crash reports
+ 
+-# Labels for header style button that toggles showing the Terms of Use (Variant B)
+-preonboarding-terms-of-use-header-button-title-b = Firefox Terms of Use
+ preonboarding-terms-of-use-header-button-title-b-v2 = Terms of Use
+-# Labels for header style button that toggles showing the Privacy Notice (Variant B)
+-preonboarding-privacy-notice-header-button-title-b = Firefox Privacy Notice
+ preonboarding-privacy-notice-header-button-title-b-v2 = Privacy Notice
+ # Description under label for header style buttons
+ preonboarding-header-button-description = Read More
+diff --git a/browser/locales/en-US/browser/profile/default-bookmarks.ftl b/browser/locales/en-US/browser/profile/default-bookmarks.ftl
+index 5523466f30f0f17cc76e894845f7b84967cdc585..f1eb779e8be4913b29c104ae2885771cf54adc2c 100644
+--- a/browser/locales/en-US/browser/profile/default-bookmarks.ftl
++++ b/browser/locales/en-US/browser/profile/default-bookmarks.ftl
+@@ -9,14 +9,10 @@
+ default-bookmarks-title = Bookmarks
+ default-bookmarks-heading = Bookmarks
+ 
+-# Firefox links folder name
+-default-bookmarks-firefox-heading = Mozilla Firefox
+ 
+ # link title for https://www.mozilla.org/firefox/help/
+ default-bookmarks-firefox-get-help = Get Help
+ 
+-# link title for https://www.mozilla.org/firefox/customize/
+-default-bookmarks-firefox-customize = Customize Firefox
+ 
+ # link title for https://www.mozilla.org/contribute/
+ default-bookmarks-firefox-community = Get Involved
+@@ -24,17 +20,9 @@ default-bookmarks-firefox-community = Get Involved
+ # link title for https://www.mozilla.org/about/
+ default-bookmarks-firefox-about = About Us
+ 
+-# Firefox Nightly links folder name
+-default-bookmarks-nightly-heading = Firefox Nightly Resources
+ 
+-# Nightly builds only, link title for https://blog.nightly.mozilla.org/
+-default-bookmarks-nightly-blog = Firefox Nightly blog
+ 
+-# Nightly builds only, link title for https://bugzilla.mozilla.org/
+-default-bookmarks-bugzilla = Mozilla Bug Tracker
+ 
+-# Nightly builds only, link title for https://developer.mozilla.org/
+-default-bookmarks-mdn = Mozilla Developer Network
+ 
+ # Nightly builds only, link title for https://addons.mozilla.org/firefox/addon/nightly-tester-tools/
+ default-bookmarks-nightly-tester-tools = Nightly Tester Tools
+@@ -42,5 +30,3 @@ default-bookmarks-nightly-tester-tools = Nightly Tester Tools
+ # Nightly builds only, link title for about:crashes
+ default-bookmarks-crashes = All your crashes
+ 
+-# Nightly builds only, link title for https://planet.mozilla.org/
+-default-bookmarks-planet = Planet Mozilla
+diff --git a/browser/locales/en-US/browser/search.ftl b/browser/locales/en-US/browser/search.ftl
+index adbda561affdcecd1b5fbacd74480a3ba94a9d7a..90a1dc47cd79c9abd4582ba276251386cfeb3dea 100644
+--- a/browser/locales/en-US/browser/search.ftl
++++ b/browser/locales/en-US/browser/search.ftl
+@@ -79,7 +79,7 @@ add-engine-suggest-url = Suggestions URL with %s in place of search term (option
+ add-engine-name-placeholder =
+     .placeholder = e.g., Weather
+ add-engine-url-placeholder =
+-    .placeholder = e.g., https://developer.mozilla.com/search?q=%s
++    .placeholder = e.g., https://example.com/search?q=%s
+ add-engine-keyword-placeholder =
+     .placeholder = e.g., @mdn
+ 
+diff --git a/browser/locales/en-US/browser/termsofuse.ftl b/browser/locales/en-US/browser/termsofuse.ftl
+index 45c929bebe5ab003c8ada104249bb7e19307d218..99fc819ad1a37e9debf117940700ed31ca97f0e3 100644
+--- a/browser/locales/en-US/browser/termsofuse.ftl
++++ b/browser/locales/en-US/browser/termsofuse.ftl
+@@ -4,8 +4,6 @@
+ 
+ ## Existing User Terms of Use InfoBar
+ 
+-#  Full infobar message, with inline links to the Terms of Use and Privacy Notice that will be added at runtime.
+-existing-user-tou-message = <strong>Update</strong> We’ve introduced a Firefox <a data-l10n-name="terms-of-use-link">Terms of Use</a> and updated our <a data-l10n-name="privacy-notice-link">Privacy Notice</a>. Please take a moment to review and accept.
+ 
+ # Infobar message for when the Privacy Notice is updated.
+ existing-user-privacy-notice-update-message = We’ve updated our <a data-l10n-name="privacy-notice-link">Privacy Notice</a> to reflect the latest features in { -brand-short-name }.
+diff --git a/browser/themes/addons/alpenglow/manifest.json b/browser/themes/addons/alpenglow/manifest.json
+index 8c6a8f8f05322d9d063997ef1640fd620972beaf..8139803e15f47845cf4f01e522df7e0eef69c26f 100644
+--- a/browser/themes/addons/alpenglow/manifest.json
++++ b/browser/themes/addons/alpenglow/manifest.json
+@@ -7,9 +7,8 @@
+     }
+   },
+ 
+-  "name": "Firefox Alpenglow",
++  "name": "Alpenglow",
+   "description": "Use a colorful appearance for buttons, menus, and windows.",
+-  "author": "Mozilla",
+   "version": "1.5.3",
+   "icons": { "32": "icon.svg" },
+ 
+diff --git a/browser/themes/addons/dark/manifest.json b/browser/themes/addons/dark/manifest.json
+index 974229eeef7cbc3960ba28bb520e6eee9516ae5b..e4d430de42fc0d5d441d7141772eccfa12f3568f 100644
+--- a/browser/themes/addons/dark/manifest.json
++++ b/browser/themes/addons/dark/manifest.json
+@@ -9,7 +9,6 @@
+ 
+   "name": "Dark",
+   "description": "A theme with a dark color scheme.",
+-  "author": "Mozilla",
+   "version": "1.3.4",
+ 
+   "icons": { "32": "icon.svg" },
+diff --git a/browser/themes/addons/light/manifest.json b/browser/themes/addons/light/manifest.json
+index 40a317b95032d8e81028a45924a7e0c16dc6cb57..c33dfc53e45251514a8e6842ca76aa5e5b309491 100644
+--- a/browser/themes/addons/light/manifest.json
++++ b/browser/themes/addons/light/manifest.json
+@@ -9,7 +9,6 @@
+ 
+   "name": "Light",
+   "description": "A theme with a light color scheme.",
+-  "author": "Mozilla",
+   "version": "1.3.4",
+ 
+   "icons": { "32": "icon.svg" },
+diff --git a/devtools/client/locales/en-US/aboutdebugging.ftl b/devtools/client/locales/en-US/aboutdebugging.ftl
+index 63089706be49edf9c1228c4e163328ed9966a97c..c532d385fe49b96f8a90c9b1c7b460907d9fc50a 100644
+--- a/devtools/client/locales/en-US/aboutdebugging.ftl
++++ b/devtools/client/locales/en-US/aboutdebugging.ftl
+@@ -244,7 +244,7 @@ about-debugging-browser-version-too-old-fennec = This version of Firefox cannot
+ # { $localID } is the build ID of the current Firefox instance (same format)
+ # { $runtimeVersion } is the version of the remote browser (for instance "67.0a1")
+ # { $localVersion } is the version of your current browser (same format)
+-about-debugging-browser-version-too-recent = The connected browser is more recent ({ $runtimeVersion }, buildID { $runtimeID }) than your { -brand-shorter-name } ({ $localVersion }, buildID { $localID }). This is an unsupported setup and may cause DevTools to fail. Please update Firefox. <a>Troubleshooting</a>
++about-debugging-browser-version-too-recent = The connected browser is more recent ({ $runtimeVersion }, buildID { $runtimeID }) than your { -brand-shorter-name } ({ $localVersion }, buildID { $localID }). This is an unsupported setup and may cause DevTools to fail. Please update { -brand-shorter-name }. <a>Troubleshooting</a>
+ 
+ # Displayed for runtime info in runtime pages.
+ # { $name } is brand name such as "Firefox Nightly"
+diff --git a/devtools/client/locales/en-US/application.ftl b/devtools/client/locales/en-US/application.ftl
+index 70f2e919f72d37920bb74610cde8c1c18304bb65..f1030439bc1f51b757401509e39145005de39a19 100644
+--- a/devtools/client/locales/en-US/application.ftl
++++ b/devtools/client/locales/en-US/application.ftl
+@@ -92,7 +92,7 @@ manifest-loaded-error = There was an error while loading the manifest:
+ 
+ # Text displayed as an error when there has been a Firefox DevTools error while
+ # trying to load the manifest
+-manifest-loaded-devtools-error = Firefox DevTools error
++manifest-loaded-devtools-error = DevTools error
+ 
+ # Text displayed when the page has no manifest available
+ manifest-non-existing = No manifest found to inspect.
+diff --git a/devtools/client/locales/en-US/jsonview.properties b/devtools/client/locales/en-US/jsonview.properties
+index a50abb88a1b76a03b106ecf9fec21475d741cdb4..341f185579cd442254fbfe7d8e35222ad2d84251 100644
+--- a/devtools/client/locales/en-US/jsonview.properties
++++ b/devtools/client/locales/en-US/jsonview.properties
+@@ -47,8 +47,8 @@ jsonViewer.filterJSON=Filter JSON
+ # LOCALIZATION NOTE (jsonViewer.sizeProfilerButton): Tooltip for the toolbar
+ # button that opens the Firefox Profiler with a profile showing how much space
+ # each part of the JSON document uses.
+-jsonViewer.sizeProfilerButton=Investigate JSON size in the Firefox Profiler
++jsonViewer.sizeProfilerButton=Investigate JSON size in the profiler
+ 
+ # LOCALIZATION NOTE (jsonViewer.sizeProfilerButtonDisabled): Tooltip for the
+ # toolbar button when it is disabled because the JSON document is invalid.
+-jsonViewer.sizeProfilerButtonDisabled=Investigate JSON size in the Firefox Profiler (disabled for invalid JSON)
++jsonViewer.sizeProfilerButtonDisabled=Investigate JSON size in the profiler (disabled for invalid JSON)
+diff --git a/devtools/client/locales/en-US/memory.properties b/devtools/client/locales/en-US/memory.properties
+index 47097101ea049d1eda757fa460180826037dd9c9..9f934cd9f374aae9e2f186680dc543d8c356297c 100644
+--- a/devtools/client/locales/en-US/memory.properties
++++ b/devtools/client/locales/en-US/memory.properties
+@@ -28,7 +28,7 @@ snapshot.io.import.window=Import Snapshot
+ 
+ # LOCALIZATION NOTE (snapshot.io.filter): The title for the filter used to
+ # filter file types (*.fxsnapshot)
+-snapshot.io.filter=Firefox Snapshots
++snapshot.io.filter=Memory Snapshots
+ 
+ # LOCALIZATION NOTE (aggregate.mb): The label annotating the number of bytes (in
+ # megabytes) in a snapshot. %S represents the value, rounded to 2 decimal
+diff --git a/devtools/client/locales/en-US/netmonitor.properties b/devtools/client/locales/en-US/netmonitor.properties
+index 8c3d1d52d6a575cbd395b070295d60e891b642cd..7a4950f011891bac5cf015abfd7404930dedfb82 100644
+--- a/devtools/client/locales/en-US/netmonitor.properties
++++ b/devtools/client/locales/en-US/netmonitor.properties
+@@ -14,7 +14,7 @@
+ # This string is used as a tooltip for requests that were performed over a
+ # secure channel with a third-party root (i.e. the connection was encrypted,
+ # but with a certificate issued by a root not in Mozilla's Root CA Program).
+-netmonitor.security.state.secure-custom-root=The connection used to fetch this resource was verified by a certificate issuer that is not recognized by Mozilla.
++netmonitor.security.state.secure-custom-root=The connection used to fetch this resource was verified by a certificate issuer that is not in the browser’s built-in list.
+ 
+ # LOCALIZATION NOTE (netmonitor.security.state.secure)
+ # This string is used as a tooltip for requests that were performed over a
+diff --git a/devtools/client/locales/en-US/responsive.properties b/devtools/client/locales/en-US/responsive.properties
+index 9c9876fe79690d7afb7fd68a0f175c7da8f903d5..b9cb1bb11c6a7be44b929db8d94f8cce245d81b1 100644
+--- a/devtools/client/locales/en-US/responsive.properties
++++ b/devtools/client/locales/en-US/responsive.properties
+@@ -45,7 +45,7 @@ responsive.screenshotGeneratedFilename=Screen Shot %1$S at %2$S
+ # LOCALIZATION NOTE (responsive.remoteOnly): Message displayed in the tab's
+ # notification box if a user tries to open Responsive Design Mode in a
+ # non-remote tab.
+-responsive.remoteOnly=Responsive Design Mode is only available for remote browser tabs, such as those used for web content in multi-process Firefox.
++responsive.remoteOnly=Responsive Design Mode is only available for remote browser tabs, such as those used for web content in the multi-process browser.
+ 
+ # LOCALIZATION NOTE (responsive.changeDevicePixelRatio): Tooltip for the
+ # device pixel ratio dropdown when is enabled.
+diff --git a/toolkit/components/aboutmemory/content/aboutMemory.js b/toolkit/components/aboutmemory/content/aboutMemory.js
+index 124ccc67bdc23ccc28e3cbe49385e68b9574f55f..5e87163362c7afda6cfa4f5060161dc4c8ec9e19 100644
+--- a/toolkit/components/aboutmemory/content/aboutMemory.js
++++ b/toolkit/components/aboutmemory/content/aboutMemory.js
+@@ -821,7 +821,7 @@ class CollectorLogAnalyzerSection {
+         "gc-marked root",
+         "Garbage Collector (GC) Root",
+         `This is typically either a node explicitly registered as a root by
+-        Firefox code, or a node living somewhere on the JS stack.`,
++        the browser's code, or a node living somewhere on the JS stack.`,
+       ],
+       [
+         "cc-managed root",
+diff --git a/toolkit/components/pdfjs/content/build/pdf.worker.mjs b/toolkit/components/pdfjs/content/build/pdf.worker.mjs
+index 0aa831f41ebddd60bef93b13372c8ce1ebd12951..9c0b581eed1a2241135fba63c92411b4fe8fbb14 100644
+--- a/toolkit/components/pdfjs/content/build/pdf.worker.mjs
++++ b/toolkit/components/pdfjs/content/build/pdf.worker.mjs
+@@ -65655,7 +65655,7 @@ class PDFEditor {
+     infoMap.delete("ModDate");
+     infoMap.set("CreationDate", getModificationDate());
+     infoMap.set("Creator", "PDF.js");
+-    infoMap.set("Producer", "Firefox");
++    infoMap.set("Producer", "Swiftlet");
+     if (this.author) {
+       infoMap.set("Author", this.author);
+     }
+diff --git a/toolkit/components/telemetry/TelemetryStartup.sys.mjs b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+index aa817f7ab962006676d49cd8afa1c8b11fe3f168..b36488390fbfa5ab1f4bfbb7dfb147cd04272f97 100644
+--- a/toolkit/components/telemetry/TelemetryStartup.sys.mjs
++++ b/toolkit/components/telemetry/TelemetryStartup.sys.mjs
+@@ -43,4 +43,7 @@ TelemetryStartup.prototype.observe = function () {
+   blockAboutPage(null, "about:smartwindowtasks");
+   // Swiftlet (leftovers): about:mozilla is Mozilla's own page.
+   blockAboutPage(null, "about:mozilla");
++  // Swiftlet (names): the build options of Mozilla's own build ("used to build Firefox");
++  // its page is not packed any more.
++  blockAboutPage(null, "about:buildconfig");
+ };
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+index c763d2bfebd7758793b5d07a460cf5d8cd15aba7..cadd3ec0c7cadbb2f17bf0e85e9fce9c59d320e5 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+@@ -497,7 +497,7 @@ addon-badge-recommended4 =
+ # We hard code "Mozilla" in the string below because the extensions are built
+ # by Mozilla and we don't want forks to display "by Fork".
+ addon-badge-line4 =
+-  .title = Official extension built by Mozilla. Meets security and performance standards
++  .title = Official extension. Meets security and performance standards
+ # This string needs to work in the context of other forks that are not Firefox
+ # or built by Mozilla. In particular, we do not want to imply that an
+ # organisation other than Mozilla or the Firefox team are performing the
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutProcesses.ftl b/toolkit/locales/en-US/toolkit/about/aboutProcesses.ftl
+index 898e6fc00b4bf0a740a5f63c721a195641146cfc..d70ad02480d4648c488bcf6ec0d5647e47523b0a 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutProcesses.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutProcesses.ftl
+@@ -88,7 +88,7 @@ about-processes-file-process = Files ({ $pid })
+ about-processes-extension-process = Extensions ({ $pid })
+ about-processes-privilegedabout-process = About pages ({ $pid })
+ about-processes-plugin-process = Plugins ({ $pid })
+-about-processes-privilegedmozilla-process = { -vendor-short-name } sites ({ $pid })
++about-processes-privilegedmozilla-process = Privileged sites ({ $pid })
+ about-processes-gmp-plugin-process = Gecko Media Plugins ({ $pid })
+ about-processes-gpu-process = GPU ({ $pid })
+ about-processes-vr-process = VR ({ $pid })
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutSupport.ftl b/toolkit/locales/en-US/toolkit/about/aboutSupport.ftl
+index 179b2b6c0128a918a7b73a6985f4995d7d984895..b1019a11fbc32fe1ba05cca2e80abc72ff502a28 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutSupport.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutSupport.ftl
+@@ -38,7 +38,7 @@ processes-type = Type
+ processes-count = Count
+ app-basics-title = Application Basics
+ app-basics-name = Name
+-app-basics-version = Version
++app-basics-version = Engine
+ app-basics-build-id = Build ID
+ app-basics-distribution-id = Distribution ID
+ app-basics-update-channel = Update Channel
+@@ -77,7 +77,7 @@ app-basics-remote-processes-count = Remote Processes
+ app-basics-enterprise-policies = Enterprise Policies
+ app-basics-location-service-key-google = Google Location Service Key
+ app-basics-safebrowsing-key-google = Google Safebrowsing Key
+-app-basics-key-mozilla = Mozilla Location Service Key
++app-basics-key-mozilla = Location Service Key
+ app-basics-safe-mode = Safe Mode
+ app-basics-memory-size = Memory Size (RAM)
+ app-basics-disk-available = Disk Space Available
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutThirdParty.ftl b/toolkit/locales/en-US/toolkit/about/aboutThirdParty.ftl
+index 7ec6275ed456aba1a16a898c8e0137679aea3f9b..364706dfb58b5ffffee780bbac05ec550b99e7e0 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutThirdParty.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutThirdParty.ftl
+@@ -7,8 +7,8 @@ third-party-section-title = List of third-party modules in { -brand-short-name }
+ 
+ third-party-intro =
+     This page shows the third-party modules which were injected into your
+-    { -brand-short-name }. Any module that is not signed by Microsoft or
+-    { -vendor-short-name } is considered to be a third-party module.
++    { -brand-short-name }. Any module that is not signed by Microsoft or by the
++    maker of the browser engine is considered to be a third-party module.
+ 
+ third-party-message-empty = No third-party modules were detected.
+ third-party-message-no-duration = Not recorded
+diff --git a/toolkit/locales/en-US/toolkit/branding/brandings.ftl b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+index 4ab733c61d3c38736ec42b074731a49508708df4..a4a9953c5a58e0b3ee03ad6eaa750c97e30ccffc 100644
+--- a/toolkit/locales/en-US/toolkit/branding/brandings.ftl
++++ b/toolkit/locales/en-US/toolkit/branding/brandings.ftl
+@@ -15,20 +15,20 @@
+ ## https://mozilla-l10n.github.io/styleguides/mozilla_general/#brands-copyright-and-trademark
+ 
+ -facebook-container-brand-name = Facebook Container
+--monitor-brand-name = Firefox Monitor
++-monitor-brand-name = Monitor
+ -monitor-brand-short-name = Monitor
+--mozmonitor-brand-name = Mozilla Monitor
++-mozmonitor-brand-name = Monitor
+ -pocket-brand-name = Pocket
+--send-brand-name = Firefox Send
++-send-brand-name = Send
+ -screenshots-brand-name = Swiftlet Screenshots
+--mozilla-vpn-brand-name = Mozilla VPN
+--profiler-brand-name = Firefox Profiler
++-mozilla-vpn-brand-name = VPN
++-profiler-brand-name = Profiler
+ -translations-brand-name = Swiftlet Translations
+--relay-brand-name = Firefox Relay
++-relay-brand-name = Relay
+ -relay-brand-short-name = Relay
+ -fakespot-brand-name = Fakespot
+--firefox-enterprise-brand-name = Firefox Enterprise
+--thunderbird-brand-name = Mozilla Thunderbird
++-firefox-enterprise-brand-name = Enterprise
++-thunderbird-brand-name = Thunderbird
+ -thunderbird-brand-short-name = Thunderbird
+ -mdn-brand-name = MDN Web Docs
+ -yelp-brand-name = Yelp
+@@ -39,11 +39,11 @@
+ -fakespot-website-name = Fakespot.com
+ 
+ # The particle "by" can be localized, "Fakespot" and "Mozilla" should not be localized or transliterated.
+--fakespot-brand-full-name = Fakespot by Mozilla
++-fakespot-brand-full-name = Fakespot
+ 
+ # “Suggest” can be localized, “Firefox” must be treated as a brand
+ # and kept in English.
+--firefox-suggest-brand-name = Firefox Suggest
++-firefox-suggest-brand-name = Swiftlet Suggest
+ 
+ # ”Home" can be localized, “Firefox” must be treated as a brand
+ # and kept in English.
+@@ -57,7 +57,7 @@
+ # experimental and in-development features, and turn those features on and off.
+ # The "Labs" portion can be localized, “Firefox” must be treated as a brand
+ # and kept in English.
+--firefoxlabs-brand-name = Firefox Labs
++-firefoxlabs-brand-name = Swiftlet Labs
+ 
+ -smart-window-brand-name =
+     { $plural-form ->
+diff --git a/toolkit/locales/en-US/toolkit/global/processTypes.ftl b/toolkit/locales/en-US/toolkit/global/processTypes.ftl
+index 0dea94d4c10cb0e6fa434aacd9bc64649aeaa183..3a9a9df0a5210c29d5dbdc1f615eeef598c119a6 100644
+--- a/toolkit/locales/en-US/toolkit/global/processTypes.ftl
++++ b/toolkit/locales/en-US/toolkit/global/processTypes.ftl
+@@ -14,7 +14,7 @@ process-type-privilegedabout = Privileged About
+ 
+ # process used to run privileged mozilla pages,
+ # such as accounts.firefox.com
+-process-type-privilegedmozilla = Privileged Mozilla Content
++process-type-privilegedmozilla = Privileged Site Content
+ 
+ process-type-extension = Extension
+ 
