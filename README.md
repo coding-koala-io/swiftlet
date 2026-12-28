@@ -3,7 +3,7 @@
 **Based on Mozilla Firefox source code. Not made by, affiliated with or endorsed by Mozilla.**
 "Firefox" is Mozilla's trademark and is used here only to say what Swiftlet is built from.
 
-**Version 0.2.0, an early version.** 0.2.0 needs Firefox 162.0.2. Expect rough edges; please
+**Version 0.2.1, an early version.** 0.2.1 needs Firefox 162.0.2. Expect rough edges; please
 report problems (see "Report a problem" below).
 
 Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and less processor
@@ -13,7 +13,7 @@ only when you turn it on.
 ![Swiftlet with its slim bars on a shop page](docs/images/hero.png)
 
 Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
-`swiftlet-0.2.0-windows-x64.zip`, `swiftlet-0.2.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+`swiftlet-0.2.1-windows-x64.zip`, `swiftlet-0.2.1-linux-x86_64.tar.xz` and `SHA256SUMS`.
 
 ## The main features in pictures
 
@@ -138,7 +138,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 ## What you need
 
 - **Windows 10 or 11, 64-bit**, or **Linux x86_64**.
-- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.2.0 needs
+- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.2.1 needs
   Firefox 162.0.2. Each release says its Firefox version in its release notes and in
   `CHANGELOG.md`; the file name holds only Swiftlet's own version.
   - Windows: the normal installed Firefox (`C:\Program Files\Mozilla Firefox`).
@@ -158,7 +158,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 `SHA256SUMS` (on the Releases page) holds the SHA-256 of each release file. Put it in the same
 folder as the file you downloaded, then:
 
-- Windows (PowerShell): `Get-FileHash .\swiftlet-0.2.0-windows-x64.zip -Algorithm SHA256`
+- Windows (PowerShell): `Get-FileHash .\swiftlet-0.2.1-windows-x64.zip -Algorithm SHA256`
   and compare the result with the line for that file in `SHA256SUMS` (the case of the letters
   does not matter).
 - Linux: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK` for your file.

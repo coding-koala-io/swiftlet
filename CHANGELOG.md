@@ -1,6 +1,8 @@
 # Changes
 
-## Next
+## 0.2.1
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.2.0.
 
 - Moving from Firefox is fast with big, old profiles: the list appears at once (it took minutes with
   hundreds of thousands of files, because it added up their sizes), copying runs 8 files at a time, and
@@ -25,8 +27,8 @@
 - Swiftlet's own pages look alike: the same width, type sizes, 32-pixel buttons and fields, readable
   grey text in light and dark, the page language set, and nothing appears and disappears while they load.
   Dates read like "28 Dec, 9:25" (the year only when it is not this year).
-- The new tab page is empty: the "Search the web" box is gone; type in the address bar, which has the
-  cursor as before.
+- The new tab page only lists your most visited sites: the "Search the web" box is gone; type in the
+  address bar, which has the cursor as before.
 - How AI sees this page: **Apps on this computer** and **AI search sites**, each with one plain sentence;
   no token count; the right title from the start; after a reload the view is made again while the page's
   tab is open, else a plain sentence and **Back to the page**; never raw error text.
