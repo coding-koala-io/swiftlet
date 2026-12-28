@@ -507,8 +507,9 @@ return r;
              "TabsToolbar": ["tabbrowser-tabs", "new-tab-button", "alltabs-button"]},
              "seen": ["developer-button", "ai-control-button"], "dirtyAreaCache": ["nav-bar"], "currentVersion": 24, "newElementCount": 1}
     cw = fb.Firefox(target / "firefox" / EXE, work, {**NET, "browser.uiCustomization.state": json.dumps(saved),
-        # (this copy was started above by the new Swiftlet: back to one that has not seen the button)
-        "browser.toolbarbuttons.introduced.swiftlet-profiles-button": False}, True)
+        # (this copy was started above by the new Swiftlet: back to one that has seen neither button)
+        "browser.toolbarbuttons.introduced.swiftlet-profiles-button": False,
+        "browser.toolbarbuttons.introduced.swiftlet-quick-button": False}, True)
     try:
         cw.start()
         cw.wait_for_idle_startup()
