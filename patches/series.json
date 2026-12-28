@@ -1241,7 +1241,7 @@
  {
   "name": "chromeflat",
   "dir": "patches/37-chromeflat",
-  "sha256": "3ea6ca98f749b6ee0470bb2f798e9e60a79322f606e182e9344de761e12faa9c",
+  "sha256": "4e1d0f5b91a1586629f0756cb9082b4cecf30864b9e7100f5ca2375016f0d04e",
   "came_from": "UI review of 28 Dec 2026, window part (groups A-J, O, N)",
   "group": "light",
   "purpose": "The window's own menus and panels as one calm family after the UI review of 28 Dec 2026: solid pop-ups (no see-through Windows 11 menus), 4 px corners, no shadows, 28 px rows, subviews at their own height, one outline icon family, no promotions or greyed-out rows, square toggles, a neutral dark private window marked Private.",
@@ -1255,6 +1255,12 @@
    },
    {
     "refit": "2026-12-28 14:34"
+   },
+   {
+    "refit": "2026-12-28 14:38"
+   },
+   {
+    "refit": "2026-12-28 14:39"
    }
   ]
  }

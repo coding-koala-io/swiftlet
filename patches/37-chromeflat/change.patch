@@ -265,10 +265,10 @@ index 7c42ab07eb978fe6ebfb468bf7fad7be76f23712..45c18a938b8488b24c0fd7d2f0ad880c
  #profiles {
    margin: 0 0 24px;
 diff --git a/browser/base/content/light.css b/browser/base/content/light.css
-index a51687504d3b1f8acda930236568a970fe93ef8a..6f85bf068e022b311f57e34ea208511142b0efce 100644
+index a51687504d3b1f8acda930236568a970fe93ef8a..3c140d2b1a4c5d9be987dab8d7317e3464520268 100644
 --- a/browser/base/content/light.css
 +++ b/browser/base/content/light.css
-@@ -84,3 +84,288 @@
+@@ -84,3 +84,291 @@
    padding: var(--space-xsmall) var(--space-small);
    white-space: normal;
  }
@@ -539,9 +539,12 @@ index a51687504d3b1f8acda930236568a970fe93ef8a..6f85bf068e022b311f57e34ea2085111
 +}
 +
 +/* Site information: the statement starts where the other rows start (no box around it now). */
-+#trustpanel-popup .trustpanel-graphic-inner {
-+  margin: 0 !important;
++#trustpanel-popup :is(#trustpanel-graphic-section, .trustpanel-graphic-inner) {
++  margin-inline: 0 !important;
 +  padding-inline: 0 !important;
++}
++#trustpanel-popup #trustpanel-graphic-section {
++  margin-inline: 12px !important;
 +}
 +
 +/* Bookmark panel and bookmark menus: the same outline pictures as the bookmark lists. */
