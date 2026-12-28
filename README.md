@@ -21,6 +21,20 @@ The shop in these pictures is made up. The AI app "Demo AI app" is our test prog
 the same way Claude Code or Codex does. Window pictures leave out open menus, so the menu and the
 question were placed back where they were open.
 
+### See a page the way an AI sees it: AI view
+
+On the left the page as you see it, on the right the text an AI app gets: headings, prices and links
+instead of a picture, and how long it is. Press F12 and choose **AI view**, or right-click the page.
+
+![AI view beside a shop page: the same page as plain text, 81 words, 6 links, 564 bytes](docs/images/ai-view.png)
+
+### Check a site: Site check
+
+What is broken, what to improve and how, by topic: search engines, AI answers, speed, accessibility,
+security and what the site is built with. Press F12 and choose **Site check**, or right-click the page.
+
+![Site check in the developer tools: 5 to improve, 8 good to know, 6 fine, grouped by topic](docs/images/site-check.png)
+
 ### An AI app can use the browser, and you see everything it does
 
 **1. Connect it with one click.** The AI control button lists the AI apps on your computer. It is off
@@ -44,31 +58,36 @@ answered the question, so the payment was not done. What the AI typed is not sto
 
 ![The list What the AI did, with the payment marked Not done: no answer](docs/images/ai-activity.png)
 
-### See a page the way an AI sees it: AI view
+### On the phone: a first test app for Android
 
-Text with links and buttons instead of a picture, and how long it is. A tab of the developer tools
-(F12), next to Network.
+It has Swiftlet's name and look, blocks ads, and has no usage reports and no sponsored tiles or stories.
+It is tested in a phone emulator only and **is not in the downloads yet**. AI control, AI view and
+Site check are on the computer only.
 
-![AI view in the developer tools: a shop page as plain text, 81 words, 564 bytes](docs/images/ai-view.png)
+![Swiftlet on Android: the start page, a shop page, and the same page in dark mode](docs/images/phone.png)
 
-### Check a site: Site check
+The same made-up news page in both apps. The three ads come from another address, as most ads do;
+Swiftlet does not load them.
 
-What is broken, what to improve and how, by topic: search engines, AI answers, speed, accessibility,
-security and what the site is built with. Also a tab of the developer tools.
-
-![Site check in the developer tools: 5 to improve, 8 good to know, 6 fine, grouped by topic](docs/images/site-check.png)
-
-### Keep a whole page with a bookmark
-
-The page stays readable when the site is gone.
-
-![The Bookmarks page showing a kept page](docs/images/kept-pages.png)
+![A news page on Android: three ads in Firefox, none in Swiftlet](docs/images/phone-ads.png)
 
 ### Bring everything from Firefox
 
 Passwords, bookmarks, history, website sign-ins, add-ons and open tabs, for each of your profiles.
 
 ![The page that lists your Firefox profiles, each with a Copy button](docs/images/import.png)
+
+### Your profiles, one click away
+
+Main menu, Profiles: the same profiles as in Firefox, with their names, pictures and colours.
+
+![The Profiles list in the main menu, with a picture for each profile](docs/images/profiles.png)
+
+### Keep a whole page with a bookmark
+
+The page stays readable when the site is gone.
+
+![The Bookmarks page showing a kept page](docs/images/kept-pages.png)
 
 ### Dark mode
 
