@@ -11,11 +11,12 @@ tests/a/import), with its first profile empty. Made-up Firefox profiles are copi
 names.json; beside them a copy made before names.json existed, an unfinished copy (.copying) and
 a hostile name. Checked, clicked as a person clicks (mouse events at the middle of each item, and
 keys through the browser's own key handling):
-- nothing of the feature is loaded after start, and opening the menu starts no program;
-- the item "Profiles: First profile" near the top; its subview lists the first profile and every
-  copy by name (folder name when names.json lacks it, no unfinished copy), the one in use ticked,
-  names as text only, plain rows: no picture except the tick, no round corner, check-button roles
-  for screen readers, arrow keys move through it;
+- nothing of the feature is loaded after start, and opening the main menu starts no program;
+- the item "Profiles: First profile" near the top; its subview lists the first profile and the
+  copies that Firefox's own profile menu shows, with name, picture and colours, the one in use
+  marked; Show more adds those Firefox hides; names.json of an earlier Swiftlet is brought up to
+  date once; no unfinished copy; names as text only, plain rows: no other picture, no round corner,
+  check-button roles for screen readers, arrow keys move through it;
 - a click on a copy starts Swiftlet with that profile; Copy from Firefox… opens about:import;
 - in a running copy: "Profiles: Work", Open Swiftlet with this profile writes main.txt (the start
   command's main copy), the undo removes it;

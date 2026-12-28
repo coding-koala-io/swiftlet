@@ -1209,7 +1209,7 @@
   {
    "id": "a.profiles.menu",
    "kind": "a",
-   "achievement": "Main menu, Profiles: the first Swiftlet profile and every profile copied from Firefox by name (names.json; a copy made before it existed by its folder name; an unfinished copy not shown), the one in use ticked and named in the menu item; plain rows, no picture, no round corner, keyboard and screen-reader roles; nothing of it loaded at start and no program started when the menu opens; a click starts Swiftlet with that profile; Copy from Firefox opens about:import; Open Swiftlet with this profile makes it the main one through the start command and undoes it; the empty first profile's new tab says where the profiles are and opens the menu there",
+   "achievement": "Main menu, Profiles: the profiles that Firefox's own profile menu shows, by name, with picture and colours (names.json, brought up to date once for older copies; an unfinished copy not shown), the one in use marked and named in the menu item; those Firefox hides behind Show more; plain rows, no round corner, keyboard and screen-reader roles; nothing of it loaded at start and no program started when the menu opens; a click starts Swiftlet with that profile; Copy from Firefox opens about:import; Open Swiftlet with this profile makes it the main one through the start command and undoes it; the empty first profile's new tab says where the profiles are and opens the menu there",
    "change": "profiles (and tools/pack/move.py names.json)",
    "steps": [
     {
