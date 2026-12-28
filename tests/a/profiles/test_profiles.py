@@ -11,11 +11,12 @@ tests/a/import), with its first profile empty. Made-up Firefox profiles are copi
 names.json; beside them a copy made before names.json existed, an unfinished copy (.copying) and
 a hostile name. Checked, clicked as a person clicks (mouse events at the middle of each item, and
 keys through the browser's own key handling):
-- nothing of the feature is loaded after start, and opening the menu starts no program;
-- the item "Profiles: First profile" near the top; its subview lists the first profile and every
-  copy by name (folder name when names.json lacks it, no unfinished copy), the one in use ticked,
-  names as text only, plain rows: no picture except the tick, no round corner, check-button roles
-  for screen readers, arrow keys move through it;
+- nothing of the feature is loaded after start, and opening the main menu starts no program;
+- the item "Profiles: First profile" near the top; its subview lists the first profile and the
+  copies that Firefox's own profile menu shows, with name, picture and colours, the one in use
+  marked; Show more adds those Firefox hides; names.json of an earlier Swiftlet is brought up to
+  date once; no unfinished copy; names as text only, plain rows: no other picture, no round corner,
+  check-button roles for screen readers, arrow keys move through it;
 - a click on a copy starts Swiftlet with that profile; Copy from Firefox… opens about:import;
 - in a running copy: "Profiles: Work", Open Swiftlet with this profile writes main.txt (the start
   command's main copy), the undo removes it;
@@ -30,6 +31,7 @@ import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -179,7 +181,24 @@ try:
         (ff / "Profiles" / leaf).mkdir(parents=True)
         (ff / "Profiles" / leaf / "prefs.js").write_text('user_pref("browser.startup.page", 0);\n', encoding="utf-8")
         ini += f"[Profile{i}]\nName={name}\nIsRelative=1\nPath=Profiles/{leaf}\n\n"
+    # as Firefox keeps them: Work, Home and the hostile one in the group of the profile it starts with (its own
+    # profile menu shows these, with pictures and colours); an old one that its menu does not show
+    leaves_hidden = {"Old and hidden": "op56qr78.hidden"}
+    (ff / "Profiles" / leaves_hidden["Old and hidden"]).mkdir()
+    (ff / "Profiles" / leaves_hidden["Old and hidden"] / "prefs.js").write_text("\n", encoding="utf-8")
+    ini += (f"[Profile9]\nName=Old and hidden\nIsRelative=1\nPath=Profiles/{leaves_hidden['Old and hidden']}\n\n"
+            f"[Install1234]\nDefault=Profiles/{leaves['Work']}\nLocked=1\n")
     (ff / "profiles.ini").write_text(ini, encoding="utf-8")
+    looks = {"Work": ("briefcase", "rgb(0,31,43)", "rgb(97,220,233)"), "Home": ("heart", "rgb(41,11,15)", "rgb(255,160,170)"),
+             HOSTILE: ("5a1b0c2d-0000-4000-8000-000000000001", "red;x:url(http://x.example)", "")}
+    (ff / "Profile Groups").mkdir()
+    with contextlib.closing(sqlite3.connect(ff / "Profile Groups" / "x1.sqlite")) as c:
+        c.execute("CREATE TABLE Profiles (id INTEGER, path TEXT, name TEXT, avatar TEXT, themeId TEXT, themeFg TEXT, themeBg TEXT)")
+        for i, (name, (avatar, back, front)) in enumerate(looks.items()):
+            c.execute("INSERT INTO Profiles VALUES (?, ?, ?, ?, '', ?, ?)", (i, f"Profiles/{leaves[name]}", name, avatar, front, back))
+        c.commit()
+    expect = {leaves[n]: {k: v for k, v in zip(("name", "picture", "back", "front"), (n, *look)) if v} for n, look in looks.items()}
+    expect[leaves_hidden["Old and hidden"]] = {"name": "Old and hidden", "other": True}
 
     target = tmp / "Swiftlet"
     target.mkdir()
@@ -207,12 +226,13 @@ try:
         (target / "install.json").write_text(json.dumps({
             "madeBy": "Swiftlet install.sh", "program": str(target), "profile": str(prof),
             "launcher": str(tmp / "swiftlet"), "desktop": str(tmp / "swiftlet.desktop"), "python": sys.executable}))
-    for name, leaf in leaves.items():
+    for name, leaf in {**leaves, **leaves_hidden}.items():
         r = move(store, "copy", "--from", ff / "Profiles" / leaf, "--patches", pkg / "patches", "--version", VERSION,
                  "--firefox-dir", ff)
         check(f"(made-up profile {name[:12]} copied)", r.get("ok"), r)
     names = json.loads((store / "names.json").read_text(encoding="utf-8"))
-    check("the copy program keeps each copy's name in names.json", names == {v: k for k, v in leaves.items()}, names)
+    check("the copy program keeps each copy's name, picture and colours in names.json, and which one Firefox's own list hides",
+          names == expect, names)
 
     # names.json again for copies made before it existed, also when it is missing or broken
     (store / "names.json").unlink()
@@ -222,7 +242,11 @@ try:
     listed = move(store, "list", "--firefox-dir", ff)
     fixed = json.loads((store / "names.json").read_text(encoding="utf-8"))
     check("names.json is made again by the next list, also from a broken one", again == names and fixed == names
-          and isinstance(listed, list) and len(listed) == 3, [again, fixed])
+          and isinstance(listed, list) and len(listed) == 4, [again, fixed])
+    check("the hidden one is last in the list for the import page, and the only one marked",
+          [p["other"] for p in listed] == [False] * 3 + [True], listed)
+    old_style = {k: v["name"] for k, v in names.items()}        # names.json of an earlier Swiftlet: names only
+    (store / "names.json").write_text(json.dumps(old_style), encoding="utf-8")
     check("names.json is written whole (no part file left)", not (store / "names.json.new").exists())
 
     # the browser's copy program looks only at the made-up Firefox folder (as in tests/a/import)
@@ -256,8 +280,8 @@ const view = doc().getElementById("PANEL");
 const all = [...view.querySelectorAll(".panel-subview-body *")];   // the header's back arrow is Mozilla's own
 const cs = e => e.ownerDocument.defaultView.getComputedStyle(e);
 const round = all.filter(e => { const r = e.getBoundingClientRect(); const rad = parseFloat(cs(e).borderTopLeftRadius) || 0; return r.height && rad > 4; }).map(e => e.localName + "." + e.className);
-// a picture: an image drawn (list-style-image, src or image attribute) or a background picture; the tick is the one allowed
-const tick = e => /check\.svg/.test(cs(e).listStyleImage) && e.parentNode.hasAttribute?.("checked");
+// a picture: an image drawn (list-style-image, src or image attribute) or a background picture; the profile's own is the one allowed
+const tick = e => e.parentNode.classList?.contains("swiftlet-profile") && e.classList.contains("toolbarbutton-icon");
 const pictures = all.filter(e => ((e.localName == "image" || e.localName == "img") && (cs(e).listStyleImage != "none" || e.src) && !tick(e))
   || e.hasAttribute("image") || cs(e).backgroundImage != "none").filter(e => e.getBoundingClientRect().width).map(e => e.localName + "." + e.className + ":" + (e.getAttribute("label") || ""));
 // what screen readers get: a check button (toolbarbutton type checkbox), checked for the one in use, named by its label
@@ -265,7 +289,8 @@ const roles = rows().map(b => [b.localName == "toolbarbutton" && b.getAttribute(
                                b.checked === true, b.getAttribute("label")]);
 const note = view.querySelector(".swiftlet-profiles-note")?.getAttribute("role");
 const lefts = rows().map(b => Math.round(b.querySelector(".toolbarbutton-text").getBoundingClientRect().left));
-return { label: item.getAttribute("label"), place: top.indexOf(item), items: items(), round, pictures, roles, lefts,
+const pics = rows().map(b => { const i = b.querySelector(".toolbarbutton-icon"), c = cs(i); return [b.getAttribute("label"), c.listStyleImage.split("/").pop().replace(/"?\)$/, ""), c.backgroundColor, Math.round(i.getBoundingClientRect().width), b.getAttribute("shortcut") || ""]; });
+return { pics, label: item.getAttribute("label"), place: top.indexOf(item), items: items(), round, pictures, roles, lefts,
          header: view.querySelector(".panel-header")?.textContent.trim(), tags: rows().flatMap(b => [...b.querySelectorAll("img, b, script")]).length,
          hit: !!W().hit, nav: item.classList.contains("subviewbutton-nav"), note };
 """.replace("PANEL", VIEW).replace("ITEM", ITEM), timeout=60)
@@ -279,7 +304,12 @@ return { label: item.getAttribute("label"), place: top.indexOf(item), items: ite
         ticked = [x["label"] for x in r.get("items", []) if x.get("checked")]
         check("only the profile in use is ticked", ticked == ["First profile"], ticked)
         check("names are text only", r.get("tags") == 0 and not r.get("hit"), r)
-        check("plain rows: no picture but the tick", r.get("pictures") == [], r.get("pictures"))
+        check("plain rows: no picture but the profile's own", r.get("pictures") == [], r.get("pictures"))
+        pics = {p[0]: p[1:] for p in r.get("pics") or []}
+        check("each row has the picture and colour Firefox shows for the profile; one's own picture and a bad colour give the plain one",
+              pics.get("Work") == ["16_briefcase.svg", "rgb(0, 31, 43)", 16, ""] and pics.get("Home") == ["16_heart.svg", "rgb(41, 11, 15)", 16, ""]
+              and pics.get(HOSTILE) == ["16_default-favicon.svg", "rgba(0, 0, 0, 0)", 16, ""]
+              and pics.get("First profile", [""])[0].startswith("icon16") and pics["First profile"][3] == "In use", pics)
         check("no round shapes (every corner at most 4 px)", r.get("round") == [], r.get("round"))
         roles = r.get("roles") or []
         check("screen readers hear each row as a check button, the one in use checked, by its name; the quiet line as a status",
@@ -288,12 +318,29 @@ return { label: item.getAttribute("label"), place: top.indexOf(item), items: ite
               and r.get("note") == "status", [roles, r.get("note")])
         check("all names start at the same place", len(set(r.get("lefts") or [0, 1])) == 1, r.get("lefts"))
         rest = [x["label"] for x in r.get("items", [])][len(want_rows):]
-        check("below: Copy from Firefox…, and a quiet line which profile Swiftlet starts with",
-              rest[:1] == ["Copy from Firefox…"] and rest[-1:] == ["Swiftlet starts with \u201c\u2068First profile\u2069\u201d."]
+        check("below: Show 1 more (hidden in Firefox), Copy from Firefox…, and a quiet line which profile Swiftlet starts with",
+              rest[:2] == ["Show 1 more", "Copy from Firefox…"] and rest[-1:] == ["Swiftlet starts with \u201c\u2068First profile\u2069\u201d."]
               and "Open Swiftlet with this profile" not in rest, rest)
-        r2 = js(sw, f"return Cu.isESModuleLoaded('resource://gre/modules/Subprocess.sys.mjs');")
-        check("opening the menu and the list starts no program", programs_below(sw.process.pid) == before and r2 is False,
-              [programs_below(sw.process.pid), r2])
+        now = json.loads((store / "names.json").read_text(encoding="utf-8"))
+        check("names.json of an earlier Swiftlet is brought up to date when the list opens", now == {**expect, "mn34op56.old-one": {"name": "old-one"}}, now)
+        r = js(sw, r"""
+const at = (await IOUtils.stat(NAMES)).lastModified;
+await closeMenu();
+if (await openProfiles() !== true) return { error: "not open" };
+const b = doc().querySelector("#PANEL .swiftlet-profiles-more");
+const n = rows().length;
+await click(b);
+await until(() => rows().length > n, 5000);
+const r = { rows: rows().map(b => b.getAttribute("label")), more: !!doc().querySelector("#PANEL .swiftlet-profiles-more"), focus: doc().activeElement?.getAttribute("label"), open: W().PanelUI.panel.state };
+await closeMenu();
+await openProfiles();
+return { ...r, again: rows().length == n, same: (await IOUtils.stat(NAMES)).lastModified == at };
+""".replace("PANEL", VIEW).replace("NAMES", json.dumps(str(store / "names.json"))))
+        check("Show 1 more adds the one Firefox hides, the menu stays open; the next time it is hidden again",
+              r.get("rows") == [*want_rows, "Old and hidden"] and r.get("more") is False and r.get("focus") == "Old and hidden"
+              and r.get("open") == "open" and r.get("again") is True, r)
+        check("opening the list again runs no copy program", r.get("same") is True and programs_below(sw.process.pid) == before,
+              [r, programs_below(sw.process.pid)])
 
         # keyboard: the list is reached and walked with keys
         r = js(sw, r"""

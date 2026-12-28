@@ -3,7 +3,7 @@
 **Based on Mozilla Firefox source code. Not made by, affiliated with or endorsed by Mozilla.**
 "Firefox" is Mozilla's trademark and is used here only to say what Swiftlet is built from.
 
-**Version 0.3.0, an early version.** 0.3.0 needs Firefox 162.0.2. Expect rough edges; please
+**Version 0.4.0, an early version.** 0.4.0 needs Firefox 162.0.2. Expect rough edges; please
 report problems (see "Report a problem" below).
 
 Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and less processor
@@ -13,7 +13,7 @@ only when you turn it on.
 ![Swiftlet with its slim bars on a shop page](docs/images/hero.png)
 
 Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
-`swiftlet-0.3.0-windows-x64.zip`, `swiftlet-0.3.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+`swiftlet-0.4.0-windows-x64.zip`, `swiftlet-0.4.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
 
 ## The main features in pictures
 
@@ -140,7 +140,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 ## What you need
 
 - **Windows 10 or 11, 64-bit**, or **Linux x86_64**.
-- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.3.0 needs
+- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.4.0 needs
   Firefox 162.0.2. Each release says its Firefox version in its release notes and in
   `CHANGELOG.md`; the file name holds only Swiftlet's own version.
   - Windows: the normal installed Firefox (`C:\Program Files\Mozilla Firefox`).
@@ -160,7 +160,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 `SHA256SUMS` (on the Releases page) holds the SHA-256 of each release file. Put it in the same
 folder as the file you downloaded, then:
 
-- Windows (PowerShell): `Get-FileHash .\swiftlet-0.3.0-windows-x64.zip -Algorithm SHA256`
+- Windows (PowerShell): `Get-FileHash .\swiftlet-0.4.0-windows-x64.zip -Algorithm SHA256`
   and compare the result with the line for that file in `SHA256SUMS` (the case of the letters
   does not matter).
 - Linux: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK` for your file.
@@ -220,8 +220,10 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
    Copy from Firefox…**). The first choice is **Firefox: everything**. Click **Import**.
 2. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
    then **Open it**. Firefox may stay open.
-3. Later: main menu **Profiles** lists the first Swiftlet profile and every copy by name, the one
-   in use with a tick. One click opens a profile in its own window.
+3. Later: main menu **Profiles** lists the same profiles as Firefox's own profile menu, with their
+   names and pictures; the one you are in says **In use**. One click opens a profile in its own
+   window. **Show more** lists copies of profiles that Firefox itself hides (old ones, or ones kept
+   by another program); **Copy all** leaves those out.
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
 `%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.

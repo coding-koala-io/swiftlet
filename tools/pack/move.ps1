@@ -192,7 +192,7 @@ function Update-View {
   $view.Items.Clear()
   foreach ($p in Get-Profiles) {
     $i = New-Object System.Windows.Forms.ListViewItem -ArgumentList $p.name
-    [void]$i.SubItems.Add($p.used); [void]$i.SubItems.Add($NOTE[$p.state])
+    [void]$i.SubItems.Add($p.used); [void]$i.SubItems.Add($(if ($p.state -eq "ready" -and $p.other) { "Hidden in Firefox" } else { $NOTE[$p.state] }))
     $i.Tag = $p
     if ($p.state -eq "copied") { $i.ForeColor = [System.Drawing.SystemColors]::GrayText }
     [void]$view.Items.Add($i)

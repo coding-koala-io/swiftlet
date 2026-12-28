@@ -12,6 +12,10 @@ Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.3
   report tab and the kept "How AI sees this page" tab are gone; nothing of the two is loaded before
   one is opened.
 - The AI control menu while paused no longer lists every AI app to connect when one is connected.
+- Main menu, Profiles: shows the profiles that Firefox's own profile menu shows, with their names, pictures and
+  colours from Firefox, and "In use" at the one you are in. Copies of profiles that Firefox hides (old ones, or ones
+  kept by another program) are behind "Show more", and "Copy all" leaves them out. Copies made with an earlier
+  Swiftlet get their names and pictures the first time the list opens.
 
 ## 0.3.0
 

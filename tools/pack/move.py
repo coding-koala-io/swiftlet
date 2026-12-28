@@ -22,9 +22,12 @@ another name would reset it. A copy is made as <name>.copying and renamed at the
 that exists is never written over. Nothing is sent anywhere, and no value of a profile is
 printed: only its name and date of last use.
 
-The names: STORE/names.json holds {folder name: the profile's name in Firefox} of every copy, for
-Swiftlet's Profiles menu, which reads only this file (written whole or not at all; a copy made before
-it existed gets its name at the next `list`; a copy missing in it is shown by its folder name).
+The names: STORE/names.json holds {folder name: {"name", "picture", "back", "front", "other"}} of
+every copy, for Swiftlet's Profiles menu, which reads only this file (written whole or not at all;
+every `list` brings it up to date). Name, picture and its two colours are those of Firefox's own
+profile menu. "other": Firefox does not show this profile in that menu, so Swiftlet lists it apart:
+Firefox's default profile belongs to a group of profiles and this one is not in it (an old profile,
+or one kept by another program).
 
 The main copy: STORE/main.txt holds the folder name of the copy that the start command opens
 instead of Swiftlet's first profile (`main --set NAME`; `main --undo` removes the file and the
@@ -51,6 +54,7 @@ KEEP = ("privacy.", "browser.uidensity", "browser.compactmode.show", "extensions
 USER_PREF = re.compile(r'^\s*(?:user_pref|sticky_pref|pref)\(\s*"([^"]+)"')
 MAIN = "main.txt"
 NAMES = "names.json"
+LOOK = {"name": "name", "picture": "avatar", "back": "themeBg", "front": "themeFg"}     # ours: Firefox's column
 PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}")
 INI_LINE = re.compile(r"^\s*(\[[^\]\r\n]+\]|[^=\[\r\n]+=.*)\s*$")
 
@@ -205,21 +209,23 @@ def copy_open(a, b, f, databases):
     return rel
 
 
-def group_names(base):
-    """Names of the profiles made in Firefox's own profile menu: {folder: name}."""
-    names = {}
+def groups(base):
+    """The profiles of Firefox's own profile menu: [{folder: {name, picture, back, front}}], one for each group."""
+    found = []
     for db in (base / "Profile Groups").glob("*.sqlite"):
         try:                            # read from a copy: SQLite may write beside the file it opens
             with tempfile.TemporaryDirectory() as t:
                 for f in db.parent.glob(db.name + "*"):
                     shutil.copyfile(f, os.path.join(t, f.name))
                 with contextlib.closing(sqlite3.connect(os.path.join(t, db.name))) as c:
-                    rows = c.execute("SELECT path, name FROM Profiles").fetchall()
+                    c.row_factory = sqlite3.Row
+                    rows = [dict(r) for r in c.execute("SELECT * FROM Profiles")]
         except (sqlite3.Error, OSError):
             continue
-        for path, name in rows:
-            names[os.path.normcase(os.path.abspath(base / path))] = name
-    return names
+        found.append({os.path.normcase(os.path.abspath(base / r["path"])):
+                      {k: r[c] for k, c in LOOK.items() if isinstance(r.get(c), str) and r[c]}
+                      for r in rows if r.get("path")})
+    return found
 
 
 def main_copy(store):
@@ -248,44 +254,68 @@ def set_main(store, name):
 
 
 def names_of(store):
-    """{folder name: profile name} of the copies (names.json); {} when it is missing or broken."""
+    """What names.json says of the copies; {} when it is missing or broken."""
     with contextlib.suppress(OSError, ValueError):
         j = json.loads((store / NAMES).read_text(encoding="utf-8"))
         if isinstance(j, dict):
-            return {k: v for k, v in j.items() if isinstance(k, str) and isinstance(v, str)}
+            j = {k: {"name": v} if isinstance(v, str) else v for k, v in j.items()}    # an earlier Swiftlet: names only
+            return {k: v for k, v in j.items() if isinstance(v, dict) and isinstance(v.get("name"), str)}
     return {}
 
 
-def remember_names(store, names):
-    """Adds {folder name: profile name} to names.json, written whole (a new file renamed over the
+def remember_names(store, new):
+    """Adds {folder name: {name, ...}} to names.json, written whole (a new file renamed over the
     old one) and only when something changes. Never makes the folder of the copies."""
-    have = names_of(store)
-    new = {**have, **{k: v for k, v in names.items() if v}}
-    if new == have or not store.is_dir():
+    if not store.is_dir():
         return
+    # a copy whose Firefox profile is gone and that has no name yet: its folder name without Firefox's 8 letters
+    lost = {d.name: {"name": re.sub(r"(?i)^[a-z0-9]{8}\.(?=.)", "", d.name)} for d in store.iterdir()
+            if (d / "prefs.js").is_file() and d.suffix != ".copying"}
+    text = json.dumps(dict(sorted({**lost, **names_of(store), **new}.items())), ensure_ascii=True, indent=1)
+    with contextlib.suppress(OSError, UnicodeError):
+        if (store / NAMES).read_text(encoding="utf-8") == text:
+            return
     part = store / (NAMES + ".new")
-    part.write_text(json.dumps(dict(sorted(new.items())), ensure_ascii=True, indent=1), encoding="utf-8")
+    part.write_text(text, encoding="utf-8")
     os.replace(part, store / NAMES)
+
+
+def look_of(p):
+    return {k: p[k] for k in (*LOOK, "other") if p.get(k)}
+
+
+def in_firefox(base):
+    """{folder: {name, picture, back, front, other}} of the profiles one Firefox folder knows."""
+    ini = configparser.RawConfigParser(strict=False, interpolation=None)
+    ini.optionxform = str
+    with contextlib.suppress(OSError, configparser.Error, UnicodeError):
+        # only the lines a profile list can have: a broken line does not hide the others
+        text = (base / "profiles.ini").read_text(encoding="utf-8-sig")
+        ini.read_string("".join(l for l in text.splitlines(keepends=True) if INI_LINE.match(l)))
+    known, default = {}, set()
+    for s in ini.sections():
+        if s.startswith("Profile") and ini.has_option(s, "Path"):
+            p = ini.get(s, "Path")
+            p = base / p if ini.get(s, "IsRelative", fallback="1") == "1" else pathlib.Path(p)
+            known[os.path.normcase(os.path.abspath(p))] = {"name": ini.get(s, "Name", fallback=p.name)}
+        elif s.startswith("Install") and ini.has_option(s, "Default"):
+            default.add(os.path.normcase(os.path.abspath(base / ini.get(s, "Default"))))
+    menu = groups(base)
+    for g in menu:
+        for path, look in g.items():
+            known[path] = {**known.get(path, {"name": os.path.basename(path)}), **look}
+    # what Firefox's own menu shows: the group of the profile it starts with, when that is a real choice
+    shown = {path for g in menu if len(g) > 1 and default & set(g) for path in g}
+    for path, look in known.items():
+        look["other"] = bool(shown) and path not in shown
+    return known
 
 
 def profiles(dirs, store):
     found, seen = [], set()
     main = main_copy(store)
     for base in dirs:
-        ini = configparser.RawConfigParser(strict=False, interpolation=None)
-        ini.optionxform = str
-        with contextlib.suppress(OSError, configparser.Error, UnicodeError):
-            # only the lines a profile list can have: a broken line does not hide the others
-            text = (base / "profiles.ini").read_text(encoding="utf-8-sig")
-            ini.read_string("".join(l for l in text.splitlines(keepends=True) if INI_LINE.match(l)))
-        named = {}
-        for s in ini.sections():
-            if s.startswith("Profile") and ini.has_option(s, "Path"):
-                p = ini.get(s, "Path")
-                p = base / p if ini.get(s, "IsRelative", fallback="1") == "1" else pathlib.Path(p)
-                named[os.path.normcase(os.path.abspath(p))] = ini.get(s, "Name", fallback=p.name)
-        named.update(group_names(base))
-        for path, name in named.items():
+        for path, look in in_firefox(base).items():
             prefs = os.path.join(path, "prefs.js")
             if path in seen or not os.path.isfile(prefs):   # never used
                 continue
@@ -298,12 +328,12 @@ def profiles(dirs, store):
             leaf = os.path.basename(real)
             if (store / leaf).exists():
                 state = "copied"
-            found.append({"name": name, "path": real, "at": used,
+            found.append({**look, "path": real, "at": used,
                           "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state,
                           "copy": str(store / leaf), "main": leaf == main, "plain": bool(PLAIN.fullmatch(leaf))})
-    with contextlib.suppress(OSError):      # copies made before names.json was kept
-        remember_names(store, {os.path.basename(p["copy"]): p["name"] for p in found if p["state"] == "copied"})
-    found.sort(key=lambda p: p.pop("at"), reverse=True)        # the one used last first
+    with contextlib.suppress(OSError):
+        remember_names(store, {os.path.basename(p["copy"]): look_of(p) for p in found if p["state"] == "copied"})
+    found.sort(key=lambda p: (p["other"], -p.pop("at")))       # the one used last first; those Firefox hides last
     return found
 
 
@@ -329,7 +359,7 @@ def number(v):
     return [int(n) for n in re.findall(r"\d+", v.split("_")[0])[:3]]
 
 
-def copy(source, store, patches, version, name=None):
+def copy(source, store, patches, version, look=None):
     source = pathlib.Path(source).resolve()
     dest, part = store / source.name, store / (source.name + ".copying")
     if not (source / "prefs.js").is_file():
@@ -379,9 +409,9 @@ def copy(source, store, patches, version, name=None):
         except BaseException:
             shutil.rmtree(long(part), ignore_errors=True)
             raise
-    if name:
+    if look:
         with contextlib.suppress(OSError):
-            remember_names(store, {dest.name: name})
+            remember_names(store, {dest.name: look})
     return dest, len(todo), need
 
 
@@ -471,10 +501,10 @@ def menu(a, dirs, store):
     note = {"ready": "", "open": "  (open in Firefox now)", "copied": "  (copied before)"}
     print("Your Firefox profiles:")
     for i, p in enumerate(found, 1):
-        print(f"  {i}. {p['name']}  last used {p['used']}{note[p['state']]}")
+        print(f"  {i}. {p['name']}  last used {p['used']}{note[p['state']]}{'  (hidden in Firefox)' * p['other']}")
     answer = a.choose or input("Which ones? (for example 1 3, or all; Enter stops) ")
     if answer.strip().lower() == "all":
-        chosen = [p for p in found if p["state"] != "copied"]
+        chosen = [p for p in found if p["state"] != "copied" and not p["other"]]
     else:
         chosen = [found[int(n) - 1] for n in re.findall(r"\d+", answer) if 0 < int(n) <= len(found)]
     if not chosen:
@@ -486,7 +516,7 @@ def menu(a, dirs, store):
     for p in chosen:
         try:
             print(f"Copying {p['name']}...", flush=True)
-            dest, _, _ = copy(p["path"], store, a.patches, a.version, p["name"])
+            dest, _, _ = copy(p["path"], store, a.patches, a.version, look_of(p))
             print(f"  done. Start it from the menu (Swiftlet {p['name']}) or with: "
                   f"{add_entry(p['name'], dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop))}")
         except (Stop, OSError) as e:
@@ -553,8 +583,9 @@ def main():
         if a.install:
             store.mkdir(mode=0o700, parents=True, exist_ok=True)
         source = str(pathlib.Path(a.source).resolve())
-        name = a.name or next((p["name"] for p in profiles(dirs, store) if p["path"] == source), None)
-        dest, n, size = copy(a.source, store, a.patches, a.version, name)
+        look = next((look_of(p) for p in profiles(dirs, store) if p["path"] == source), {})
+        look = {**look, "name": a.name} if a.name else look
+        dest, n, size = copy(a.source, store, a.patches, a.version, look)
         r = {"ok": True, "to": str(dest), "files": n, "bytes": size}
         if a.launcher and a.desktop:
             r["start"] = str(add_entry(a.name or dest.name, dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop)))
