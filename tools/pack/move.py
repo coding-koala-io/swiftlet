@@ -13,7 +13,9 @@
 
 Started by "Swiftlet move from Firefox.cmd" (Windows, move.ps1), move-from-firefox.sh (Linux)
 and the browser's own import page (Settings > Import data > Firefox: everything).
-Firefox's own profile is only read, and held closed while it is copied. A copy goes to
+Firefox's own profile is only read. A closed one is held closed while it is copied; one that is open
+in Firefox is copied as it is at that moment: each database with its newest entries, read again when
+Firefox wrote to it meanwhile, and checked. A copy goes to
 STORE/<the same folder name>: Firefox signs the search engine choice with that name, so
 another name would reset it. A copy is made as <name>.copying and renamed at the end; a copy
 that exists is never written over. Nothing is sent anywhere, and no value of a profile is
@@ -124,6 +126,53 @@ def copy_file(a, b, rel):
     os.makedirs(os.path.dirname(to), exist_ok=True)
     shutil.copy2(os.path.join(a, rel), to)
     return rel if os.path.getsize(to) != os.path.getsize(os.path.join(a, rel)) else None
+
+
+def is_database(f):
+    with open(f, "rb") as h:
+        return h.read(16) == b"SQLite format 3\0"
+
+
+def starts_with(source, copied, may_grow):
+    """Whether source is still what was copied (or, may_grow, begins with it)."""
+    with open(source, "rb") as f, open(copied, "rb") as g:
+        while part := g.read(1 << 20):
+            if f.read(len(part)) != part:
+                return False
+        return may_grow or not f.read(1)
+
+
+def copy_open(a, b, rel):
+    """Copies one file of a profile Firefox is using; its name if that did not work. A database and its
+    newest entries (-wal, -journal) belong together: after the copy the database must still be the same
+    and the -wal file, to which Firefox only adds, must still begin with what was copied."""
+    source, to = os.path.join(a, rel), os.path.join(b, rel)
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    for tries in range(60):
+        time.sleep(0.2 * bool(tries))
+        try:
+            database = is_database(source)
+            parts = [x for x in (("", "-wal", "-journal") if database else ("",)) if os.path.isfile(source + x)]
+            for x in ("-wal", "-journal"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(to + x)
+            for x in parts:
+                shutil.copy2(source + x, to + x)
+            if not all(starts_with(source + x, to + x, x == "-wal") for x in parts):
+                continue
+            if database:
+                with contextlib.closing(sqlite3.connect(to)) as c:      # joins the newest entries in the copy
+                    if c.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                        continue
+            return None
+        except FileNotFoundError:
+            if not os.path.exists(source):      # a passing file: Firefox removed it
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(to)
+                return None
+        except (sqlite3.Error, OSError):
+            continue
+    return rel
 
 
 def group_names(base):
@@ -240,9 +289,10 @@ def copy(source, store, patches, version):
     if m and number(m[1]) > number(version):
         raise Stop(f"it was last used by Firefox {m[1].split('_')[0]}, newer than this Swiftlet ({version}); update Swiftlet first")
     with held(source) as free:
-        if not free:
-            raise Stop("Firefox is using it; close Firefox and try again")
         todo = list(files_of(source))
+        if not free:        # these belong to a database and are copied with it
+            todo = [f for f in todo if not f[0].endswith(("-wal", "-shm", "-journal"))]
+        one = copy_file if free else copy_open
         need = sum(s for _, s in todo)
         if shutil.disk_usage(store).free < need + (200 << 20):
             raise Stop(f"not enough free space in {store}: {need >> 20} MB are needed")
@@ -252,7 +302,7 @@ def copy(source, store, patches, version):
             part.mkdir()
             a, b = long(source), long(part)
             with concurrent.futures.ThreadPoolExecutor(8) as pool:      # many small files: 8 at a time
-                wrong = [r for r in pool.map(lambda f: copy_file(a, b, f[0]), todo) if r]
+                wrong = [r for r in pool.map(lambda f: one(a, b, f[0]), todo) if r]
             if wrong:
                 raise Stop(f"{len(wrong)} files did not arrive complete")
             for n in ("prefs.js", "user.js"):
@@ -350,7 +400,7 @@ def menu(a, dirs, store):
     if not found:
         print("No Firefox profile was found.")
         return 1
-    note = {"ready": "", "open": "  (open in Firefox: close Firefox first)", "copied": "  (copied before)"}
+    note = {"ready": "", "open": "  (open in Firefox now)", "copied": "  (copied before)"}
     print("Your Firefox profiles:")
     for i, p in enumerate(found, 1):
         print(f"  {i}. {p['name']}  last used {p['used']}{note[p['state']]}")

@@ -185,7 +185,7 @@ $again = New-Object System.Windows.Forms.Button -Property @{ Text = "Look again"
 $bar.Controls.AddRange(@($close, $go, $again))
 $form.Controls.AddRange(@($view, $text, $bar))
 $form.CancelButton = $close
-$NOTE = @{ ready = ""; open = "Close Firefox first"; copied = "Copied before" }
+$NOTE = @{ ready = ""; open = "Open in Firefox now"; copied = "Copied before" }
 
 function Update-View {
   $form.Cursor = "WaitCursor"
@@ -194,14 +194,14 @@ function Update-View {
     $i = New-Object System.Windows.Forms.ListViewItem -ArgumentList $p.name
     [void]$i.SubItems.Add($p.used); [void]$i.SubItems.Add($NOTE[$p.state])
     $i.Tag = $p
-    if ($p.state -ne "ready") { $i.ForeColor = [System.Drawing.SystemColors]::GrayText }
+    if ($p.state -eq "copied") { $i.ForeColor = [System.Drawing.SystemColors]::GrayText }
     [void]$view.Items.Add($i)
   }
   if (-not $view.Items.Count) { $text.Text = "No Firefox profile was found for this Windows user." }
   $go.Enabled = $false
   $form.Cursor = "Default"
 }
-$view.Add_ItemCheck({ param($s, $e) if ($view.Items[$e.Index].Tag.state -ne "ready") { $e.NewValue = "Unchecked" } })
+$view.Add_ItemCheck({ param($s, $e) if ($view.Items[$e.Index].Tag.state -eq "copied") { $e.NewValue = "Unchecked" } })
 $view.Add_ItemChecked({ $go.Enabled = $view.CheckedItems.Count -gt 0 })
 $again.Add_Click({ Update-View })
 $go.Add_Click({
