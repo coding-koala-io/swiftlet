@@ -218,6 +218,10 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File "$env:KIT\install.ps1" -Target "$t\Swiftlet" -Firefox "$env:OFFICIAL" -Python "$env:pythonLocation" -DesktopDir "$t\desk" -StartMenuDir "$t\start"
           if ($LASTEXITCODE) { exit 1 }
           "INSTALLED=$t\Swiftlet\firefox" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # Windows lists it: Installed apps and Default apps
+          $id = "Swiftlet-" + (Get-Content "$t\Swiftlet\windows-id.txt")
+          if ((Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id").DisplayName -ne "Swiftlet") { exit 1 }
+          if (-not (Get-ItemProperty "HKCU:\Software\RegisteredApplications").$id) { exit 1 }
       - name: Install as README.md says (Linux), into a stand-in home
         if: matrix.platform == 'linux'
         run: |
@@ -248,6 +252,7 @@ jobs:
             t="$(cygpath -w "$RUNNER_TEMP/target")"
             powershell -NoProfile -ExecutionPolicy Bypass -File "$t\\Swiftlet\\uninstall.ps1" -Target "$t\\Swiftlet" -DesktopDir "$t\\desk" -StartMenuDir "$t\\start" -RemoveProfile
             test ! -e "$RUNNER_TEMP/target/Swiftlet"
+            if reg query 'HKCU\Software' //s //f "Swiftlet-" //k | grep "Swiftlet-"; then exit 1; fi
           else
             "$RUNNER_TEMP/home/.local/opt/swiftlet/uninstall.sh" --remove-profile
             test ! -e "$RUNNER_TEMP/home/.local/opt/swiftlet"

@@ -46,8 +46,8 @@ sys.path.insert(0, str(ROOT / "tests/lib/harness"))
 import ffbench_browser as fb  # noqa: E402
 
 WIN = os.name == "nt"
-EXE = "firefox.exe" if WIN else "firefox"
 build = pathlib.Path(sys.argv[1]).resolve()
+EXE = "firefox" if not WIN else "swiftlet.exe" if (build / "swiftlet.exe").exists() else "firefox.exe"
 PICTURES = pathlib.Path(sys.argv[sys.argv.index("--pictures") + 1]) if "--pictures" in sys.argv else None
 MOVE = ROOT / "tools/pack/move.py"
 VERSION = json.loads((ROOT / "upstream.json").read_text(encoding="utf-8"))["official"]["version"]

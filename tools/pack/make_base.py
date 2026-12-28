@@ -46,6 +46,8 @@ IN_BUNDLE = (BUNDLE / "manifest.json").exists()
 PLATFORM = (json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8")).get("platform", "win")
             if IN_BUNDLE else "win")
 HELPER_NAME = "swiftlet-agent.exe" if PLATFORM == "win" else "swiftlet-agent"
+# Windows: Mozilla's program with Swiftlet's name and picture (ownexe.py), beside firefox.exe.
+OWN_EXE = "swiftlet.exe"
 if not IN_BUNDLE:
     sys.exit(f"STOPPED: {BUNDLE / 'manifest.json'} is missing; this program builds only from a "
              "package (tools/ff.py build or package). Nothing was changed.")

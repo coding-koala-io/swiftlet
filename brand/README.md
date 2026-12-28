@@ -12,7 +12,9 @@ How it enters the browser:
   only our replacements and the names of the entries they replace), and one loose file
   `browser/chrome/icons/default/brand-window.ico` (Windows) or `brand-window*.png` (Linux);
 - the program file firefox.exe and every .dll stay Mozilla's signed files (no compiling, no
-  re-signing); Task Manager and file Properties keep saying Firefox. A shortcut carries the icon.
+  re-signing). Windows takes the name in Task Manager, the taskbar and file Properties from the program
+  file, so `tools/pack/ownexe.py` makes `swiftlet.exe` beside it on the user's PC: the same code with
+  Swiftlet's name, version texts and pictures, unsigned;
 - the About window's text: the brand tool still writes "Based on Mozilla Firefox { $version }" and a
   trademark line into change 16; change 36 (`patches/36-names`) replaces them, after every other
   change: "Version { $version }" with Swiftlet's own version (pref `swiftlet.version`, the project's

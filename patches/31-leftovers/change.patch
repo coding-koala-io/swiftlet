@@ -160,8 +160,29 @@ index 13dcc43c8a8a438053f3887e1b9532d82aad4ce2..e408feae413f30588deffb5404c4f7e4
      this._checkForOldBuildUpdates();
  
      // Check if Sync is configured
+diff --git a/browser/components/preferences/config/default-browser.mjs b/browser/components/preferences/config/default-browser.mjs
+index a5888fa0655fe7e144205c9a4b34fdb3d55310f6..a3601d190846bab099f46aedbf1384dfd00058bd 100644
+--- a/browser/components/preferences/config/default-browser.mjs
++++ b/browser/components/preferences/config/default-browser.mjs
+@@ -49,7 +49,7 @@ Preferences.addSetting({
+     !DefaultBrowserHelper.isBrowserDefault &&
+     Services.policies.isAllowed("setDefaultBrowser") &&
+     !Services.prefs.prefIsLocked("pref.general.disable_button.default_browser"),
+-  onUserClick: (e, { alwaysCheckDefault }) => {
++  onUserClick: e => {
+     if (!DefaultBrowserHelper.canCheck) {
+       return;
+     }
+@@ -63,7 +63,6 @@ Preferences.addSetting({
+     }
+ 
+     setDefaultButton.disabled = true;
+-    alwaysCheckDefault.value = true;
+     DefaultBrowserHelper.setDefaultBrowser().finally(() => {
+       setDefaultButton.disabled = false;
+     });
 diff --git a/browser/components/preferences/config/downloads.mjs b/browser/components/preferences/config/downloads.mjs
-index 9f4c2aa665d8ba9d8eb444f2e7b06312a0854d3f..89037dd59aca7b9117a47478c31cefe245e78e0c 100644
+index 9f4c2aa665d8ba9d8eb444f2e7b06312a0854d3f..942391ddf2c8eeb7f63c1954e385ef268599e7bb 100644
 --- a/browser/components/preferences/config/downloads.mjs
 +++ b/browser/components/preferences/config/downloads.mjs
 @@ -935,7 +935,13 @@ class ApplicationListItem {
@@ -170,7 +191,7 @@ index 9f4c2aa665d8ba9d8eb444f2e7b06312a0854d3f..89037dd59aca7b9117a47478c31cefe2
      // that may both say "Firefox".
 -    if (this._isInternalMenuItem(handlerInfo)) {
 +    // Swiftlet (leftovers): nor when the OS default is this browser itself: Windows names
-+    // it from its program file, which is Mozilla's firefox.exe and says "Firefox".
++    // it from the program file that runs, which can be Mozilla's firefox.exe.
 +    let isThisBrowser = false;
 +    try {
 +      isThisBrowser = handlerInfo.wrappedHandlerInfo.isCurrentAppOSDefault();
@@ -179,6 +200,22 @@ index 9f4c2aa665d8ba9d8eb444f2e7b06312a0854d3f..89037dd59aca7b9117a47478c31cefe2
        document.l10n.setAttributes(
          defaultMenuItem,
          "applications-use-os-default"
+diff --git a/browser/components/preferences/config/home-startup.mjs b/browser/components/preferences/config/home-startup.mjs
+index bb97aeaf09f6765588fa453c0cd7925991361da8..75f490de1057454dad5ef2e9c47947b78c51eb8b 100644
+--- a/browser/components/preferences/config/home-startup.mjs
++++ b/browser/components/preferences/config/home-startup.mjs
+@@ -1061,10 +1061,7 @@ function createStartupConfig() {
+           },
+         ],
+       },
+-      {
+-        id: "alwaysCheckDefault",
+-        l10nId: "always-check-default",
+-      },
++      // Swiftlet: no "always check" box; the browser never asks (policy DontCheckDefaultBrowser)
+     ],
+   };
+ }
 diff --git a/browser/components/preferences/config/languages.mjs b/browser/components/preferences/config/languages.mjs
 index 3e873df5b8585a0a9e567ecdb8756590798a6ad7..44f3716497fdac3160beee93d247c64be5e9c9c8 100644
 --- a/browser/components/preferences/config/languages.mjs
@@ -211,6 +248,119 @@ index 3e873df5b8585a0a9e567ecdb8756590798a6ad7..44f3716497fdac3160beee93d247c64b
        {
          id: "spellCheckPromo",
          l10nId: "spellcheck-promo",
+diff --git a/browser/components/shell/ShellService.sys.mjs b/browser/components/shell/ShellService.sys.mjs
+index dfd18678e983c2055b0b7194b5b1a1e9bb73968a..80a91ce58a52d218b82f8460b62f0d091f0e0e3b 100644
+--- a/browser/components/shell/ShellService.sys.mjs
++++ b/browser/components/shell/ShellService.sys.mjs
+@@ -182,6 +182,57 @@ let ShellServiceInternal = {
+     return this._attemptedSetDefaultThisSession;
+   },
+ 
++  /**
++   * Swiftlet on Windows: install.ps1 tells Windows about this install. What it names
++   * there opens a small program (package/open.py), not the browser itself, so
++   * Mozilla's comparison with the running program does not know it. Whether this
++   * install opens the kind of link ("http") or file (".html"):
++   */
++  isSwiftletDefaultFor(what) {
++    if (AppConstants.platform != "win") {
++      return false;
++    }
++    try {
++      const id = this.shellService.queryCurrentDefaultHandlerFor(what);
++      return (
++        /^Swiftlet(URL|HTML|PDF)-/.test(id) &&
++        this._readUserKey(`Software\\Classes\\${id}\\shell\\open\\command`)
++          .toLowerCase()
++          .startsWith(`"${this._installFolder.toLowerCase()}\\`)
++      );
++    } catch (e) {
++      return false;
++    }
++  },
++
++  get _installFolder() {
++    return Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent.path;
++  },
++
++  _readUserKey(path) {
++    const key = Cc["@mozilla.org/windows-registry-key;1"].createInstance(
++      Ci.nsIWindowsRegKey
++    );
++    key.open(key.ROOT_KEY_CURRENT_USER, path, key.ACCESS_READ);
++    try {
++      return key.readStringValue("");
++    } finally {
++      key.close();
++    }
++  },
++
++  /** Windows' page of default apps, at Swiftlet when Windows lists this install. */
++  async defaultAppsAddress() {
++    try {
++      const file = PathUtils.join(this._installFolder, "windows-id.txt");
++      const id = `Swiftlet-${(await IOUtils.readUTF8(file)).trim()}`;
++      this._readUserKey(`Software\\Clients\\StartMenuInternet\\${id}`);
++      return `ms-settings:defaultapps?registeredAppUser=${id}`;
++    } catch (e) {
++      return "ms-settings:defaultapps";
++    }
++  },
++
+   isDefaultBrowser(startupCheck, forAllTypes) {
+     // If this is the first browser window, maintain internal state that we've
+     // checked this session (so that subsequent window opens don't show the
+@@ -189,6 +240,9 @@ let ShellServiceInternal = {
+     if (startupCheck) {
+       this._checkedThisSession = true;
+     }
++    if (this.isSwiftletDefaultFor("http")) {
++      return !forAllTypes || this.isSwiftletDefaultFor(".html");
++    }
+     if (this.shellService) {
+       return this.shellService.isDefaultBrowser(forAllTypes);
+     }
+@@ -210,6 +264,9 @@ let ShellServiceInternal = {
+     if (startupCheck) {
+       this._checkedThisSession = true;
+     }
++    if (this.isSwiftletDefaultFor("http")) {
++      return Promise.resolve(!forAllTypes || this.isSwiftletDefaultFor(".html"));
++    }
+     if (this.shellService) {
+       return this.shellService.isDefaultBrowserAsync(forAllTypes);
+     }
+@@ -487,6 +544,20 @@ let ShellServiceInternal = {
+ 
+     this._attemptedSetDefaultThisSession = true;
+ 
++    // Swiftlet: on Windows the person chooses, in Windows' own settings.
++    if (AppConstants.platform == "win") {
++      const handler = Cc[
++        "@mozilla.org/uriloader/external-protocol-service;1"
++      ]
++        .getService(Ci.nsIExternalProtocolService)
++        .getProtocolHandlerInfo("ms-settings");
++      handler.preferredAction = Ci.nsIHandlerInfo.useSystemDefault;
++      handler.launchWithURI(
++        Services.io.newURI(await this.defaultAppsAddress())
++      );
++      return;
++    }
++
+     // On Windows, our best chance is to set UserChoice, so try that first.
+     if (
+       AppConstants.platform == "win" &&
+@@ -848,6 +919,9 @@ let ShellServiceInternal = {
+    * @returns {boolean} true if we are the default handler, false otherwise.
+    */
+   isDefaultHandlerFor(aFileExtensionOrProtocol) {
++    if (this.isSwiftletDefaultFor(aFileExtensionOrProtocol)) {
++      return true;
++    }
+     if (AppConstants.platform == "win" || AppConstants.platform == "macosx") {
+       return this.shellService.isDefaultHandlerFor(aFileExtensionOrProtocol);
+     }
 diff --git a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
 index 1208f16c8c9b7c8c963bbb97693fa0e57c82b170..0db5cbd5725153e6079ba83522024c9b1812491d 100644
 --- a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs

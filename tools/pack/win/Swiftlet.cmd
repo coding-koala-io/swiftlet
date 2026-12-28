@@ -90,6 +90,11 @@ set ARGS=%ARGS% %1
 shift
 goto collect
 :run
+rem swiftlet.exe is Mozilla's firefox.exe with Swiftlet's name and picture. Where Windows
+rem does not let it run (a policy for unsigned programs), Mozilla's own file is started.
+if not exist "%HERE%firefox\swiftlet.exe" goto mozilla
+start "" "%HERE%firefox\swiftlet.exe" -profile "%PROFILE_DIR%"%ARGS% && exit /b 0
+:mozilla
 start "" "%HERE%firefox\firefox.exe" -profile "%PROFILE_DIR%"%ARGS%
 exit /b 0
 

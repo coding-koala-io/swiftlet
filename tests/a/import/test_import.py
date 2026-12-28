@@ -428,8 +428,9 @@ return { message: message(), row: rows().find(x => x.name == "Work"), banner: d.
             probe = target / "Swiftlet probe.cmd"
             text = (target / "Swiftlet.cmd").read_bytes().decode()
             start = 'start "" "%HERE%firefox\\firefox.exe" -profile "%PROFILE_DIR%"%ARGS%'
-            check("(the start file has the line the probe replaces)", start in text)
-            probe.write_bytes(text.replace(start, "echo PROFILE=%PROFILE_DIR%").encode())
+            own = 'start "" "%HERE%firefox\\swiftlet.exe" -profile "%PROFILE_DIR%"%ARGS% && exit /b 0'
+            check("(the start file has the lines the probe replaces)", start in text and own in text)
+            probe.write_bytes(text.replace(own, "echo PROFILE=%PROFILE_DIR%& exit /b 0").replace(start, "echo PROFILE=%PROFILE_DIR%").encode())
             (target / "firefox-folder.txt").write_text(str(build), encoding="ascii")
             run = lambda *a: subprocess.run(f'cmd /d /s /c ""{probe}"{"".join(f' "{x}"' for x in a)}"', capture_output=True, text=True, timeout=60).stdout
             check("the start file opens the main copy", f"PROFILE={copy}" in run(), run())

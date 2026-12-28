@@ -411,7 +411,8 @@ def assemble(upstream_dir=None, adlist_overlay=True, tree_dir=None):
         man["platform"] = PLATFORM      # read by make_base.py (absent = win)
     (src / "manifest.json").write_text(json.dumps(man, indent=1), encoding="utf-8")
     shutil.copyfile(ROOT / "adlist/adfilter.extra.txt", pkg / "adfilter.extra.txt")
-    for n in ("make.py", "make_base.py", "adlist.py", "adlist-sources.json", "clear-startup-cache.ps1", "move.py", "move.ps1"):
+    for n in ("make.py", "make_base.py", "adlist.py", "adlist-sources.json", "clear-startup-cache.ps1", "move.py", "move.ps1",
+              "ownexe.py", "open.py"):
         shutil.copyfile(TOOLS / "pack" / n, pkg / n)
     files = {f.relative_to(pkg).as_posix(): sha(f.read_bytes()) for f in sorted(pkg.rglob("*")) if f.is_file()}
     (pkg / "package.json").write_text(json.dumps({

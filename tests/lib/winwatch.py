@@ -37,7 +37,7 @@ def ours():
     pids = set()
     for p in psutil.process_iter(["exe", "name"]):
         try:
-            if p.info["name"] and p.info["name"].lower() == "firefox.exe" and p.info["exe"] \
+            if p.info["name"] and p.info["name"].lower() in ("firefox.exe", "swiftlet.exe") and p.info["exe"] \
                     and os.path.normcase(p.info["exe"]).startswith(DIR):
                 pids.add(p.pid)
         except (psutil.Error, OSError):

@@ -8,6 +8,10 @@
   on: small marks on pictures, videos and text that say they are made with AI. Purple: the file itself says so.
   Orange: the site says so. No guesses, nothing is sent, and no mark means "not known".
 - The **selected tab** is easy to see, above all in dark mode, where it was darker than the bar below it.
+- Windows: Task Manager, the taskbar and file Properties say Swiftlet, with its picture, instead of Firefox.
+- Windows: Swiftlet is under Settings > Apps > Installed apps, with Uninstall. Your profile stays when you remove it.
+- Windows: you can choose Swiftlet as your default browser. Settings > General > Make default opens Windows' own
+  page for it. Swiftlet never makes itself the default and never asks. Links open in the Swiftlet that is running.
 
 ## 0.4.0
 

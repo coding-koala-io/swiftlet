@@ -56,7 +56,7 @@ writes into your real Start menu.
 - One purpose per change: a folder `patches/NN-name/` with `change.patch`, and its entry in
   `patches/series.json` (purpose, what it achieves, the tests that prove it).
 - Our code is JavaScript, CSS, HTML, Fluent and prefs only (plus the helper in `helper/`).
-  Mozilla's program files are never changed.
+  Mozilla's program files are never changed (`swiftlet.exe` is a copy, made at install).
 - Never, to make a test pass: raise a limit, weaken or delete a test, drop a protection (the
   sandbox, site isolation, the security-list updates, the AI control's rules).
 - No new address the browser contacts by default, no partner or reporting service.

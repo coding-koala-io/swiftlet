@@ -39,7 +39,7 @@ def log(msg):
 def others_visible():
     """Visible test browsers of this PC (firefox.exe under this project's folder, not headless)."""
     under = str(pathlib.Path(__file__).resolve().parent.parent).replace("'", "''")
-    ps = ("@(Get-CimInstance Win32_Process -Filter \"Name='firefox.exe'\" | Where-Object { "
+    ps = ("@(Get-CimInstance Win32_Process -Filter \"Name='firefox.exe' OR Name='swiftlet.exe'\" | Where-Object { "
           f"$_.ExecutablePath -like '{under}\\*' -and $_.CommandLine -notmatch '-contentproc' -and "
           "$_.CommandLine -notmatch '-headless' }).Count")
     r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)

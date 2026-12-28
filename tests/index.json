@@ -864,7 +864,7 @@
   {
    "id": "a.brand.files",
    "kind": "a",
-   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog (own version line, no trademark line) and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID)",
+   "achievement": "Own name (brand/brand.json) in brand.ftl, brand.properties, about dialog (own version line, no trademark line) and AI tool title; own pictures and window icon packed; firefox.exe, .dll files and application.ini unchanged (Mozilla's signature, app ID); Windows: swiftlet.exe is firefox.exe but for name, version text and pictures",
    "change": "brand",
    "steps": [
     {
@@ -895,6 +895,22 @@
     }
    ],
    "provesLoss": "build without the brand change (15 changes, 25 Dec 2026): 5 of 5 fail, exit 5 (the private-shortcut decision called createShortcut on the fake)"
+  },
+  {
+   "id": "a.windows.install",
+   "kind": "a",
+   "achievement": "Windows knows Swiftlet as a program of its own, proven with a real install into a temporary folder and a throw-away registry key: Installed apps entry with Uninstall, Default apps entry (http, https, web files, PDF; nothing made the default), every program of the running browser is swiftlet.exe while firefox.exe stays Mozilla's own file, links and files open in the running Swiftlet with its own profile and anything but one plain address or file is refused, firefox.exe is used where Windows does not run swiftlet.exe, Uninstall asks first and leaves none of our entries (18 checks; Windows only)",
+   "change": "installer (tools/pack/win, ownexe.py, open.py)",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/windows/test_windows.py"
+     ]
+    }
+   ],
+   "provesLoss": "not run on 0.4.0: its installer has no -RegistryRoot, no entries and no swiftlet.exe"
   },
   {
    "id": "a.light.look",
@@ -1158,7 +1174,7 @@
   {
    "id": "a.leftovers.check",
    "kind": "a",
-   "achievement": "The default permissions give Mozilla's sites no tour or troubleshooting right (the add-on store keeps install); 10 changed parts hold no address of Mozilla's help or developer site; the default theme names no author; Settings > Downloads does not show \"Firefox\" for this browser as the OS default; no Google Lens, no language list from the add-ons site, Sync help on the project page, 19 promotion addresses empty; no remote-troubleshooting channel or permission; no help quick action; the image menu has no Google Lens item; no About translations; the Reset dialog has no Learn more; the sub-frame crash bar has no buttons or request to submit; about:mozilla blocked and moz:// leads to no Mozilla page; Settings and its Languages pane ask no add-ons site and have no Download more dictionaries (Add Dictionaries stays in the text menu); a signed-in account menu shows no Monitor, Relay, VPN or phone promotion and its help links open the project page; a restart with Perplexity as the default starts with Google; no console error (25 checks)",
+   "achievement": "The default permissions give Mozilla's sites no tour or troubleshooting right (the add-on store keeps install); 10 changed parts hold no address of Mozilla's help or developer site; the default theme names no author; Settings > Downloads does not show \"Firefox\" for this browser as the OS default; no Google Lens, no language list from the add-ons site, Sync help on the project page, 19 promotion addresses empty; no remote-troubleshooting channel or permission; no help quick action; the image menu has no Google Lens item; no About translations; the Reset dialog has no Learn more; the sub-frame crash bar has no buttons or request to submit; about:mozilla blocked and moz:// leads to no Mozilla page; Settings and its Languages pane ask no add-ons site and have no Download more dictionaries (Add Dictionaries stays in the text menu); a signed-in account menu shows no Monitor, Relay, VPN or phone promotion and its help links open the project page; a restart with Perplexity as the default starts with Google; no console error; on Windows one plain default-browser row that opens Windows' own page and sets nothing, no \"always check\" box (26 checks)",
    "change": "leftovers",
    "steps": [
     {
