@@ -79,9 +79,10 @@ Passwords, bookmarks, history, website sign-ins, add-ons and open tabs, for each
 
 ### Your profiles, one click away
 
-Main menu, Profiles: the same profiles as in Firefox, with their names, pictures and colours.
+The button beside AI control shows the profile you are in. Its list has the same profiles as in
+Firefox, with their names, pictures and colours.
 
-![The Profiles list in the main menu, with a picture for each profile](docs/images/profiles.png)
+![The Profiles button beside AI control and its list, with a picture for each profile](docs/images/profiles.png)
 
 ### Keep a whole page with a bookmark
 
@@ -235,11 +236,11 @@ Copies your Firefox profiles into Swiftlet: passwords, bookmarks, history, websi
 permissions, containers, add-ons, search engine choice, open tabs and your own settings.
 
 1. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
-   **Bookmarks > Manage Bookmarks > Import Data from Another Browser**, or main menu **Profiles >
+   **Bookmarks > Manage Bookmarks > Import Data from Another Browser**, or the **Profiles button >
    Copy from Firefox…**). The first choice is **Firefox: everything**. Click **Import**.
 2. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
    then **Open it**. Firefox may stay open.
-3. Later: main menu **Profiles** lists the same profiles as Firefox's own profile menu, with their
+3. Later: the **Profiles** button beside AI control lists the same profiles as Firefox's own profile menu, with their
    names and pictures; the one you are in says **In use**. One click opens a profile in its own
    window. **Show more** lists copies of profiles that Firefox itself hides (old ones, or ones kept
    by another program); **Copy all** leaves those out.
@@ -247,7 +248,7 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
 `%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.
 
-**Use it as my main Swiftlet** (or, in the copy itself, main menu **Profiles > Open Swiftlet with
+**Use it as my main Swiftlet** (or, in the copy itself, the **Profiles button > Open Swiftlet with
 this profile**) makes Swiftlet start with that copy from the next start, also from links in other
 programs. After the last copy the page offers this for the profile you used last. Your former
 profile is kept as it is; **Use the former profile again** (or **Profiles > Open Swiftlet with the

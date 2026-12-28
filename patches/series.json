@@ -1201,10 +1201,10 @@
  {
   "name": "profiles",
   "dir": "patches/35-profiles",
-  "sha256": "410cbaf094cfbcc0a2d1b2a2c119860a3eb80d5e5436735a0e2936b092119dac",
+  "sha256": "0b1ad44dfe914b9822c2580c680d300062a9feed3a57c0c6ade6843e6f4198bb",
   "came_from": "profiles (Profiles menu, 28 Dec 2026)",
   "group": "import",
-  "purpose": "Main menu > Profiles: the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named in the menu item (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox\u2026 opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the menu, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
+  "purpose": "A Profiles button right after AI control, with the picture of the profile in use (no row in the main menu): the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named by the button (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox\u2026 opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the list, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
   "achieves": "A person who copied Firefox profiles sees all of them in Swiftlet itself and switches with one click; the empty first profile no longer looks like lost passwords and history; nothing more is loaded at start.",
   "tests": [
    "a.profiles.menu",
@@ -1217,6 +1217,12 @@
    },
    {
     "refit": "2026-12-28 19:37"
+   },
+   {
+    "refit": "2026-12-29 09:25"
+   },
+   {
+    "refit": "2026-12-29 09:27"
    }
   ]
  },

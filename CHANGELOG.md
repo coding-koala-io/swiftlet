@@ -1,5 +1,10 @@
 # Changes
 
+## Next version
+
+- The Profiles list has its own button beside AI control, with the picture of the profile you are in. Its row
+  in the main menu is gone. A toolbar you arranged yourself gets the button once; take it off with a right-click.
+
 ## 0.4.0
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.3.0.

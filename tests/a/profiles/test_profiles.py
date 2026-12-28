@@ -1,7 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Main menu > Profiles (change profiles), with made-up profiles, headless.
+"""The Profiles button beside AI control (change profiles), with made-up profiles, headless.
 
   python -B test_profiles.py FIREFOX_FOLDER [--pictures DIR]
 
@@ -11,18 +11,20 @@ tests/a/import), with its first profile empty. Made-up Firefox profiles are copi
 names.json; beside them a copy made before names.json existed, an unfinished copy (.copying) and
 a hostile name. Checked, clicked as a person clicks (mouse events at the middle of each item, and
 keys through the browser's own key handling):
-- nothing of the feature is loaded after start, and opening the main menu starts no program;
-- the item "Profiles: First profile" near the top; its subview lists the first profile and the
-  copies that Firefox's own profile menu shows, with name, picture and colours, the one in use
+- the button stands right after AI control, also in a toolbar saved by an earlier Swiftlet, and is
+  the only place (no row in the main menu); nothing of the feature is loaded after start, and
+  opening the list starts no program;
+- its list, open at the button, has the first profile and the copies that Firefox's own profile menu shows, with name, picture and colours, the one in use
   marked; Show more adds those Firefox hides; names.json of an earlier Swiftlet is brought up to
   date once; no unfinished copy; names as text only, plain rows: no other picture, no round corner,
   check-button roles for screen readers, arrow keys move through it;
 - a click on a copy starts Swiftlet with that profile; Copy from Firefox… opens about:import;
-- in a running copy: "Profiles: Work", Open Swiftlet with this profile writes main.txt (the start
+- in a running copy: the button has the copy's own picture and says "Profiles: Work"; Open Swiftlet with this profile writes main.txt (the start
   command's main copy), the undo removes it;
 - move.py fills names.json again for copies made before, also when it is missing or broken;
 - the empty first profile's new tab says "Your Firefox profiles are here:" with Open one, which
-  opens the menu at Profiles; a copy's new tab and a first profile with history do not.
+  opens the list at the button (at the main menu's button when the owner took it off the
+  toolbar); a copy's new tab and a first profile with history do not.
 Exit 1 if any check fails.
 """
 import base64
@@ -58,7 +60,7 @@ NET = {"network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.prox
        "browser.aboutwelcome.enabled": False, "browser.startup.page": 0}
 HOSTILE = '<img src=x onerror="window.hit=1"><b>Bold</b> "Q"'
 VIEW = "PanelUI-swiftlet-profiles"
-ITEM = "appMenu-swiftlet-profiles-button"
+ITEM = "swiftlet-profiles-button"
 MODULE = "moz-src:///browser/components/firefoximport/Profiles.sys.mjs"
 
 
@@ -90,22 +92,16 @@ const key = async (k, code = k) => {
 const W = () => Services.wm.getMostRecentWindow("navigator:browser");
 const doc = () => W().document;
 const shown = id => new Promise(res => { const f = e => { if (e.target.id == id) { W().removeEventListener("ViewShown", f, true); res(true); } }; W().addEventListener("ViewShown", f, true); });
-const openMenu = async () => {
-  const p = new Promise(res => W().PanelUI.panel.addEventListener("popupshown", res, { once: true }));
-  W().PanelUI.show();
-  await Promise.race([p, sleep(5000)]);
-  return W().PanelUI.panel.state == "open";
-};
-const closeMenu = async () => { W().PanelUI.hide(); await until(() => W().PanelUI.panel.state == "closed", 5000); };
+const panel = () => doc().getElementById("PANEL")?.closest("panel");
+const state = () => panel()?.state ?? "closed";
+const closeMenu = async () => { panel()?.hidePopup(); await until(() => state() == "closed", 5000); };
 const rows = () => [...doc().querySelectorAll(`#PANEL .swiftlet-profile`)];
 const items = () => [...doc().getElementById("PANEL").querySelectorAll(".panel-subview-body toolbarbutton, .panel-subview-body description")].map(e => ({
   label: e.getAttribute("label") ?? e.textContent, checked: e.hasAttribute("checked"), disabled: e.disabled }));
 const openProfiles = async () => {
-  if (!(await openMenu())) return "menu did not open";
-  const item = await until(() => doc().getElementById("ITEM"), 5000);
   const s = shown("PANEL");
-  await click(item);
-  return (await Promise.race([s, sleep(5000)])) ? true : "subview did not open";
+  await click(doc().getElementById("ITEM"));
+  return (await Promise.race([s, sleep(5000)])) ? true : "the list did not open";
 };
 """.replace("PANEL", VIEW).replace("ITEM", ITEM)
 
@@ -266,16 +262,17 @@ try:
         sw.start()
         sw.wait_for_idle_startup()
         time.sleep(2)
-        r = js(sw, f"return {{ loaded: Cu.isESModuleLoaded({json.dumps(MODULE)}), item: !!doc().getElementById({json.dumps(ITEM)}) }};")
-        check("nothing of it is loaded after start", r.get("loaded") is False and r.get("item") is False, r)
+        r = js(sw, f"const b = doc().getElementById({json.dumps(ITEM)}); return {{ loaded: Cu.isESModuleLoaded({json.dumps(MODULE)}), after: b.previousElementSibling?.id, image: b.getAttribute('image'), tip: b.getAttribute('tooltiptext'), width: b.getBoundingClientRect().width }};")
+        check("nothing of it is loaded after start", r.get("loaded") is False, r)
+        check("the button stands right after AI control, with the plain picture in the first profile",
+              r.get("after") == "ai-control-button" and r.get("image", "").endswith("/profiles.svg") and r.get("tip") == "Profiles" and r.get("width", 0) > 0, r)
         before = programs_below(sw.process.pid)
 
         r = js(sw, r"""
 const o = await openProfiles();
 if (o !== true) return { error: o };
-const main = doc().getElementById("appMenu-mainView");
 const item = doc().getElementById("ITEM");
-const top = [...main.querySelectorAll("toolbarbutton")].filter(b => b.checkVisibility());
+const at = [item.hasAttribute("open"), doc().getElementById("PanelUI-menu-button").hasAttribute("open"), panel().id];
 const view = doc().getElementById("PANEL");
 const all = [...view.querySelectorAll(".panel-subview-body *")];   // the header's back arrow is Mozilla's own
 const cs = e => e.ownerDocument.defaultView.getComputedStyle(e);
@@ -290,14 +287,13 @@ const roles = rows().map(b => [b.localName == "toolbarbutton" && b.getAttribute(
 const note = view.querySelector(".swiftlet-profiles-note")?.getAttribute("role");
 const lefts = rows().map(b => Math.round(b.querySelector(".toolbarbutton-text").getBoundingClientRect().left));
 const pics = rows().map(b => { const i = b.querySelector(".toolbarbutton-icon"), c = cs(i); return [b.getAttribute("label"), c.listStyleImage.split("/").pop().replace(/"?\)$/, ""), c.backgroundColor, Math.round(i.getBoundingClientRect().width), b.getAttribute("shortcut") || ""]; });
-return { pics, label: item.getAttribute("label"), place: top.indexOf(item), items: items(), round, pictures, roles, lefts,
-         header: view.querySelector(".panel-header")?.textContent.trim(), tags: rows().flatMap(b => [...b.querySelectorAll("img, b, script")]).length,
-         hit: !!W().hit, nav: item.classList.contains("subviewbutton-nav"), note };
+return { pics, at, label: item.getAttribute("tooltiptext"), items: items(), round, pictures, roles, lefts,
+         tags: rows().flatMap(b => [...b.querySelectorAll("img, b, script")]).length,
+         hit: !!W().hit, note };
 """.replace("PANEL", VIEW).replace("ITEM", ITEM), timeout=60)
         labels = [x["label"] for x in r.get("items", []) if "checked" in x]
-        check("the main menu has \"Profiles: First profile\" near the top, with an arrow to its list",
-              r.get("label") == "Profiles: \u2068First profile\u2069" and 0 <= r.get("place", -1) <= 3 and r.get("nav"), r.get("label"))
-        check("its list is headed Profiles", r.get("header") == "Profiles", r.get("header"))
+        check("a click opens the list at the button, which says \"Profiles: First profile\"",
+              r.get("label") == "Profiles: First profile" and r.get("at") == [True, False, "customizationui-widget-panel"], [r.get("label"), r.get("at")])
         rowlabels = [x["label"] for x in r.get("items", [])][:len(want_rows)]
         check("it lists the first profile and every copy by name; a copy without a saved name by its folder name; no unfinished copy",
               rowlabels == want_rows, rowlabels)
@@ -331,7 +327,7 @@ const b = doc().querySelector("#PANEL .swiftlet-profiles-more");
 const n = rows().length;
 await click(b);
 await until(() => rows().length > n, 5000);
-const r = { rows: rows().map(b => b.getAttribute("label")), more: !!doc().querySelector("#PANEL .swiftlet-profiles-more"), focus: doc().activeElement?.getAttribute("label"), open: W().PanelUI.panel.state };
+const r = { rows: rows().map(b => b.getAttribute("label")), more: !!doc().querySelector("#PANEL .swiftlet-profiles-more"), focus: doc().activeElement?.getAttribute("label"), open: state() };
 await closeMenu();
 await openProfiles();
 return { ...r, again: rows().length == n, same: (await IOUtils.stat(NAMES)).lastModified == at };
@@ -345,25 +341,26 @@ return { ...r, again: rows().length == n, same: (await IOUtils.stat(NAMES)).last
         # keyboard: the list is reached and walked with keys
         r = js(sw, r"""
 await closeMenu();
-if (!(await openMenu())) return { error: "no menu" };
-const walk = [];
-for (let i = 0; i < 12 && doc().activeElement?.id != "ITEM"; i++) { await key("ArrowDown", "ArrowDown"); walk.push(doc().activeElement?.id); }
+const item = doc().getElementById("ITEM");
+item.setAttribute("tabindex", "-1");       // as the toolbar's own keyboard walk does
+item.focus();
 const s = shown("PANEL");
 await key("Enter");
 const opened = await Promise.race([s, sleep(5000)]);
 await sleep(300);
 const seen = [];
 for (let i = 0; i < 3; i++) { await key("ArrowDown", "ArrowDown"); seen.push(doc().activeElement?.getAttribute("label")); }
-await key("ArrowLeft", "ArrowLeft");
-await sleep(300);
-const back = doc().activeElement?.id;
+W().PanelUI.show();
+await until(() => W().PanelUI.panel.state == "open", 5000);
+const inMain = [...W().PanelUI.panel.querySelectorAll("toolbarbutton")].map(b => b.getAttribute("label") ?? "").filter(l => /^Profiles/.test(l));
+W().PanelUI.hide();
 await closeMenu();
-return { opened, seen, back, walk };
+return { opened, seen, inMain };
 """.replace("PANEL", VIEW).replace("ITEM", ITEM))
         seen = r.get("seen") or []
-        check("keys: Enter opens the list, arrow keys go from name to name, left goes back",
-              r.get("opened") is True and len(seen) == 3 and all(s in want_rows for s in seen) and len(set(seen)) == 3
-              and r.get("back") == ITEM, r)
+        check("the main menu has no second Profiles row", r.get("inMain") == [], r)
+        check("keys: Enter opens the list, arrow keys go from name to name",
+              r.get("opened") is True and len(seen) == 3 and all(s in want_rows for s in seen) and len(set(seen)) == 3, r)
 
         if PICTURES:
             PICTURES.mkdir(parents=True, exist_ok=True)
@@ -374,7 +371,7 @@ const o = await openProfiles();
 if (o !== true) return { error: o };
 await click(rows().find(b => b.getAttribute("label") == "Work"));
 await sleep(300);
-return { closed: W().PanelUI.panel.state };
+return { closed: state() };
 """)
         for _ in range(450):
             found = browsers_with(work)
@@ -431,13 +428,23 @@ const s = shown("PANEL");
 await click(b);
 r.menu = await Promise.race([s, sleep(5000)]);
 r.focusRow = rows().length;
+r.at = doc().getElementById("ITEM").hasAttribute("open");
 await closeMenu();
+// taken off the toolbar by its owner: the list opens at the main menu's button
+const { CustomizableUI } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs");
+CustomizableUI.removeWidgetFromArea("ITEM");
+const s2 = shown("PANEL");
+await click(b);
+r.without = (await Promise.race([s2, sleep(5000)])) === true && doc().getElementById("PanelUI-menu-button").hasAttribute("open");
+await closeMenu();
+CustomizableUI.reset();
 w.gBrowser.removeTab(w.gBrowser.selectedTab);
 return r;
-""".replace("PANEL", VIEW).replace("MODULE", json.dumps(MODULE)), timeout=60)
+""".replace("PANEL", VIEW).replace("MODULE", json.dumps(MODULE)).replace("ITEM", ITEM), timeout=60)
         check("the empty first profile's new tab says \"Your Firefox profiles are here: Open one\", one button",
               r.get("text") == "Your Firefox profiles are here: Open one" and r.get("buttons") == 1, r)
-        check("Open one opens the main menu at Profiles", r.get("menu") is True, r)
+        check("Open one opens the list at the button; without the button at the main menu's",
+              r.get("menu") is True and r.get("at") is True and r.get("without") is True, r)
         if PICTURES:
             for scheme, value in (("light", 1), ("dark", 0)):
                 sw.chrome(f'Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", {value}); return 1;')
@@ -495,14 +502,28 @@ return r;
         started = []
 
     # ---- in a running copy: its name, the tick, and making it the main one
-    cw = fb.Firefox(target / "firefox" / EXE, work, NET, True)
+    saved = {"placements": {"nav-bar": ["back-button", "forward-button", "stop-reload-button", "urlbar-container", "downloads-button",
+             "fxa-toolbar-menu-button", "ai-control-button", "history-panelmenu", "unified-extensions-button"],
+             "TabsToolbar": ["tabbrowser-tabs", "new-tab-button", "alltabs-button"]},
+             "seen": ["developer-button", "ai-control-button"], "dirtyAreaCache": ["nav-bar"], "currentVersion": 24, "newElementCount": 1}
+    cw = fb.Firefox(target / "firefox" / EXE, work, {**NET, "browser.uiCustomization.state": json.dumps(saved),
+        # (this copy was started above by the new Swiftlet: back to one that has not seen the button)
+        "browser.toolbarbuttons.introduced.swiftlet-profiles-button": False}, True)
     try:
         cw.start()
         cw.wait_for_idle_startup()
         r = js(cw, r"""
+const b0 = doc().getElementById("ITEM");
+await until(() => b0.hasAttribute("own-picture"), 10000);
+return [b0.previousElementSibling?.id, b0.nextElementSibling?.id, b0.getAttribute("image").split("/").pop(), b0.style.getPropertyValue("--picture-back"), b0.getAttribute("tooltiptext")];
+""".replace("ITEM", ITEM))
+        check("in a copy whose toolbar an earlier Swiftlet saved: the button is right after AI control and has the copy's picture and colour",
+              r == ["ai-control-button", "history-panelmenu", "16_briefcase.svg", "rgb(0, 31, 43)", "Profiles: Work"]
+              or r == ["ai-control-button", "history-panelmenu", "16_briefcase.svg", "rgb(0,31,43)", "Profiles: Work"], r)
+        r = js(cw, r"""
 const o = await openProfiles();
 if (o !== true) return { error: o };
-const r = { label: doc().getElementById("ITEM").getAttribute("label"), before: items() };
+const r = { label: doc().getElementById("ITEM").getAttribute("tooltiptext"), before: items() };
 const b = [...doc().getElementById("PANEL").querySelectorAll("toolbarbutton")].find(x => x.getAttribute("label") == "Open Swiftlet with this profile");
 if (!b) return r;
 await click(b);
@@ -512,7 +533,7 @@ r.focus = doc().activeElement?.textContent;
 return r;
 """.replace("PANEL", VIEW).replace("ITEM", ITEM), timeout=90)
         ticked = [x["label"] for x in r.get("before", []) if x.get("checked")]
-        check("in the copy Work: \"Profiles: Work\", Work ticked", r.get("label") == "Profiles: \u2068Work\u2069" and ticked == ["Work"], r)
+        check("in the copy Work: \"Profiles: Work\", Work ticked", r.get("label") == "Profiles: Work" and ticked == ["Work"], r)
         main = (store / "main.txt").read_text(encoding="ascii") if (store / "main.txt").exists() else None
         check("Open Swiftlet with this profile makes Work the main one (main.txt, read by the start command)", main == leaves["Work"], main)
         check("then the menu says so and offers the way back, and tells it to screen readers",
