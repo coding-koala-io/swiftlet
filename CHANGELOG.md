@@ -38,6 +38,20 @@
   with no bookmarks only the message; no empty gap in a narrow window.
 - about:import is called **Copy from Firefox** (title, tab and links), asks "Choose a Firefox profile.",
   and says in one sentence when this Swiftlet is not installed.
+- The question before a risky AI action is shorter: "Codex wants to press “Pay now” on shop.example.",
+  one plain reason ("This may spend money.") and "No answer within a minute means no." The answer
+  buttons, the default and the time limit are the same.
+- The AI control menu shows only what matters now. While an AI works: Stop, Show AI tab, the
+  connected app and what it is doing in plain words ("Codex: Clicking"), and AI settings. "This page"
+  and "Turn off AI control" come back when it is idle; Connect turns AI control on.
+- The AI bar is calm (purple sign) and turns to a warning only when an answer is needed. "Details" is
+  now "AI settings" and opens the settings page. The address bar no longer adds an "AI agent" label in
+  AI tabs; the frame, its label and the tab mark stay.
+- What the AI did: plain actions ("Clicked"), "Not done: you said no" or "Not done: no answer", the
+  site's name (the full address on hover), and an App column only when there is more than one app.
+- AI control settings page: the easiest way first ("Connect in the AI menu"), set-up by hand folded
+  away, shorter sentences under "can and cannot" with every warning kept, the same width and type as
+  the other pages, and no flicker while it loads.
 
 ## 0.2.0
 

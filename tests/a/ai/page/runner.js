@@ -140,7 +140,8 @@
       return {
         view, panel, buttons,
         async press(action) {
-          const b = view.querySelector(`moz-button[data-action="${action}"]`);
+          let b = null;
+          for (let i = 0; i < 50 && !(b = view.querySelector(`moz-button[data-action="${action}"]`)); i++) await wait(100);
           await b.updateComplete;
           b.scrollIntoView({ block: "center" });
           const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -153,11 +154,31 @@
         },
       };
     };
-    AIControl.tools.register({
-      name: "rig_person_view",
-      description: "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, reload, make it again, go back.",
-      inputSchema: { type: "object", properties: { url: { type: "string" }, shot: { type: "string" } }, required: ["url"], additionalProperties: false },
-      handler: async ({ url, shot }) => { try {
+    // The menu shows "This page" only while no AI call runs, and a rig is
+    // itself a call: these rigs start the person's steps and return; NAME_result
+    // gives the result once the steps are done (or "pending").
+    const { AIControlUI: UI } = ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/ui/AIControlUI.sys.mjs");
+    const personRig = (name, description, inputSchema, steps) => {
+      let result = null;
+      AIControl.tools.register({
+        name: `${name}_result`,
+        description: `Rig: the result of ${name}, or pending.`,
+        inputSchema: { type: "object", additionalProperties: false },
+        handler: async () => result ?? "pending",
+      });
+      AIControl.tools.register({
+        name, description: `${description} (result through ${name}_result)`, inputSchema,
+        handler: async args => {
+          result = null;
+          setTimeoutFn(async () => {
+            for (let i = 0; i < 100 && UI.state == "acting"; i++) await new Promise(r => setTimeoutFn(r, 100));
+            result = await steps(args);
+          }, 200);
+          return "started";
+        },
+      });
+    };
+    const personViewSteps = async ({ url, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
         const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
         const system = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
@@ -228,8 +249,9 @@
         win.gBrowser.removeTab(t);
         out.oldPlaces = ["ai-view-button", "appMenu-check-site-button"].filter(id => win.document.getElementById(id));
         return JSON.stringify(out);
-      } catch (e) { return JSON.stringify({ error: `${e} ${e.stack ?? ""}`.slice(0, 600) }); } },
-    });
+      } catch (e) { return JSON.stringify({ error: `${e} ${e.stack ?? ""}`.slice(0, 600) }); } };
+    personRig("rig_person_view", "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, reload, make it again, go back.",
+      { type: "object", properties: { url: { type: "string" }, shot: { type: "string" } }, required: ["url"], additionalProperties: false }, personViewSteps);
     const checkModules = ["SiteCheck", "Rules", "Technology"].map(n => `moz-src:///browser/components/aicontrol/sitecheck/${n}.sys.mjs`);
     AIControl.tools.register({
       name: "rig_sitecheck_loaded",
@@ -237,11 +259,9 @@
       inputSchema: { type: "object", additionalProperties: false },
       handler: async () => checkModules.filter(m => Cu.isESModuleLoaded(m)).join() || "none",
     });
-    AIControl.tools.register({
-      name: "rig_sitecheck_person",
-      description: "Rig: open url, choose Check this site in the AI menu, read the report, press the known-holes button.",
-      inputSchema: { type: "object", properties: { url: { type: "string" }, other: { type: "string" }, shot: { type: "string" } }, required: ["url", "other"], additionalProperties: false },
-      handler: async ({ url, other, shot }) => { try {
+    personRig("rig_sitecheck_person", "Rig: open url, choose Check this site in the AI menu, read the report, press the known-holes button.",
+      { type: "object", properties: { url: { type: "string" }, other: { type: "string" }, shot: { type: "string" } }, required: ["url", "other"], additionalProperties: false },
+      async ({ url, other, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
         const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
         const out = { errors: [] };
@@ -293,8 +313,7 @@
         win.gBrowser.removeTab(t);
         Services.console.unregisterListener(listener);
         return JSON.stringify(out);
-      } catch (e) { return JSON.stringify({ errors: [`${e} ${e.stack ?? ""}`.slice(0, 600)] }); } },
-    });
+      } catch (e) { return JSON.stringify({ errors: [`${e} ${e.stack ?? ""}`.slice(0, 600)] }); } });
     AIControl.tools.register({
       name: "rig_startup",
       description: "Rig: startup times (ms from process start) and whether the code of the AI view is loaded.",

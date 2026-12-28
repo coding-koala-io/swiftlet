@@ -287,8 +287,8 @@ app, approves it and turns AI control on. The list shows the AI apps found on th
 
 To do it by hand, or for another app:
 
-1. In that panel click "Other apps and settings" (or open `about:ai-control`) and turn AI control on.
-2. Click **Show setup** next to your app. The page shows the exact command or settings block, with your folders filled in.
+1. In that panel click "AI settings" (or open `about:ai-control`) and turn AI control on.
+2. Open "Set up an app by hand" and click **Show setup** next to your app. The page shows the exact command or settings block, with your folders filled in.
    Copy it from there. It never contains a key.
 3. With the default folders it looks like this:
    - Claude Code, Windows:

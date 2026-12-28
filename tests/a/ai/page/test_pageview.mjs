@@ -4,7 +4,7 @@
 // Tests for "one page, two views" over the real helper. Run after pack.py
 // (with the change: all pass) and after pack.py --without (src-ai only:
 // they fail). Exit code = number of failures.
-import { BASE, Helper, PORT, hits, startBrowser, startServer } from "./lib.mjs";
+import { BASE, Helper, PORT, hits, personSteps, startBrowser, startServer } from "./lib.mjs";
 
 const L = `http://127.0.0.1:${PORT}`;
 const results = [];
@@ -112,7 +112,7 @@ try {
   await h.call("tab_close", { tab: lTab });
   await h.call("tab_close", { tab: otherTab });
   // The person's view, from the AI control menu.
-  const pv = jp((await h.call("rig_person_view", { url: `${L}/portal`, ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) })).text);
+  const pv = jp(await personSteps(h, "rig_person_view", { url: `${L}/portal`, ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) }));
   const say = JSON.stringify(pv);
   check("AI menu: How AI sees this page is there, and off where there is no web page", pv?.buttons?.["view-page"]?.label == "How AI sees this page" && pv.buttons["view-page"].off === false && pv.elsewhere?.["view-page"]?.off === true, say.slice(0, 600));
   check("AI menu: it shows the page's text and closes the menu", /^about:aiview\?view=/.test(pv?.viewURL) && pv?.menuClosed && pv?.title == "How AI sees this page" && /Story number 3 headline/.test(pv?.text), say.slice(0, 900));
@@ -126,7 +126,7 @@ try {
   check("a view no longer kept is made again while a tab shows the page", pv?.remade === true, say.slice(-600));
   check("a view no longer kept, page not open: normal text, a way back, no error text", /no longer kept/.test(pv?.notKept?.state ?? "") && pv.notKept.stateTag == "p" && !/monospace/.test(pv.notKept.font) && !pv.notKept.view && !pv.notKept.person && pv.notKept.back && !/Error|error:|undefined/.test(pv.notKept.state), JSON.stringify(pv?.notKept));
   check("Back to the page goes back", pv?.back == `${L}/portal`, pv?.back);
-  check("AI menu: Other apps and settings opens the settings page", pv?.manage == "about:ai-control", pv?.manage);
+  check("AI menu: AI settings opens the settings page", pv?.manage == "about:ai-control", pv?.manage);
   check("the old address bar button and main menu item are gone", pv?.oldPlaces?.length === 0, say.slice(-200));
   // Tool descriptions: the cheap tool for reading is named in both.
   const tl = (list.result?.tools ?? []);

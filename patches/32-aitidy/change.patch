@@ -1,0 +1,1598 @@
+diff --git a/browser/components/aicontrol/ConfirmPrompt.sys.mjs b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
+index c9ee8a9afac12a84e556d5a16e534cb22b3772d2..e6d642ba43591cb7dbf72953713addbc4b1524f1 100644
+--- a/browser/components/aicontrol/ConfirmPrompt.sys.mjs
++++ b/browser/components/aicontrol/ConfirmPrompt.sys.mjs
+@@ -7,10 +7,15 @@
+  * (the popup under the address bar that Firefox uses for permissions) on the
+  * AI tab the action is in.
+  *
+- *   Codex wants to press the button "Pay now" on shop.example.
+- *   Why you are asked: it says "pay", which can spend money ...
++ *   Codex wants to press "Pay now" on shop.example.
++ *   This may spend money.
++ *   No answer within a minute means no.
+  *   [Allow once]  [Don't allow]
+  *
++ * The second line is one plain reason (money, an account, sending data, a
++ * file that could harm the computer), with the facts a download or a frame
++ * from another site adds. No amount is shown: it cannot be read reliably.
++ *
+  * Everything in it comes from the browser's own facts: the name the user
+  * gave the app, the host of the page's address, and the risk the rules
+  * found. Text taken from the page (a button's label, a file name) is put in
+@@ -142,20 +147,71 @@ const MESSAGE_IDS = {
+   other: "ai-control-confirm-other",
+ };
+ 
+-const REASON_IDS = {
+-  "payment-words": "ai-control-confirm-reason-payment-words",
+-  "submit-payment-words": "ai-control-confirm-reason-payment-words",
+-  "submit-payment-form": "ai-control-confirm-reason-payment-form",
+-  "submit-sensitive-form": "ai-control-confirm-reason-sensitive-form",
+-  "submit-cross-site": "ai-control-confirm-reason-cross-site",
+-  "download-program": "ai-control-confirm-reason-download",
+-  "download-file": "ai-control-confirm-reason-download-file",
+-  "download-type": "ai-control-confirm-reason-download-type",
+-  "download-renamed": "ai-control-confirm-reason-download-renamed",
+-  "download-name-unknown": "ai-control-confirm-reason-download-name-unknown",
+-  "payment-page-continue": "ai-control-confirm-reason-payment-page",
+-  "submit-address-continue": "ai-control-confirm-reason-address-continue",
++// The one plain reason, by risk code, most important first.
++const WHY_ORDER = [
++  "account",
++  "money",
++  "purchase",
++  "address",
++  "sensitive",
++  "cross-site",
++  "program",
++  "file",
++];
++const WHY_BY_CODE = {
++  "payment-words": "money",
++  "submit-payment-words": "money",
++  "submit-payment-form": "money",
++  "payment-page-continue": "purchase",
++  "submit-address-continue": "address",
++  "submit-sensitive-form": "sensitive",
++  "submit-cross-site": "cross-site",
++  "download-program": "program",
++  "download-file": "file",
++};
++// Facts added after the reason, by risk code. (A name that is not known
++// yet is already said in the first line.)
++const ALSO_BY_CODE = {
++  "download-renamed": "ai-control-confirm-also-renamed",
++  "download-type": "ai-control-confirm-also-type",
+ };
++// The account words of ActionPolicy's money and account list (delete,
++// close or remove an account, in its languages): "may delete an account"
++// instead of "may spend money".
++const ACCOUNT_WORD = /account|konto|compte|cuenta|conta|аккаунт|учётн|учетн|アカウント|退会|账户|帐户|账号/iu;
++
++/**
++ * The plain reason and the added facts for a list of risks.
++ *
++ * @param {Array<{code: string, word?: string}>} risks
++ * @param {string} site
++ * @param {string} topSite
++ * @returns {Array<{id: string, args?: object}>}
++ *     The reason first.
++ */
++export function reasonsFor(risks, site, topSite) {
++  const whys = new Set();
++  const also = [];
++  for (const risk of risks) {
++    let why = WHY_BY_CODE[risk.code];
++    if (why == "money" && ACCOUNT_WORD.test(String(risk.word ?? ""))) {
++      why = "account";
++    }
++    if (why) {
++      whys.add(why);
++    }
++    const id = ALSO_BY_CODE[risk.code];
++    if (id && !also.some(a => a.id == id)) {
++      also.push({ id, args: { word: cleanLabel(risk.word ?? "", LABEL_MAX) || "…" } });
++    }
++  }
++  if (site && topSite && site != topSite) {
++    also.push({ id: "ai-control-confirm-also-frame", args: { site, topSite } });
++  }
++  const why = WHY_ORDER.find(w => whys.has(w)) ?? "other";
++  return [{ id: `ai-control-confirm-why-${why}` }, ...also];
++}
++
+ 
+ // Open questions, one per window.
+ const gOpen = new WeakSet();
+@@ -251,19 +307,7 @@ export class ConfirmPrompter {
+     const topSite = displaySite(topURL || startURL);
+     const shownLabel = cleanLabel(label);
+ 
+-    const reasons = [];
+-    const seen = new Set();
+-    for (const risk of risks) {
+-      const id = REASON_IDS[risk.code] ?? "ai-control-confirm-reason-other";
+-      if (seen.has(id)) {
+-        continue;
+-      }
+-      seen.add(id);
+-      reasons.push({ id, args: { word: cleanLabel(risk.word ?? "", LABEL_MAX) || "…" } });
+-    }
+-    if (site && topSite && site != topSite) {
+-      reasons.push({ id: "ai-control-confirm-reason-frame", args: { site, topSite } });
+-    }
++    const reasons = reasonsFor(risks, site, topSite);
+     const messages = await lazy.l10n.formatMessages([
+       {
+         id: MESSAGE_IDS[kind] ?? MESSAGE_IDS.other,
+@@ -279,12 +323,11 @@ export class ConfirmPrompter {
+       ...reasons,
+     ]);
+     const [message, allowOnce, deny, ...reasonTexts] = messages;
+-    const [hint] = await lazy.l10n.formatValues([
+-      {
+-        id: "ai-control-confirm-hint",
+-        args: { reasons: reasonTexts.map(r => r.value).join(" ") },
+-      },
++    const [noAnswer] = await lazy.l10n.formatValues([
++      { id: "ai-control-confirm-no-answer" },
+     ]);
++    // Two lines: the reason, then what no answer means.
++    const hint = `${reasonTexts.map(r => r.value).join(" ")}\n${noAnswer}`;
+     if (signal?.aborted) {
+       return "cancelled";
+     }
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.css b/browser/components/aicontrol/setup/aboutAIControl.css
+index b09dd652edc007628a59d3f19f8781c0fd4a0f77..c5512c9bd6b8c577b4e8ce4129c1d2ae66c1af04 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.css
++++ b/browser/components/aicontrol/setup/aboutAIControl.css
+@@ -4,57 +4,94 @@
+ 
+ /* Firefox's own page styles (in-content/common.css and its design tokens)
+  * do the colours, fonts, dark mode and high contrast; this file only lays
+- * the page out. Sizes are in rem so the page follows zoom. */
++ * the page out, in the look all of Swiftlet's own pages share: 46rem wide,
++ * 15px text, three heading sizes, 32px controls with 4px corners, no
++ * shadows. Sizes are in rem so the page follows zoom. */
+ 
+ :root {
+-  --page-width: 52rem;
++  --page-width: 46rem;
++  /* Secondary text at least 4.5:1 on the page in light and dark. */
++  --page-text-secondary: color-mix(in srgb, var(--text-color) 72%, var(--background-color-canvas));
+ }
+ 
+ body {
+   margin: 0;
+-  padding: var(--space-xxlarge) var(--space-large);
++  padding: 0 1.25rem;
++  font-size: 15px;
+ }
+ 
+ main {
+   max-width: var(--page-width);
+-  margin-inline: auto;
++  margin: 2.5rem auto;
+   display: flex;
+   flex-direction: column;
+-  gap: var(--space-xlarge);
++  gap: 2rem;
++}
++
++/* Shown in one go once everything is read, so nothing jumps. */
++:root:not([data-ready]) main {
++  visibility: hidden;
+ }
+ 
+ header > p,
+ section > p {
+   margin-block: 0 var(--space-medium);
+-  color: var(--text-color-deemphasized);
++  color: var(--page-text-secondary);
+ }
+ 
+ h1 {
+   margin-block: 0 var(--space-small);
++  font-size: 1.5rem;
++  font-weight: 600;
+ }
+ 
+ h2 {
+   margin-block: 0 var(--space-small);
++  font-size: 1.125rem;
++  font-weight: 600;
+ }
+ 
+ h3 {
+   margin: 0;
+-  font-size: var(--font-size-large);
++  font-size: 1rem;
++  font-weight: 600;
+ }
+ 
+ .card {
+   background-color: var(--background-color-box);
+   border: var(--border-width) solid var(--border-color-card, var(--border-color));
+-  border-radius: var(--border-radius-medium);
++  border-radius: 4px;
++  box-shadow: none;
+   padding: var(--space-large);
+   display: flex;
+   flex-direction: column;
+   gap: var(--space-medium);
+ }
+ 
+-.state {
+-  margin: 0;
+-  color: var(--text-color-deemphasized);
++moz-button,
++moz-select {
++  --button-min-height: 32px;
++  --button-border-radius: 4px;
++}
++
++#manual-setup > summary {
++  cursor: default;
++  font-weight: 600;
++  padding-block: var(--space-xsmall);
++}
++
++#manual-setup[open] > summary {
++  margin-block-end: var(--space-medium);
++}
++
++#manual-setup > p {
++  margin-block: 0 var(--space-medium);
++  color: var(--page-text-secondary);
++}
++
++#manual-setup > summary:focus-visible {
++  outline: var(--focus-outline);
++  outline-offset: var(--focus-outline-offset);
+ }
+ 
+ moz-message-bar {
+@@ -138,7 +175,7 @@ moz-message-bar {
+ }
+ 
+ .copied {
+-  color: var(--text-color-deemphasized);
++  color: var(--page-text-secondary);
+ }
+ 
+ .card-list {
+@@ -165,7 +202,7 @@ moz-message-bar {
+ }
+ 
+ .last-used {
+-  color: var(--text-color-deemphasized);
++  color: var(--page-text-secondary);
+ }
+ 
+ .app-row-actions {
+@@ -226,6 +263,11 @@ td.result-error {
+   color: var(--text-color-error);
+ }
+ 
++/* One app only: the App column is left out (aboutAIControl.mjs). */
++#activity-table.one-app #col-app {
++  display: none;
++}
++
+ #activity-more {
+   margin-block-start: var(--space-medium);
+ }
+@@ -242,7 +284,7 @@ td.result-error {
+ /* Narrow windows: the table turns into one block per entry. */
+ @media (max-width: 40rem) {
+   body {
+-    padding: var(--space-large) var(--space-small);
++    padding: 0 1rem;
+   }
+ 
+   table,
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.html b/browser/components/aicontrol/setup/aboutAIControl.html
+index a315814e3a11736fb4e649b92d1837d5caaf6a65..8e1a9f73ca15e2f9be1ae7b9bc26be96b6bb9da8 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.html
++++ b/browser/components/aicontrol/setup/aboutAIControl.html
+@@ -34,8 +34,7 @@
+         <p data-l10n-id="aicontrol-setup-intro"></p>
+       </header>
+ 
+-      <section id="switch-section" aria-labelledby="switch-heading">
+-        <h2 id="switch-heading" data-l10n-id="aicontrol-setup-switch-heading"></h2>
++      <section id="switch-section">
+         <moz-message-bar
+           id="policy-message"
+           type="warning"
+@@ -58,7 +57,6 @@
+             id="switch"
+             data-l10n-id="aicontrol-setup-switch"
+           ></moz-toggle>
+-          <p id="switch-state" class="state" role="status"></p>
+           <moz-checkbox
+             id="keep-on"
+             data-l10n-id="aicontrol-setup-keep-on"
+@@ -68,13 +66,17 @@
+ 
+       <section id="connect-section" aria-labelledby="connect-heading">
+         <h2 id="connect-heading" data-l10n-id="aicontrol-setup-connect-heading"></h2>
+-        <p data-l10n-id="aicontrol-setup-connect-intro"></p>
++        <p data-l10n-id="aicontrol-setup-connect-easiest"></p>
+         <moz-message-bar
+           id="agent-missing"
+           type="error"
+           hidden
+         ></moz-message-bar>
+-        <div id="app-blocks"></div>
++        <details id="manual-setup">
++          <summary data-l10n-id="aicontrol-setup-manual-summary"></summary>
++          <p data-l10n-id="aicontrol-setup-manual-intro"></p>
++          <div id="app-blocks"></div>
++        </details>
+       </section>
+ 
+       <section id="apps-section" aria-labelledby="apps-heading">
+@@ -121,7 +123,7 @@
+             <thead>
+               <tr>
+                 <th scope="col" data-l10n-id="aicontrol-setup-col-time"></th>
+-                <th scope="col" data-l10n-id="aicontrol-setup-col-app"></th>
++                <th scope="col" id="col-app" data-l10n-id="aicontrol-setup-col-app"></th>
+                 <th scope="col" data-l10n-id="aicontrol-setup-col-action"></th>
+                 <th scope="col" data-l10n-id="aicontrol-setup-col-site"></th>
+                 <th scope="col" data-l10n-id="aicontrol-setup-col-result"></th>
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.mjs b/browser/components/aicontrol/setup/aboutAIControl.mjs
+index 0d2861feb3e1c5859c665a2bb828c09f8602abd5..2c54bc7d365e4ba3de50254d867408838558cd4f 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.mjs
++++ b/browser/components/aicontrol/setup/aboutAIControl.mjs
+@@ -98,18 +98,14 @@ function renderSwitch() {
+   $("policy-message").hidden = !blocked;
+   // Not disabled while starting: that would take keyboard focus away.
+   toggle.disabled = blocked;
+-  toggle.setAttribute("aria-busy", state.starting ? "true" : "false");
+   toggle.pressed = !blocked && (running || state.starting);
+   keepOn.checked = Services.prefs.getBoolPref(PREF_KEEP_ON, false);
+   keepOn.disabled = blocked || Services.prefs.prefIsLocked(PREF_KEEP_ON);
+-
+-  let stateId = "aicontrol-setup-state-off";
+-  if (state.starting || (wanted && !running && !blocked)) {
+-    stateId = "aicontrol-setup-state-starting";
+-  } else if (running) {
+-    stateId = "aicontrol-setup-state-on";
+-  }
+-  document.l10n.setAttributes($("switch-state"), stateId);
++  // The switch itself shows on or off; while it turns on it is busy.
++  toggle.setAttribute(
++    "aria-busy",
++    state.starting || (wanted && !running && !blocked) ? "true" : "false"
++  );
+   document.body.dataset.aiControl = blocked
+     ? "blocked"
+     : running
+@@ -413,9 +409,8 @@ function renderApps() {
+     row.setAttribute("aria-labelledby", name.id);
+     const time = state.lastUse.get(client.id);
+     if (time) {
+-      document.l10n.setAttributes(row.querySelector(".last-used"), "aicontrol-setup-last-used", {
+-        time: Date.parse(time),
+-      });
++      const [id, args] = dated("aicontrol-setup-last-used", time);
++      document.l10n.setAttributes(row.querySelector(".last-used"), id, args);
+     } else {
+       document.l10n.setAttributes(row.querySelector(".last-used"), "aicontrol-setup-never-used");
+     }
+@@ -538,6 +533,28 @@ function wireRow(row, id) {
+ // --- activity ----------------------------------------------------------
+ 
+ let gColumnLabels = [];
++// Whether the App column is shown: only when more than one app is listed.
++let gShowApp = true;
++
++/**
++ * A date in the user's language without seconds, with the year only when
++ * it is not this year: [Fluent id, arguments].
++ */
++function dated(id, time) {
++  const date = new Date(Date.parse(time));
++  const thisYear = date.getFullYear() == new Date().getFullYear();
++  return [thisYear ? id : `${id}-year`, { time: date.getTime() }];
++}
++
++/** The site of an origin as a person reads it: host, and a port that is not the usual one. */
++function siteName(origin) {
++  try {
++    const uri = Services.io.newURI(origin);
++    return uri.displayHostPort || origin;
++  } catch (e) {
++    return origin;
++  }
++}
+ 
+ async function renderFilter() {
+   const select = $("activity-filter");
+@@ -572,27 +589,33 @@ async function renderFilter() {
+ }
+ 
+ function resultCell(td, entry) {
+-  td.className = `result-${entry.result}`;
++  const answers = (entry.asked ?? []).map(a => a.answer);
++  const last = answers.at(-1);
++  let id = `aicontrol-setup-result-${entry.result}`;
++  let kind = entry.result;
++  if (entry.result == "refused" && last == "denied") {
++    id = "aicontrol-setup-result-said-no";
++    kind = "said-no";
++  } else if (entry.result == "refused" && (last == "timeout" || last == "dismissed")) {
++    id = "aicontrol-setup-result-no-answer";
++    kind = "no-answer";
++  }
++  td.className = `result-${kind}`;
+   const span = document.createElement("span");
+-  document.l10n.setAttributes(span, `aicontrol-setup-result-${entry.result}`);
++  document.l10n.setAttributes(span, id);
+   td.append(span);
+-  for (const asked of entry.asked ?? []) {
++  if (entry.result == "ok" && answers.includes("allowed")) {
+     const note = document.createElement("span");
+-    const id =
+-      asked.answer == "allowed"
+-        ? "aicontrol-setup-asked-allowed"
+-        : asked.answer == "denied"
+-          ? "aicontrol-setup-asked-denied"
+-          : "aicontrol-setup-asked-other";
+-    td.append(" (");
+-    document.l10n.setAttributes(note, id);
+-    td.append(note, ")");
++    document.l10n.setAttributes(note, "aicontrol-setup-asked-allowed");
++    td.append(" (", note, ")");
+   }
+ }
+ 
+ function activityRow(entry) {
+   const tr = document.createElement("tr");
+   tr.dataset.kind = entry.kind;
++  // index: the column (0 time, 1 app, 2 action, 3 site, 4 result), for its
++  // label in narrow windows.
+   const cell = (index, text) => {
+     const td = document.createElement("td");
+     td.dataset.label = gColumnLabels[index] ?? "";
+@@ -603,18 +626,26 @@ function activityRow(entry) {
+     return td;
+   };
+   const time = cell(0);
+-  document.l10n.setAttributes(time, "aicontrol-setup-time", {
+-    time: Date.parse(entry.time),
+-  });
++  const [timeId, timeArgs] = dated("aicontrol-setup-time", entry.time);
++  document.l10n.setAttributes(time, timeId, timeArgs);
+   if (entry.kind == "call") {
+     tr.dataset.app = entry.app;
+-    cell(1, entry.appName ?? entry.app);
+-    cell(2, entry.tool);
+-    cell(3, entry.site ?? "");
++    if (gShowApp) {
++      cell(1, entry.appName ?? entry.app);
++    }
++    document.l10n.setAttributes(cell(2), "aicontrol-setup-tool-done", {
++      tool: entry.tool,
++    });
++    const site = cell(3, entry.site ? siteName(entry.site) : "");
++    if (entry.site) {
++      site.title = entry.site;
++    }
+     resultCell(cell(4), entry);
+   } else if (entry.kind == "unknown") {
+     tr.dataset.app = entry.app;
+-    cell(1, entry.appName ?? entry.app);
++    if (gShowApp) {
++      cell(1, entry.appName ?? entry.app);
++    }
+     const td = cell(2);
+     td.colSpan = 3;
+     document.l10n.setAttributes(td, "aicontrol-setup-unknown-tools", {
+@@ -623,7 +654,7 @@ function activityRow(entry) {
+     });
+   } else {
+     const td = cell(1);
+-    td.colSpan = 4;
++    td.colSpan = gShowApp ? 4 : 3;
+     document.l10n.setAttributes(
+       td,
+       {
+@@ -654,6 +685,8 @@ async function loadActivity({ more = false } = {}) {
+   if (!more) {
+     rows.textContent = "";
+     state.activityShown = 0;
++    gShowApp = !app && (page.apps?.length ?? 0) > 1;
++    $("activity-table").classList.toggle("one-app", !gShowApp);
+   }
+   for (const entry of page.entries) {
+     rows.append(activityRow(entry));
+@@ -785,8 +818,11 @@ async function init() {
+   renderSwitch();
+   await refreshClients();
+   await loadActivity();
+-  document.documentElement.dataset.ready = "true";
+   bumpRender();
+ }
+ 
+-init().catch(e => console.error("about:ai-control failed to start", e));
++init()
++  .catch(e => console.error("about:ai-control failed to start", e))
++  // Shown once ready (the page is hidden until then, so nothing jumps),
++  // and also after a failure, so the page never stays empty.
++  .finally(() => (document.documentElement.dataset.ready = "true"));
+diff --git a/browser/components/aicontrol/test/browser/browser_aicontrol_confirm.js b/browser/components/aicontrol/test/browser/browser_aicontrol_confirm.js
+index 66294a333bd8b3831ffab032a19e096a9dbfa53f..5f7404fd096aace1bdfa7fa220d3e66beb528d92 100644
+--- a/browser/components/aicontrol/test/browser/browser_aicontrol_confirm.js
++++ b/browser/components/aicontrol/test/browser/browser_aicontrol_confirm.js
+@@ -189,11 +189,14 @@ add_task(async function test_yes_covers_one_action() {
+   // The question: the browser's own facts, page text quoted in its own slot.
+   Assert.equal(notification.options.name, "\u2068Test\u2069", "the app's name");
+   Assert.equal(notification.options.secondName, "\u2068Buy now\u2069", "the button's label, isolated");
+-  Assert.stringContains(notification.message, "wants to press the button");
++  Assert.stringContains(notification.message, "wants to press \u201C");
+   Assert.stringContains(notification.message, "\u201C", "the browser's quotation marks");
+   Assert.stringContains(notification.message, "127.0.0.1:", "the site from the address");
+-  Assert.stringContains(notification.options.hintText, "It says");
+-  Assert.stringContains(notification.options.hintText, "within a minute means no");
++  Assert.equal(
++    notification.options.hintText,
++    "This may spend money.\nNo answer within a minute means no.",
++    "one plain reason, then what no answer means; no amount"
++  );
+   Assert.equal(notification.mainAction.label, "Don\u2019t allow", "the safe answer is the main button");
+   Assert.deepEqual(notification.secondaryActions.map(a => a.label), ["Allow once"], "no always");
+   Assert.ok(!notification.options.autofocus, "it never takes focus");
+@@ -363,7 +366,7 @@ add_task(async function test_focus_moved_while_asking() {
+   const text = await snap(tab);
+   const pending = start("type", { tab, ref: refOf(text, /^textbox "Comment"/), text: "hello", submit: true });
+   const notification = await waitQuestion(tab);
+-  Assert.stringContains(notification.message, "type into the field");
++  Assert.stringContains(notification.message, "type into \u201C");
+   await waitFor(() => titleOf(tab).includes("swapped"), "focus moved", 8000);
+   await press(tab, "allow");
+   const reply = await pending;
+@@ -588,7 +591,7 @@ add_task(async function test_continue_on_a_payment_page() {
+   const text = await snap(tab);
+   const pending = start("click", { tab, ref: refOf(text, /^button "Continue"$/) });
+   const notification = await waitQuestion(tab);
+-  Assert.stringContains(notification.options.hintText, "payment step");
++  Assert.stringContains(notification.options.hintText, "This may complete a purchase.");
+   await press(tab, "deny", { waitMs: 0 });
+   Assert.ok((await pending).isError);
+   Assert.ok(!titleOf(tab).includes("CHARGED"), "not charged");
+@@ -669,7 +672,7 @@ add_task(async function test_download_asked_at_start() {
+   let question = await waitQuestion(tab);
+   info(`question: ${question.message} | ${question.options.secondName} | ${question.options.hintText}`);
+   Assert.equal(question.options.secondName, "\u2068holiday.scr\u2069", "the real name, not the link's");
+-  Assert.stringContains(question.message, "started a download");
++  Assert.stringContains(question.message, "started downloading");
+   Assert.stringContains(question.options.hintText, "setup.exe", "it says the link named another file");
+   await press(tab, "deny");
+   const denied = await swapped;
+diff --git a/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js b/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js
+index 7e761c1e16851f31ad18bcc0b1c66fe390d193fc..2553384476312ebfa2804d1cc262d6280bbff42f 100644
+--- a/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js
++++ b/browser/components/aicontrol/test/browser_setup/browser_aicontrol_setup_page.js
+@@ -246,8 +246,9 @@ add_task(async function test_activity_filter_clear_and_remove() {
+   );
+   await settle(doc);
+   const first = doc.querySelector("#activity-rows tr");
+-  Assert.equal(first.children[2].textContent, "tabs_list", "the action is named");
++  Assert.equal(first.children[2].textContent, "Looked at its tabs", "the action is named in plain words");
+   Assert.ok(doc.getElementById("activity-table").querySelectorAll("th[scope=col]").length == 5);
++  Assert.equal(first.children.length, 5, "two apps listed: the App column is shown");
+   await screenshot(browser, "08-activity");
+ 
+   const filter = doc.getElementById("activity-filter");
+@@ -258,6 +259,8 @@ add_task(async function test_activity_filter_clear_and_remove() {
+     [...doc.querySelectorAll("#activity-rows tr")].every(tr => tr.dataset.app == "codex"),
+     "only Codex"
+   );
++  Assert.equal(doc.querySelector("#activity-rows tr").children.length, 4, "one app: no App column");
++  Assert.equal(browser.contentWindow.getComputedStyle(doc.getElementById("col-app")).display, "none", "nor its heading");
+   filter.value = "";
+   filter.dispatchEvent(new browser.contentWindow.Event("change"));
+   await waitFor(() => doc.querySelectorAll("#activity-rows tr").length == 3, "all again");
+@@ -414,7 +417,9 @@ add_task(async function test_keyboard_and_names() {
+   Assert.equal(names.code, "Setup text for Codex", "code block has a name");
+   Assert.equal(names.remove, "Remove Codex", "Remove names the app");
+   Assert.stringContains(names.connectDesktop, "Claude Desktop", "Connect names the app");
+-  for (const h of ["switch-heading", "connect-heading", "apps-heading", "activity-heading", "limits-heading"]) {
++  Assert.ok(!doc.getElementById("switch-heading"), "no separate Turn on heading");
++  Assert.ok(!doc.getElementById("switch-state"), "no repeated state line: the switch says it");
++  for (const h of ["connect-heading", "apps-heading", "activity-heading", "limits-heading"]) {
+     Assert.ok(doc.getElementById(h).textContent.trim(), `${h} has text`);
+   }
+ });
+@@ -485,8 +490,63 @@ add_task(async function test_page_statements() {
+   // Local network: checked before sending (AgentSession), gap named.
+   const pages = text("aicontrol-setup-cannot-pages");
+   Assert.stringContains(pages, "checked before the request is sent", "checked before sending");
+-  Assert.stringContains(pages, "can still reach that address", "the remaining gap is named");
++  Assert.stringContains(pages, "can still reach your local network", "the remaining gap is named");
+   Assert.stringContains(pages, "other programs through links", "links to other programs");
+   Assert.ok(!/saved passwords/.test(text("aicontrol-setup-cannot-your-tabs")), "no promise about saved passwords");
+   Assert.stringContains(text("aicontrol-setup-activity-intro"), "type is not stored");
++  // The honest warnings stay.
++  const warning = text("aicontrol-setup-warning");
++  Assert.stringContains(warning, "trick an AI", "AI can be tricked");
++  Assert.stringContains(warning, "goes to the company that makes the app", "where what it reads goes");
++  Assert.stringContains(ask, "The check is not perfect", "the check can miss");
++  // The easiest way first, all set-up by hand folded away.
++  const connect = doc.getElementById("connect-section");
++  Assert.equal(connect.querySelector("p").dataset.l10nId, "aicontrol-setup-connect-easiest", "Connect in the AI menu first");
++  const manual = doc.getElementById("manual-setup");
++  Assert.equal(manual.localName, "details", "set-up by hand in one disclosure");
++  Assert.ok(!manual.open, "closed at first");
++  Assert.ok(manual.contains(doc.getElementById("app-blocks")), "every app's set-up inside it");
++});
++
++// What the history says (review of 28 Dec 2026): plain words for each
++// result, the site's name with the full address as tooltip, and dates
++// without seconds. The stored format is the one ActivityLog writes.
++add_task(async function test_history_in_plain_words() {
++  const path = PathUtils.join(PathUtils.profileDir, "aicontrol", "activity.jsonl");
++  await IOUtils.makeDirectory(PathUtils.parent(path));
++  const now = new Date();
++  const line = (id, result, extra) =>
++    JSON.stringify({
++      v: 1, id: `0000abcd.${id}`, k: "end", time: new Date(now - id * 1000).toISOString(),
++      app: "codex", appName: "Codex", tool: "click", known: true, args: {}, ms: 5,
++      result, ...extra,
++    });
++  await IOUtils.writeUTF8(
++    path,
++    [
++      line(4, "ok", { site: "https://shop.example", asked: [{ kind: "click", answer: "allowed" }] }),
++      line(3, "refused", { site: "https://shop.example", asked: [{ kind: "click", answer: "timeout" }] }),
++      line(2, "refused", { site: "http://127.0.0.1:8123", asked: [{ kind: "click", answer: "denied" }] }),
++      line(1, "ok", { tool: "some_new_tool" }),
++    ].join("\n") + "\n"
++  );
++  const { browser, doc } = await openPage();
++  await waitFor(() => doc.querySelectorAll("#activity-rows tr").length == 4, "four entries");
++  await settle(doc);
++  const rows = [...doc.querySelectorAll("#activity-rows tr")].map(tr => [...tr.children]);
++  const text = r => rows[r].map(td => td.textContent.trim());
++  info(JSON.stringify(rows.map((r, i) => text(i))));
++  Assert.equal(rows[0].length, 4, "one app: no App column");
++  Assert.equal(text(0)[1], "some_new_tool", "a tool without a plain name keeps its name");
++  Assert.equal(text(1)[1], "Clicked", "plain verb");
++  Assert.equal(text(1)[3], "Not done: you said no", "said no");
++  Assert.equal(text(1)[2], "127.0.0.1:8123", "the site's name keeps a port that is not the usual one");
++  Assert.equal(rows[1][2].title, "http://127.0.0.1:8123", "the full address as tooltip");
++  Assert.equal(text(2)[3], "Not done: no answer", "no answer");
++  Assert.equal(text(2)[2], "shop.example", "the site's name, not the address");
++  Assert.stringContains(text(3)[3], "you allowed it", "allowed is said");
++  Assert.ok(!/:\d\d:\d\d/.test(text(1)[0]), `no seconds in the time (${text(1)[0]})`);
++  Assert.ok(!text(1)[0].includes(String(now.getFullYear())), "no year for this year");
++  Assert.equal(doc.documentElement.dataset.ready, "true", "the page is shown once ready");
++  await IOUtils.remove(path);
+ });
+diff --git a/browser/components/aicontrol/test/browser_setup/head.js b/browser/components/aicontrol/test/browser_setup/head.js
+index a4432e4f0e02aa017d2ce7848903d0473700b8dc..ce5f13c88b6d93155b4924ae8e0218d3cf9bd745 100644
+--- a/browser/components/aicontrol/test/browser_setup/head.js
++++ b/browser/components/aicontrol/test/browser_setup/head.js
+@@ -123,6 +123,12 @@ async function settle(doc) {
+ }
+ 
+ function block(doc, kind) {
++  // The set-up by hand is folded away by default; tests open it as a
++  // person would.
++  const manual = doc.getElementById("manual-setup");
++  if (manual && !manual.open) {
++    manual.open = true;
++  }
+   return doc.querySelector(`.app-block[data-kind="${kind}"]`);
+ }
+ 
+diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js
+index c773fcfb962461ab5296330aac5657b31edda4b8..d7291683d5eb741b1b798b4a993640ca2c827b85 100644
+--- a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js
++++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_connect.js
+@@ -128,9 +128,11 @@ add_task(async function test_connected_app_is_shown_once() {
+   await startAIControl();
+   await callTool("ui_quick").promise;
+   const view = await openPanel();
+-  await waitFor(() => row(view, "claude-code"), "the app that is not connected");
++  await waitFor(() => view.querySelector('li[data-app="codex"]'), "the connected app");
+   Assert.equal(view.querySelectorAll('li[data-app="codex"]').length, 1, "Codex once");
+   Assert.ok(!row(view, "codex"), "in the list of connected apps");
++  // Other apps to connect are behind AI settings while one is connected.
++  Assert.ok(!row(view, "claude-code"), "no Connect row for the other app");
+   await closePanel();
+   await stopAIControl();
+ });
+diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
+index 7490d6b019e3eb447507f96e2d914e297499059b..7f2a47a7b24fed195f17e48cfa56250a90259c11 100644
+--- a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
++++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_menu.js
+@@ -95,8 +95,8 @@ add_task(async function test_no_apps_says_what_to_do() {
+   connector.apps = [];
+   const view = await openPanel();
+   const none = await waitFor(() => view.querySelector(".aicontrol-panel-empty"), "no-apps text");
+-  Assert.stringContains(await textOf(none), "Other apps and settings", "names the next step");
+-  Assert.equal(actions(view).at(-1), "manage", "Other apps and settings comes last");
++  Assert.stringContains(await textOf(none), "AI settings", "names the next step");
++  Assert.equal(actions(view).at(-1), "manage", "AI settings comes last");
+   Assert.stringContains(await textOf(statusOf(view)), "Off", "says that it is off");
+ });
+ 
+@@ -145,7 +145,7 @@ add_task(async function test_app_of_another_profile() {
+   const button = await waitFor(() => connectButton(view, "codex"), "Connect here");
+   await waitFor(() => button.getAttribute("label"), "label");
+   Assert.equal(button.getAttribute("label"), "Connect here", "offers to connect it here");
+-  Assert.equal(button.getAttribute("type"), "primary", "as the next step");
++  Assert.equal(button.type, "default", "outlined, like every Connect");
+   Assert.stringContains(await textOf(row(view, "codex")), "another", "says why");
+   await realClick(button);
+   await waitFor(() => row(view, "codex")?.dataset.state == "done", "connected here");
+@@ -168,7 +168,13 @@ add_task(async function test_stop_first_and_one_click_to_the_tab() {
+   const order = actions(view);
+   Assert.equal(order[0], "stop", "Stop comes first");
+   Assert.equal(order[1], "show-tab", "then the way to the AI's tab");
+-  Assert.less(order.indexOf("disconnect"), order.indexOf("turn-off"), "apps before the switch");
++  // While an AI works the menu is about the work: no Connect, no "This
++  // page", no switch.
++  for (const absent of ["turn-off", "turn-on", "connect", "view-page", "check-page"]) {
++    Assert.ok(!order.includes(absent), `no ${absent} while an AI works`);
++  }
++  Assert.ok(order.includes("disconnect"), "the connected app can be disconnected");
++  Assert.equal(order.at(-1), "manage", "AI settings last");
+   const stop = view.querySelector(`#${VIEW_ID}-stop`);
+   Assert.equal(stop.getAttribute("type"), "primary", "Stop stands out");
+   await stop.updateComplete;
+@@ -195,6 +201,10 @@ add_task(async function test_stop_first_and_one_click_to_the_tab() {
+   gBrowser.selectedTab = userTab;
+   const show = await waitFor(() => bannerButton(window, "show-tab"), "banner Show AI tab");
+   Assert.ok(bannerButton(window, "stop"), "banner Stop stays");
++  Assert.equal(bannerIn().getAttribute("type"), "info", "the bar is calm while no answer is needed");
++  Assert.equal(bannerButton(window, "stop").type, "primary", "Stop filled");
++  Assert.equal(show.type, "ghost", "the other buttons plain");
++  Assert.equal(bannerButton(window, "settings").type, "ghost", "AI settings plain");
+   await realClick(show);
+   await waitFor(() => gBrowser.selectedTab == tab, "banner brings the AI's tab");
+ 
+@@ -225,6 +235,7 @@ add_task(async function test_waiting_question_is_seen() {
+     timeoutMs: 60000,
+   });
+   await waitFor(() => isAsking(window), "question open");
++  await waitFor(() => bannerIn()?.getAttribute("type") == "warning", "warning style only when an answer is needed");
+   // The user is in another tab: the question is not on screen, so the banner
+   // and the menu say so and lead there.
+   await waitFor(async () => (await bannerText()).includes("waiting for your answer"), "banner says it waits");
+@@ -242,6 +253,7 @@ add_task(async function test_waiting_question_is_seen() {
+   controller.abort();
+   Assert.equal(await answer, "cancelled", "no answer was given for the user");
+   await waitFor(async () => !(await bannerText()).includes("waiting"), "banner back to normal");
++  await waitFor(() => bannerIn()?.getAttribute("type") == "info", "calm style again");
+   gBrowser.removeTab(tab);
+   gBrowser.removeTab(userTab);
+   await stopAIControl();
+@@ -287,3 +299,70 @@ add_task(async function test_stop_by_keyboard_says_it_worked() {
+   await closePanel();
+   await stopAIControl();
+ });
++
++// The menu in each state shows what matters then (review of 28 Dec 2026).
++add_task(async function test_what_each_state_shows() {
++  const connector = await reset();
++  // Off, nothing connected: the apps with outlined Connect, this page, AI
++  // settings. Connect turns AI control on, so there is no separate switch.
++  let view = await openPanel();
++  await waitFor(() => connectButton(view, "codex"), "Connect");
++  let order = actions(view);
++  Assert.equal(connectButton(view, "codex").type, "default", "Connect is outlined");
++  Assert.ok(!order.includes("turn-on"), "no Turn on while no app is connected");
++  Assert.ok(order.includes("view-page") && order.includes("check-page"), "this page");
++  Assert.equal(order.at(-1), "manage", "AI settings last");
++
++  // Off, an app is connected: Turn on is offered.
++  await store.add({ id: "codex", name: "Codex" });
++  await store.setApproval("codex", "always");
++  connector.profiles.codex = PathUtils.profileDir;
++  view = await openPanel();
++  await waitFor(() => row(view, "codex")?.dataset.state == "ready", "ready");
++  await waitFor(() => view.querySelector(`#${VIEW_ID}-toggle`), "the switch");
++  Assert.equal(view.querySelector(`#${VIEW_ID}-toggle`).dataset.action, "turn-on", "Turn on AI control");
++  await closePanel();
++
++  // Connected, idle: this page and Turn off; other apps are behind AI settings.
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  await callTool("ui_quick").promise;
++  await waitFor(() => AIControlUI.state == UIState.CONNECTED, "connected");
++  view = await openPanel();
++  await waitFor(() => view.querySelector(`#${VIEW_ID}-toggle`), "the switch");
++  order = actions(view);
++  Assert.equal(view.querySelector(`#${VIEW_ID}-toggle`).dataset.action, "turn-off", "Turn off AI control");
++  Assert.ok(order.includes("view-page"), "this page");
++  Assert.ok(!order.includes("connect"), "no Connect rows while an app is connected");
++  Assert.ok(!view.querySelector(`#${VIEW_ID}-heading`), "no repeated heading in the menu");
++  Assert.equal(order.at(-1), "manage", "AI settings last");
++
++  // The bar's AI settings opens the settings page.
++  // (An empty tab in front is used for it, as Firefox does.)
++  const first = openUserTab(window, "about:robots");
++  await realClick(await waitFor(() => bannerButton(window, "settings"), "banner AI settings"));
++  await waitFor(() => gBrowser.currentURI.spec == "about:ai-control", "the settings page");
++  gBrowser.removeTab(gBrowser.selectedTab);
++  gBrowser.removeTab(first);
++  await stopAIControl();
++});
++
++// The address bar does not repeat the AI area's name (the frame, its label
++// and the tab mark already say it).
++add_task(async function test_no_container_label_in_the_address_bar() {
++  await reset();
++  await startAIControl();
++  registerCleanupFunction(stopAIControl);
++  const icons = document.getElementById("userContext-icons");
++  const userTab = openUserTab(window, "about:blank");
++  const { tab } = openAITab(window, "about:blank");
++  gBrowser.selectedTab = tab;
++  await waitFor(() => tab.hasAttribute("aicontrol-area"), "area mark");
++  await waitFor(() => getComputedStyle(icons).display == "none", "no AI agent label in the address bar");
++  Assert.ok(tab.hasAttribute("aicontrol-area"), "the tab mark stays");
++  gBrowser.selectedTab = userTab;
++  await waitFor(() => getComputedStyle(icons).display != "none" || icons.hidden, "other tabs unchanged");
++  gBrowser.removeTab(tab);
++  gBrowser.removeTab(userTab);
++  await stopAIControl();
++});
+diff --git a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_states.js b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_states.js
+index 08efa163ef338c1dfa4560c28f8cfd0884e33e62..62e7347d0eb88061093ff17dcbe4e15d85d0da06 100644
+--- a/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_states.js
++++ b/browser/components/aicontrol/test/browser_ui/browser_aicontrol_ui_states.js
+@@ -21,7 +21,9 @@ add_task(async function test_off() {
+ 
+   const view = await openPanel();
+   const toggle = view.querySelector(`#${VIEW_ID}-toggle`);
+-  Assert.equal(toggle.dataset.action, "turn-on", "panel offers to turn on");
++  // Connect turns AI control on; Turn on only once an app is connected
++  // (browser_aicontrol_ui_menu.js checks that case).
++  Assert.ok(!toggle || toggle.dataset.action == "turn-on", "panel offers only to turn on");
+   Assert.ok(
+     !view.querySelector(`#${VIEW_ID}-stop`),
+     "no Stop button while off"
+@@ -90,7 +92,7 @@ add_task(async function test_on_connected_acting() {
+   );
+   await document.l10n.translateRoots();
+   const callText = view.querySelector(`#${VIEW_ID}-calls li`).textContent;
+-  Assert.stringContains(callText, "ui_wait", "panel shows the call");
++  Assert.stringContains(callText, "ui_wait", "panel shows the call (a tool without a plain name keeps its name)");
+   Assert.stringContains(callText, "Codex", "panel shows the app");
+   const appRow = view.querySelector(`#${VIEW_ID}-apps li[data-app="codex"]`);
+   Assert.ok(appRow, "panel lists the app");
+@@ -98,16 +100,23 @@ add_task(async function test_on_connected_acting() {
+     appRow.querySelector('moz-button[data-action="disconnect"]'),
+     "Disconnect button"
+   );
+-  Assert.equal(
+-    view.querySelector(`#${VIEW_ID}-toggle`).dataset.action,
+-    "turn-off",
+-    "panel offers to turn off"
++  Assert.ok(
++    !view.querySelector(`#${VIEW_ID}-toggle`),
++    "no switch while an AI works: Stop comes first"
+   );
+   await closePanel();
+ 
+   AIControl.tools.cancel(running.key, "test");
+   await running.promise;
+   await waitFor(() => !tab.hasAttribute("aicontrol-acting"), "acting ends");
++  const idle = await openPanel();
++  await waitFor(() => idle.querySelector(`#${VIEW_ID}-toggle`), "the switch when idle");
++  Assert.equal(
++    idle.querySelector(`#${VIEW_ID}-toggle`).dataset.action,
++    "turn-off",
++    "panel offers to turn off"
++  );
++  await closePanel();
+   Assert.ok(tab.hasAttribute("aicontrol-area"), "area mark stays");
+   Assert.equal(AIControlUI.state, UIState.CONNECTED, "back to connected");
+ 
+@@ -253,10 +262,11 @@ add_task(async function test_turn_off_while_acting() {
+   await waitFor(() => bannerIn(), "banner");
+ 
+   const view = await openPanel();
+-  const toggle = view.querySelector(`#${VIEW_ID}-toggle`);
+-  Assert.equal(toggle.dataset.action, "turn-off");
++  Assert.ok(!view.querySelector(`#${VIEW_ID}-toggle`), "the menu offers Stop, not the switch, while acting");
++  await closePanel();
++  // Turned off elsewhere (the settings page's switch) while it acts.
+   const start = Date.now();
+-  toggle.click();
++  AIControlUI.setEnabled(false);
+   const { value, ms } = await elapsed(running.promise, start);
+   info(`turning off ended the running call after ${ms} ms`);
+   Assert.equal(value, null, "running call cancelled");
+diff --git a/browser/components/aicontrol/tools/ActionPolicy.sys.mjs b/browser/components/aicontrol/tools/ActionPolicy.sys.mjs
+index bcea53767913091e765a0628322e246204ff3851..52142f7f6b3d91d2947bb28183578bdf6c791887 100644
+--- a/browser/components/aicontrol/tools/ActionPolicy.sys.mjs
++++ b/browser/components/aicontrol/tools/ActionPolicy.sys.mjs
+@@ -814,7 +814,8 @@ export function describeAction(action, target, risks) {
+     kind = "download";
+     label = element.download || fileNameOf(element.linkURL) || label;
+   } else if (action == "click" && element.isSubmit) {
+-    kind = "submit";
++    // The user sees a button: "wants to press “Pay now”".
++    kind = "button";
+     label = element.label || form?.submitLabel || "";
+   } else if (action == "click" && element.role == "link") {
+     kind = "link";
+diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+index c02530562eb4b5e723b7d1a97f9494f10301eb74..b90f1c7e58daf30364872dfa7c1a605071075f9c 100644
+--- a/browser/components/aicontrol/ui/AIControlUI.sys.mjs
++++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+@@ -11,9 +11,12 @@
+  *   one click (connectApp), turns AI control on and off, lists the connected
+  *   apps and the running calls, and has Stop, Resume, Disconnect and "Show
+  *   AI tab" (one click to the tab the AI works in, or waits for an answer).
++ *   While an AI acts it shows only what stops or shows it: no Connect rows,
++ *   no tools for the page, no switch (see #panelModel).
+  * - A banner (global notification bar, browser interface) while an AI app
+  *   is connected, with the app's name, a Stop button and "Show AI tab"; it
+- *   says so when a question waits for the user's answer. Not dismissable.
++ *   says so when a question waits for the user's answer, and only then has
++ *   the warning look. Not dismissable.
+  *   In fullscreen the notification bar is hidden, so a small notice with a
+  *   Stop button is shown in the top layer above the page instead.
+  * - Marks on tabs: every tab in the AI's container gets a small sparkle on
+@@ -622,28 +625,18 @@ class AIControlUIClass {
+     view.id = VIEW_ID;
+     view.className = "PanelUI-subView";
+     view.setAttribute("role", "document");
+-    view.setAttribute("aria-labelledby", `${VIEW_ID}-heading`);
+-    // Keep our own header when shown as the main view of the panel.
+-    view.setAttribute("has-custom-header", "true");
+-
+-    const header = doc.createXULElement("vbox");
+-    header.className = "panel-header";
+-    const h1 = doc.createElementNS(HTML_NS, "h1");
+-    const title = doc.createElementNS(HTML_NS, "span");
+-    title.id = `${VIEW_ID}-heading`;
+-    doc.l10n.setAttributes(title, "ai-control-panel-heading");
+-    h1.append(title);
+-    header.append(h1);
++    // No visible heading: the toolbar button above already says "AI control".
++    doc.l10n.setAttributes(view, "ai-control-panel");
+ 
+     const body = doc.createXULElement("vbox");
+     body.className = "panel-subview-body aicontrol-panel-body";
+     body.id = `${VIEW_ID}-body`;
+     // The panel stays open after a click on one of its buttons (it used to
+-    // because every click redrew the button); Show AI tab and Other apps and
+-    // settings close it themselves.
++    // because every click redrew the button); Show AI tab and AI settings
++    // close it themselves.
+     body.setAttribute("closemenu", "none");
+ 
+-    view.append(header, doc.createXULElement("toolbarseparator"), body);
++    view.append(body);
+     view.addEventListener("ViewShowing", () => {
+       for (const [id, result] of this.#connecting) {
+         if (result != "busy") {
+@@ -731,8 +724,14 @@ class AIControlUIClass {
+       .map(({ appName }) => appName);
+   }
+ 
+-  /** What the "Your AI apps" part shows, as plain data. */
+-  #setupModel() {
++  /**
++   * What the "Your AI apps" part shows, as plain data.
++   *
++   * @param {boolean} all
++   *     Every app; else only those with a Connect result of this run (while
++   *     an app is connected, the others are reached through AI settings).
++   */
++  #setupModel(all) {
+     if (!this.#setupApps) {
+       return null;
+     }
+@@ -741,12 +740,15 @@ class AIControlUIClass {
+     const rows = [];
+     for (const app of this.#setupApps.filter(a => !connected.has(a.id))) {
+       const result = this.#connecting.get(app.id);
++      if (!all && !result) {
++        continue;
++      }
+       const args = { appName: app.name, reason: result?.error ?? "" };
+       let detailId = null;
+       let button = null;
+       if (result == "busy") {
+         detailId = "ai-control-panel-connecting";
+-        button = { id: "ai-control-panel-connect", type: "primary", disabled: true };
++        button = { id: "ai-control-panel-connect", disabled: true };
+       } else if (result?.error) {
+         detailId =
+           {
+@@ -759,12 +761,14 @@ class AIControlUIClass {
+         detailId = "ai-control-panel-connect-done";
+       } else if (app.elsewhere) {
+         detailId = "ai-control-panel-app-elsewhere";
+-        button = { id: "ai-control-panel-connect-here", type: "primary" };
++        button = { id: "ai-control-panel-connect-here" };
+       } else if (app.ready) {
+         detailId = "ai-control-panel-app-ready";
+         button = { id: "ai-control-panel-connect-again", type: "ghost" };
+       } else {
+-        button = { id: "ai-control-panel-connect", type: "primary" };
++        // Outlined: one of several equal choices. Connect turns AI control
++        // on too.
++        button = { id: "ai-control-panel-connect" };
+       }
+       rows.push({
+         id: app.id,
+@@ -775,7 +779,7 @@ class AIControlUIClass {
+         button,
+       });
+     }
+-    return { rows, none: !this.#setupApps.length };
++    return { rows, none: all && !this.#setupApps.length };
+   }
+ 
+   /** Everything the panel shows, as plain data: same data, same panel. */
+@@ -810,16 +814,22 @@ class AIControlUIClass {
+     }
+     const now = this.#frozenNow ?? Date.now();
+     const tab = state == UIState.OFF ? null : this.aiTab();
++    const acting = state == UIState.ACTING;
++    // Connecting an app turns AI control on too, so "Turn on" is only
++    // offered once an app is connected; while an AI acts, Stop is the way.
++    const ready = !!this.#setupApps?.some(a => a.ready);
++    let toggle = null;
++    if (state == UIState.OFF) {
++      toggle = ready ? { action: "turn-on", primary: true } : null;
++    } else if (!acting) {
++      toggle = { action: "turn-off", primary: false };
++    }
+     return {
+       state,
+       statusId,
+       statusArgs,
+       blocked: blocked && state == UIState.OFF,
+-      // Connecting an app turns AI control on too.
+-      toggle: {
+-        action: state == UIState.OFF ? "turn-on" : "turn-off",
+-        primary: state == UIState.OFF && !!this.#setupApps?.some(a => a.ready),
+-      },
++      toggle,
+       stop: state == UIState.OFF ? null : state == UIState.PAUSED ? "resume" : "stop",
+       stopPrimary: apps.length > 0,
+       show: tab ? { waiting: waiting.length > 0 } : null,
+@@ -836,14 +846,21 @@ class AIControlUIClass {
+           id: callTab ? "ai-control-panel-call-in-tab" : "ai-control-panel-call",
+           args: {
+             appName: String(call.client?.name ?? ""),
++            // Said in plain words by ai-control-tool-now.
+             tool: shorten(call.tool?.name),
+             ...(callTab ? { tabTitle: shorten(callTab.label) } : {}),
+           },
+         };
+       }),
+-      setup: blocked && state == UIState.OFF ? null : this.#setupModel(),
+-      // The tools for the page in front work on web pages only.
+-      page: /^https?$/.test(win.gBrowser?.selectedBrowser.currentURI?.scheme ?? ""),
++      setup:
++        blocked && state == UIState.OFF
++          ? null
++          : this.#setupModel(!acting && state != UIState.CONNECTED),
++      // The tools for the page in front work on web pages only; not shown
++      // while an AI acts.
++      page: acting
++        ? null
++        : /^https?$/.test(win.gBrowser?.selectedBrowser.currentURI?.scheme ?? ""),
+     };
+   }
+ 
+@@ -984,13 +1001,6 @@ class AIControlUIClass {
+       }
+     }
+ 
+-    if (model.apps.length) {
+-      const hint = html("p");
+-      hint.className = "aicontrol-panel-note";
+-      doc.l10n.setAttributes(hint, "ai-control-panel-shortcut-hint");
+-      parts.push(hint);
+-    }
+-
+     if (model.setup) {
+       const h2 = heading("setup", "ai-control-panel-setup-heading");
+       if (model.setup.none) {
+@@ -1022,11 +1032,13 @@ class AIControlUIClass {
+     }
+ 
+     // For the person, whether AI control is on or off.
+-    heading("page", "ai-control-panel-page-heading");
+-    for (const action of ["view-page", "check-page"]) {
+-      const button = this.#button(doc, action, `ai-control-panel-${action}`);
+-      button.disabled = !model.page;
+-      parts.push(button);
++    if (model.page !== null) {
++      heading("page", "ai-control-panel-page-heading");
++      for (const action of ["view-page", "check-page"]) {
++        const button = this.#button(doc, action, `ai-control-panel-${action}`);
++        button.disabled = !model.page;
++        parts.push(button);
++      }
+     }
+ 
+     if (model.blocked) {
+@@ -1035,15 +1047,17 @@ class AIControlUIClass {
+       doc.l10n.setAttributes(note, "ai-control-panel-blocked-by-policy");
+       parts.push(note);
+     }
+-    const toggle = this.#button(
+-      doc,
+-      model.toggle.action,
+-      model.toggle.action == "turn-on" ? "ai-control-panel-turn-on" : "ai-control-panel-turn-off",
+-      { type: model.toggle.primary ? "primary" : undefined }
+-    );
+-    toggle.id = `${VIEW_ID}-toggle`;
+-    toggle.disabled = model.blocked;
+-    parts.push(toggle);
++    if (model.toggle) {
++      const toggle = this.#button(
++        doc,
++        model.toggle.action,
++        model.toggle.action == "turn-on" ? "ai-control-panel-turn-on" : "ai-control-panel-turn-off",
++        { type: model.toggle.primary ? "primary" : undefined }
++      );
++      toggle.id = `${VIEW_ID}-toggle`;
++      toggle.disabled = model.blocked;
++      parts.push(toggle);
++    }
+     if (!model.blocked) {
+       parts.push(this.#button(doc, "manage", "ai-control-panel-manage", { type: "ghost" }));
+     }
+@@ -1101,15 +1115,10 @@ class AIControlUIClass {
+         case "connect":
+           this.connectApp(button.dataset.app, event).catch(console.error);
+           break;
+-        case "manage": {
+-          const win = button.documentGlobal;
+-          win.switchToTabHavingURI(SETUP_PAGE, true, {
+-            triggeringPrincipal:
+-              Services.scriptSecurityManager.getSystemPrincipal(),
+-          });
++        case "manage":
+           button.closest("panel")?.hidePopup();
++          this.#openSettings(button.documentGlobal);
+           break;
+-        }
+         case "view-page":
+           button.closest("panel")?.hidePopup();
+           ChromeUtils.importESModule(
+@@ -1153,6 +1162,13 @@ class AIControlUIClass {
+     this.update();
+   }
+ 
++  /** "AI settings": about:ai-control, in its tab if it is open. */
++  #openSettings(win) {
++    win.switchToTabHavingURI(SETUP_PAGE, true, {
++      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++    });
++  }
++
+   // --- windows -------------------------------------------------------
+ 
+   #prepareWindow(win) {
+@@ -1457,22 +1473,31 @@ class AIControlUIClass {
+         },
+       });
+     }
+-    buttons.push({
+-      "l10n-id": paused
+-        ? "ai-control-banner-resume"
+-        : "ai-control-banner-details",
+-      aicontrolAction: "details",
+-      callback: (notification, info, button, event) => {
+-        this.showPanel(event, this.#anchorFor(win, button));
+-        return true;
+-      },
+-    });
++    if (paused) {
++      buttons.push({
++        "l10n-id": "ai-control-banner-resume",
++        aicontrolAction: "details",
++        callback: (notification, info, button, event) => {
++          this.showPanel(event, this.#anchorFor(win, button));
++          return true;
++        },
++      });
++    } else {
++      buttons.push({
++        "l10n-id": "ai-control-banner-settings",
++        aicontrolAction: "settings",
++        callback: () => {
++          this.#openSettings(win);
++          return true;
++        },
++      });
++    }
+     const notification = await box.appendNotification(
+       BANNER_ID,
+       {
+         label: { "l10n-id": id, "l10n-args": args },
+-        priority: box.PRIORITY_WARNING_HIGH,
+-        image: ICONS.active,
++        // The warning look only when the user's answer is needed.
++        priority: waiting ? box.PRIORITY_WARNING_HIGH : box.PRIORITY_INFO_HIGH,
+       },
+       buttons,
+       // Stop must work at once; the details button only opens the panel.
+@@ -1496,6 +1521,20 @@ class AIControlUIClass {
+       }
+       notification.dataset.aicontrolKey = key;
+       notification.classList.add("aicontrol-banner");
++      // Stop is the one filled button; the others are plain.
++      for (const button of notification.querySelectorAll("moz-button")) {
++        if (button.buttonInfo?.aicontrolAction != "stop") {
++          button.type = "ghost";
++        }
++      }
++      if (!waiting) {
++        // The AI's own sign instead of the information icon.
++        await notification.updateComplete;
++        const icon = notification.shadowRoot?.querySelector(".icon");
++        if (icon) {
++          icon.src = paused ? ICONS.paused : ICONS.active;
++        }
++      }
+     }
+   }
+ 
+diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
+index 8cd20799aa6d5eb84fbfd02d99a3439f90c3c68d..44844efc5bb2a2b35d157e512aee91fea8f55f78 100644
+--- a/browser/components/aicontrol/ui/aicontrol-ui.css
++++ b/browser/components/aicontrol/ui/aicontrol-ui.css
+@@ -141,7 +141,28 @@
+ .aicontrol-banner {
+   /* The AI's own colour all round, so it does not look like page content. */
+   --message-bar-border-color: var(--aicontrol-accent);
+-  background-color: color-mix(in srgb, var(--aicontrol-accent) 10%, var(--toolbar-background-color, Canvas));
++
++  /* The normal state: the AI's purple sign. When an answer is needed the
++   * bar keeps the warning look of its type. */
++  &:not([type="warning"]) {
++    --message-bar-icon-color: var(--aicontrol-accent);
++    background-color: color-mix(in srgb, var(--aicontrol-accent) 10%, var(--toolbar-background-color, Canvas));
++  }
++}
++
++/* --- The question before a risky action ------------------------------ */
++
++/* Its reason and "No answer within a minute means no." on their own lines. */
++#ai-control-confirm-notification .popup-notification-hint-text {
++  white-space: pre-line;
++}
++
++/* --- Address bar ----------------------------------------------------- */
++
++/* The AI's tab already has its frame, corner label, tab mark and bar; the
++ * address bar does not repeat the container's name. */
++:root:has(.tabbrowser-tab[aicontrol-area][selected]) #userContext-icons {
++  display: none;
+ }
+ 
+ /* --- Tabs ----------------------------------------------------------- */
+diff --git a/browser/locales-preview/aiControlConfirm.ftl b/browser/locales-preview/aiControlConfirm.ftl
+index 24b884bd8104ad5b92f0d2181afea0ba4eeeeb83..c9b6fbdae3cc32088bc208a26337b12a27657755 100644
+--- a/browser/locales-preview/aiControlConfirm.ftl
++++ b/browser/locales-preview/aiControlConfirm.ftl
+@@ -16,62 +16,62 @@
+ ##   $hasLabel (String) - "yes" when there is a label, "no" otherwise.
+ ##   $site (String) - Host name of the page, from its address.
+ 
+-ai-control-confirm-button = { $appName } wants to press the button { $hasLabel ->
++ai-control-confirm-button = { $appName } wants to press { $hasLabel ->
+         [yes] “{ $label }”
+-       *[no] without a name
++       *[no] a button without a name
+     } on { $site }.
+ ai-control-confirm-link = { $appName } wants to follow the link { $hasLabel ->
+         [yes] “{ $label }”
+        *[no] without a name
+     } on { $site }.
+-ai-control-confirm-download = { $appName } wants to download the file { $hasLabel ->
++ai-control-confirm-download = { $appName } wants to download { $hasLabel ->
+         [yes] “{ $label }”
+-       *[no] without a name
++       *[no] a file without a name
+     } from { $site }.
+ # A download that has started: $label is the file name the browser will
+ # really save (from the server's answer, not from the page's text).
+-ai-control-confirm-download-start = { $appName } started a download of the file { $hasLabel ->
++ai-control-confirm-download-start = { $appName } started downloading { $hasLabel ->
+         [yes] “{ $label }”
+-       *[no] without a known name
++       *[no] a file without a known name
+     } from { $site }. Save it?
+ ai-control-confirm-submit = { $appName } wants to send the form { $hasLabel ->
+         [yes] “{ $label }”
+        *[no] without a name
+     } on { $site }.
+-ai-control-confirm-type-submit = { $appName } wants to type into the field { $hasLabel ->
++ai-control-confirm-type-submit = { $appName } wants to type into { $hasLabel ->
+         [yes] “{ $label }”
+-       *[no] without a name
+-    } and send its form on { $site }.
++       *[no] a field without a name
++    } and send the form on { $site }.
+ ai-control-confirm-other = { $appName } wants to use { $hasLabel ->
+         [yes] “{ $label }”
+-       *[no] an element without a name
++       *[no] something without a name
+     } on { $site }.
+ 
+-## Why the user is asked. One or more of these are joined into $reasons.
++## Why the user is asked: one plain reason, shown below the first line.
++
++ai-control-confirm-why-money = This may spend money.
++ai-control-confirm-why-account = This may delete or close an account.
++ai-control-confirm-why-purchase = This may complete a purchase.
++ai-control-confirm-why-address = This may confirm an order, a delivery or a change to your account.
++ai-control-confirm-why-sensitive = This sends a password, card, code or identity detail.
++ai-control-confirm-why-cross-site = This sends the form to another site.
++ai-control-confirm-why-program = This file could harm this computer.
++ai-control-confirm-why-file = Files of this kind can run code or start a program when opened.
++ai-control-confirm-why-other = This may be hard to undo.
++
++## Facts added after the reason.
+ ##
+ ## Variables:
+-##   $word (String) - The word on the page that made the action look risky,
+-##       for example "pay" or "kaufen". Keep the quotation marks.
++##   $word (String) - Text from the page or the server (a file name, a
++##       file type). Keep the quotation marks.
+ ##   $site (String), $topSite (String) - Host names.
+ 
+-ai-control-confirm-reason-payment-words = It says “{ $word }”, which can spend money or delete an account.
+-ai-control-confirm-reason-payment-form = The form looks like a payment form.
+-ai-control-confirm-reason-sensitive-form = The form holds a password, card, code or identity field.
+-ai-control-confirm-reason-cross-site = The form sends its data to another site.
+-ai-control-confirm-reason-download = The file is a program or an archive, which could harm this computer if opened.
+-ai-control-confirm-reason-download-file = Only text, CSV, picture, sound, video and PDF files are saved without asking. This kind of file could run code or start another program when opened.
+-ai-control-confirm-reason-download-type = The browser will save it as type “{ $word }”.
+-ai-control-confirm-reason-download-renamed = The link on the page named a different file: “{ $word }”.
+-ai-control-confirm-reason-download-name-unknown = The browser does not know the file’s real name yet.
+-ai-control-confirm-reason-payment-page = The page looks like a payment step, and “{ $word }” may complete a purchase.
+-ai-control-confirm-reason-address-continue = The form sends a postal address, and “{ $word }” may confirm an order, a delivery or an account change.
+-ai-control-confirm-reason-frame = The element is inside a part of the page from { $site }, not from { $topSite }.
+-ai-control-confirm-reason-other = The action looks risky.
+-
+-## Variables:
+-##   $reasons (String) - The reasons above, joined.
++ai-control-confirm-also-type = It will be saved as type “{ $word }”.
++ai-control-confirm-also-renamed = The link on the page named another file: “{ $word }”.
++ai-control-confirm-also-frame = It is inside a part of the page from { $site }, not from { $topSite }.
+ 
+-ai-control-confirm-hint = Why you are asked: { $reasons } Text in quotation marks comes from the page. No answer within a minute means no.
++# The last line of the question.
++ai-control-confirm-no-answer = No answer within a minute means no.
+ 
+ ai-control-confirm-allow-once =
+     .label = Allow once
+diff --git a/browser/locales-preview/aiControlSetup.ftl b/browser/locales-preview/aiControlSetup.ftl
+index bb6dad94ea9ce4145313fb603e3e0660d77bb53f..8f5049e92e66608095c3e2d76546a68319ae89bf 100644
+--- a/browser/locales-preview/aiControlSetup.ftl
++++ b/browser/locales-preview/aiControlSetup.ftl
+@@ -12,16 +12,12 @@ aicontrol-setup-intro = Let AI apps on this computer, such as Claude and Codex,
+ 
+ ## Turning on
+ 
+-aicontrol-setup-switch-heading = Turn on
+ aicontrol-setup-switch =
+     .label = AI control
+-    .description = Off by default. While it is on, apps you connect below can open and use tabs in a separate AI area.
++    .description = While it is on, apps you connect can open and use tabs in a separate AI area.
+ aicontrol-setup-keep-on =
+     .label = Keep AI control on after the browser restarts
+     .description = If this is not ticked, AI control turns off every time the browser closes.
+-aicontrol-setup-state-on = AI control is on.
+-aicontrol-setup-state-off = AI control is off. Connected apps cannot use the browser until you turn it on.
+-aicontrol-setup-state-starting = Turning on…
+ aicontrol-setup-policy =
+     .heading = Turned off by your organization
+     .message = A policy set by your organization blocks AI control in this browser. Ask your IT team if you need it.
+@@ -37,7 +33,9 @@ aicontrol-setup-try-again =
+ ## Connect an app
+ 
+ aicontrol-setup-connect-heading = Connect an app
+-aicontrol-setup-connect-intro = Quickest: click AI control in the toolbar, then Connect next to your app. To set up an app by hand, pick it here and copy one thing into it. The private key it needs stays in a file only you can read; it is never shown and never part of what you copy.
++aicontrol-setup-connect-easiest = Easiest: open the AI menu in the toolbar and press Connect next to your app.
++aicontrol-setup-manual-summary = Set up an app by hand
++aicontrol-setup-manual-intro = Pick your app and copy one thing into it. The private key it needs stays in a file only you can read. It is never shown and never part of what you copy.
+ aicontrol-setup-agent-missing =
+     .heading = The connection helper is missing
+     .message = AI apps connect through the program { $file }, which should be next to the browser at { $path }. It was not found, so apps cannot connect. Reinstall the browser to get it back.
+@@ -52,7 +50,6 @@ aicontrol-setup-connect-other =
+ aicontrol-setup-app-other-help =Any other app that can start a local MCP server (stdio). Give it a name you will recognise:
+ aicontrol-setup-app-other-name =
+     .label = App name
+-    .placeholder = For example: My editor
+ aicontrol-setup-app-other-name-empty = Type a name for the app first.
+ aicontrol-setup-other-result = In the app's MCP settings, add a local (stdio) server with this program and these arguments, or paste this block if the app uses this format:
+ aicontrol-setup-json-merge = If the file already has an "mcpServers" section, add only the "{ $server }" part inside it.
+@@ -81,7 +78,9 @@ aicontrol-setup-after-connect = The first time the app uses the browser while AI
+ 
+ aicontrol-setup-apps-heading = Connected apps
+ aicontrol-setup-apps-empty = No apps are connected yet.
+-aicontrol-setup-last-used = Last used { DATETIME($time, dateStyle: "medium", timeStyle: "short") }
++# The date without seconds; the year only when it is not this year.
++aicontrol-setup-last-used = Last used { DATETIME($time, month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
++aicontrol-setup-last-used-year = Last used { DATETIME($time, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+ aicontrol-setup-never-used = Not used yet
+ aicontrol-setup-status-always = Allowed every time
+ aicontrol-setup-status-ask = Asks for your permission the first time it is used after AI control turns on
+@@ -139,9 +138,39 @@ aicontrol-setup-result-refused = Refused
+ aicontrol-setup-result-cancelled = Stopped
+ aicontrol-setup-result-running = Running
+ aicontrol-setup-result-unfinished = Did not finish
++# The browser asked the user first, and the user chose Don’t allow.
++aicontrol-setup-result-said-no = Not done: you said no
++# The browser asked the user first, and the question was not answered
++# (no answer within a minute, closed, or the page changed).
++aicontrol-setup-result-no-answer = Not done: no answer
+ aicontrol-setup-asked-allowed = you allowed it
+-aicontrol-setup-asked-denied = you denied it
+-aicontrol-setup-asked-other = you were asked
++# What an app did, in plain words. $tool (String) is the internal name of
++# the action; every action the helper offers has a line here (a test
++# checks it). Other names are shown as they are.
++aicontrol-setup-tool-done =
++    { $tool ->
++        [tabs_list] Looked at its tabs
++        [tab_open] Opened a tab
++        [tab_close] Closed a tab
++        [navigate] Went to a page
++        [back] Went back
++        [forward] Went forward
++        [snapshot] Read the page
++        [page_view] Read the page text
++        [read_pages] Read pages
++        [screenshot] Took a picture of the page
++        [click] Clicked
++        [type] Typed
++        [select] Chose an option
++        [scroll] Scrolled
++        [wait_for] Waited
++        [check_site] Checked the site
++        [downloads_list] Looked at downloads
++        [console_read] Read the page’s messages
++        [network_read] Read the page’s requests
++        [stop_check] Checked for Stop
++       *[other] { $tool }
++    }
+ aicontrol-setup-logins =
+     { $count ->
+         [one] A program without a valid key tried to connect once.
+@@ -159,21 +188,22 @@ aicontrol-setup-trimmed =
+         [one] The oldest entry was removed here because the activity list reached its size limit.
+        *[other] The { $count } oldest entries were removed here because the activity list reached its size limit.
+     }
+-aicontrol-setup-time = { DATETIME($time, month: "short", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric") }
++aicontrol-setup-time = { DATETIME($time, month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
++aicontrol-setup-time-year = { DATETIME($time, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+ 
+ ## What AI apps can and cannot do (must stay true for the current code)
+ 
+ aicontrol-setup-limits-heading = What connected apps can and cannot do
+ aicontrol-setup-can-heading = They can
+-aicontrol-setup-can-tabs = Open, read, click, type into and scroll web pages in their own tabs, in a separate AI area with its own cookies and logins.
++aicontrol-setup-can-tabs = Open, read, click, type into and scroll web pages in their own tabs. These tabs have their own cookies and logins.
+ aicontrol-setup-can-screenshot = Take pictures of their own tabs.
+ aicontrol-setup-can-web = Visit http and https websites.
+ aicontrol-setup-cannot-heading = They cannot
+-aicontrol-setup-cannot-your-tabs = See or use your own tabs, or the cookies, logins and site permissions (such as location, camera or notifications) of your normal browsing.
++aicontrol-setup-cannot-your-tabs = See or use your own tabs, or the cookies, logins and site permissions (such as location or camera) of your normal browsing.
+ aicontrol-setup-cannot-fields = Type into password, card, one-time code or ID number fields, or choose files from your computer. You do those yourself.
+-aicontrol-setup-cannot-pages = Open browser pages such as this one, files on your computer, addresses on your local network, or other programs through links. (A website name that leads to an address on your local network is checked before the request is sent. If the name’s answer changes in the moment between the check and the request, or a proxy is used, the request can still reach that address.)
++aicontrol-setup-cannot-pages = Open browser pages such as this one, files on your computer, your local network, or other programs through links. A website name is checked before the request is sent. With a proxy, or a name whose answer changes at that moment, a request can still reach your local network.
+ aicontrol-setup-cannot-log = Read or clear the list of what they did.
+ aicontrol-setup-ask-heading = They usually ask you first
+-aicontrol-setup-ask-items = Before an app pays, buys, sends a form to another website, sends your address with a Continue or Next button, or downloads a file, a question appears, and without your answer it does not happen. Only plain text, pictures, sound, video and PDF files are saved without a question. This check is not perfect: it can miss a pay button with a harmless name and a form that the page sends by itself, and a saved PDF or spreadsheet file can still be harmful when you open it.
+-aicontrol-setup-stop = To stop every app at once, press Ctrl+Alt+Backspace or use Stop in the AI control button of the toolbar.
+-aicontrol-setup-warning = What an app reads in its tabs is sent to the company that makes the app. A web page can try to trick an AI into doing something else, so watch what it does.
++aicontrol-setup-ask-items = You are asked before an app pays, buys, sends a form to another website, sends your address with Continue or Next, or downloads a file. No answer means no. Only plain text, pictures, sound, video and PDF files are saved without a question. The check is not perfect. It can miss a pay button with a harmless name, or a form that the page sends by itself. A saved PDF or spreadsheet can still be harmful when you open it.
++aicontrol-setup-stop = To stop every app at once, press Ctrl+Alt+Backspace or Stop in the AI menu.
++aicontrol-setup-warning = What an app reads in its tabs goes to the company that makes the app. A web page can trick an AI into doing something else, so watch what it does.
+diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
+index e493e98bacfeda05406316076cd710c4aee70755..5d03a6e4f09b78a6da7fa25a297528d43130c608 100644
+--- a/browser/locales-preview/aiControlUI.ftl
++++ b/browser/locales-preview/aiControlUI.ftl
+@@ -47,7 +47,9 @@ ai-control-button-paused =
+ 
+ ## Panel
+ 
+-ai-control-panel-heading = AI control
++# The name of the menu for screen readers (it has no visible heading).
++ai-control-panel =
++    .aria-label = AI control
+ ai-control-panel-status-off = Off. AI apps can’t use this browser.
+ ai-control-panel-status-on = On. No AI app is using this browser now.
+ ai-control-panel-status-connected = { $appName } is connected.
+@@ -64,7 +66,7 @@ ai-control-panel-turn-off =
+     .label = Turn off AI control
+ # The AI apps found on this computer. "Connect" sets everything up at once.
+ ai-control-panel-setup-heading = Your AI apps
+-ai-control-panel-setup-none = No AI app was found on this computer. To connect one by hand, use “Other apps and settings”.
++ai-control-panel-setup-none = No AI app was found on this computer. To connect one by hand, use “AI settings”.
+ ai-control-panel-connect =
+     .label = Connect
+     .aria-label = Connect { $appName }
+@@ -83,7 +85,7 @@ ai-control-panel-app-elsewhere = Set up for another { -brand-short-name } profil
+ ai-control-panel-connect-failed = Not connected: { $reason }
+ ai-control-panel-connect-failed-no-helper = Not connected: the helper program is missing. Reinstall { -brand-short-name }, then try again.
+ ai-control-panel-connect-failed-not-found = Not connected: { $appName } was not found. Is it still installed?
+-ai-control-panel-connect-failed-bad-settings = Not connected: { $appName }’s settings file could not be read, so it was not changed. Set it up by hand in “Other apps and settings”.
++ai-control-panel-connect-failed-bad-settings = Not connected: { $appName }’s settings file could not be read, so it was not changed. Set it up by hand in “AI settings”.
+ # For the person: the page in front, as an AI reads it, and a report about it.
+ ai-control-panel-page-heading = This page
+ ai-control-panel-view-page =
+@@ -91,7 +93,7 @@ ai-control-panel-view-page =
+ ai-control-panel-check-page =
+     .label = Check this site
+ ai-control-panel-manage =
+-    .label = Other apps and settings
++    .label = AI settings
+ ai-control-panel-blocked-by-policy = Your organization has turned off AI control.
+ ai-control-panel-stop =
+     .label = Stop all AI actions
+@@ -121,11 +123,36 @@ ai-control-panel-reconnect =
+     .label = Reconnect
+     .aria-label = Reconnect { $appName }
+ ai-control-panel-calls-heading = Running now
+-# $tool (String) - the name of the action, for example "navigate".
+-ai-control-panel-call = { $appName }: { $tool }
++# What an AI app is doing now, in plain words. $tool (String) is the
++# internal name of the action; every action the helper offers has a line
++# here (a test checks it). Other names are shown as they are.
++ai-control-tool-now =
++    { $tool ->
++        [tabs_list] Looking at its tabs
++        [tab_open] Opening a tab
++        [tab_close] Closing a tab
++        [navigate] Going to a page
++        [back] Going back
++        [forward] Going forward
++        [snapshot] Reading the page
++        [page_view] Reading the page text
++        [read_pages] Reading pages
++        [screenshot] Taking a picture of the page
++        [click] Clicking
++        [type] Typing
++        [select] Choosing an option
++        [scroll] Scrolling
++        [wait_for] Waiting for the page
++        [check_site] Checking the site
++        [downloads_list] Looking at downloads
++        [console_read] Reading the page’s messages
++        [network_read] Reading the page’s requests
++        [stop_check] Checking for Stop
++       *[other] Using { $tool }
++    }
++ai-control-panel-call = { $appName }: { ai-control-tool-now }
+ # $tabTitle (String) - the title of the tab it acts in.
+-ai-control-panel-call-in-tab = { $appName }: { $tool } in “{ $tabTitle }”
+-ai-control-panel-shortcut-hint = Shortcut to stop at any time: { ai-control-stop-shortcut }
++ai-control-panel-call-in-tab = { $appName }: { ai-control-tool-now } in “{ $tabTitle }”
+ 
+ ## Banner, shown in every window while an AI app is connected.
+ 
+@@ -141,8 +168,8 @@ ai-control-banner-show-tab =
+     .label = Show AI tab
+ ai-control-banner-show-question =
+     .label = Show the question
+-ai-control-banner-details =
+-    .label = Details
++ai-control-banner-settings =
++    .label = AI settings
+ ai-control-banner-resume =
+     .label = Resume…
+ 

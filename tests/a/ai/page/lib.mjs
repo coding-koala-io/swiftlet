@@ -18,6 +18,18 @@ const FIREFOX = process.env.FFP_PAGE_FIREFOX + (process.platform == "win32" ? "/
 const HELPER = process.env.FFP_HELPER;
 export const PORT = Number(process.env.FFP_PORT_PAGE);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
+// A rig that does a person's steps in the AI menu: the menu shows "This page"
+// only while no AI call runs, so the rig starts the steps and the result is
+// asked for until it is there.
+export async function personSteps(h, name, args) {
+  await h.call(name, args);
+  for (let i = 0; i < 90; i++) {
+    await sleep(1500);
+    const text = (await h.call(`${name}_result`)).text;
+    if (text != "pending") return text;
+  }
+  return "pending";
+}
 export const tokens = s => Math.ceil(String(s).length / 4);
 
 export const hits = {};
