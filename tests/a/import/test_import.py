@@ -8,7 +8,8 @@
 The official Firefox makes a made-up profile (3 saved passwords, a bookmark, a cookie, a history
 entry, a setting, an add-on: Mozilla's signed test add-on of tests/a/move). Beside it the made-up
 Firefox folder has a profile with a hostile name, one with a very long name, one with letters the
-Windows start file cannot read, one that the official Firefox holds open, and broken lines in
+Windows start file cannot read, one that the official Firefox holds open and keeps writing history
+into (about 4 times a second), and broken lines in
 profiles.ini. Swiftlet runs from a folder laid out as install.ps1 / install.sh lay it out (the
 program and Python linked in, the real package files), with SWIFTLET_TEST_FIREFOX_DIR naming the
 made-up folder, so nothing of this PC's own Firefox is looked at.
@@ -16,7 +17,10 @@ made-up folder, so nothing of this PC's own Firefox is looked at.
 Clicked as a person clicks (mouse events at the place of each button): Settings > Import Data >
 "Firefox: everything" > Import, then on about:import Copy, Open it, Use it as my main Swiftlet,
 the undo, Copy all. The copy that "Open it" started is checked with the browser itself:
-passwords, bookmark, cookie, history, setting and add-on. Also: the profile in use is refused,
+passwords, bookmark, cookie, history, setting and add-on. Also: the profile in use has Copy and the
+note "open in Firefox now", Copy all copies it while Firefox writes (its databases pass SQLite's
+check, its history arrives), after the last copy the page offers the profile used last as the main
+one,
 the names are text only, the main copy is what the start command opens (and undone again), a web
 page cannot open, link, frame or fetch about:import, the import window from the Library (its own
 window) has the choice too, and a Swiftlet that is not installed says how instead of failing.
@@ -321,8 +325,9 @@ return { rows: rows(), hit: !!d.defaultView.wrappedJSObject.hit, tags: [...d.que
         check("names are kept apart from the text around them (writing direction)", js(sw, "return page().defaultView.getComputedStyle(page().querySelector('#list .name')).unicodeBidi;") == "isolate")
         check("a very long name wraps (no sideways scrolling)", LONG.strip() in [n.strip() for n in names] and r.get("overflow", 1) <= 0, r.get("overflow"))
         inuse = next((x for x in r.get("rows", []) if x["name"] == "In use"), {})
-        check("the profile Firefox holds open says \"Close Firefox first\" and has no Copy button",
-              "Close Firefox first" in inuse.get("text", "") and "Copy" not in inuse.get("buttons", []), inuse)
+        check("the profile Firefox holds open has a Copy button and the quiet note \"open in Firefox now\"",
+              "open in Firefox now" in inuse.get("text", "") and "Copy" in inuse.get("buttons", [])
+              and "Close Firefox" not in inuse.get("text", ""), inuse)
         # change pagetidy: one name, plain words, one date style, the shared look, no flash
         r = js(sw, r"""
 const w = await pageCheck.watch(() => importTab().linkedBrowser.reload(), page, 6000);
@@ -335,15 +340,6 @@ return { w, h1: page().querySelector("h1").textContent, title: page().title, mes
         check("last use as a day and month, not as YYYY-MM-DD", bool(r.get("used")) and all(re.match(r"last used \S", u) and not re.search(r"\d{4}-\d\d-\d\d", u) for u in r.get("used", [])), r.get("used"))
         check("the shared page look (width, type, buttons, secondary text, language, main area)", r.get("style") == [], r.get("style"))
         check("nothing appears and disappears while it loads, no button jumps", r.get("w", {}).get("flashes") == [] and r.get("w", {}).get("moves") == [], r.get("w"))
-        r = js(sw, r"""
-const F = ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs");
-const l = await F.list();
-const i = l.profiles.findIndex(p => p.name == "In use");
-return await F.copy({ list: l.list, index: i });
-""", timeout=120)
-        check("copying the profile in use is refused by the tool", r.get("ok") is False and "Firefox is using it" in r.get("why", ""), r)
-        held.close()
-        held = None
 
         if PICTURES:
             PICTURES.mkdir(parents=True, exist_ok=True)
@@ -453,16 +449,57 @@ return { message: message(), banner: !page().getElementById("mainNote").hidden, 
             check("the start command opens the former profile again", f"--profile {prof} " in run(), run())
         check("the former profile is kept", prof.is_dir() and (prof / "prefs.js").exists())
 
+        written = js(held, r"""
+const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+const w = W(); w.madeUpWrites = 0;
+const write = async () => { await PlacesUtils.history.insert({ url: `https://w${w.madeUpWrites}.example/`, visits: [{ date: new Date() }] }); w.madeUpWrites++; };
+w.madeUpWriter = w.setInterval(() => write().catch(() => {}), 250);
+await until(() => w.madeUpWrites >= 8);
+return w.madeUpWrites;
+""")
         r = js(sw, r"""
 await click(page().getElementById("copyAll"));
 await until(() => /Copying 1 of/.test(message()), 10000);
 const working = message();
 await idle();
-return { working, message: message(), rows: rows() };
+const offer = page().getElementById("lastOffer");
+return { working, message: message(), rows: rows(), offer: offer.hidden ? "" : offer.textContent,
+         offerButtons: [...offer.querySelectorAll("button")].map(b => b.textContent) };
 """, timeout=400)
-        check("Copy all copies the others one after another (the one Firefox no longer holds too)",
+        ca = r
+        js(held, 'W().clearInterval(W().madeUpWriter); return 1;')
+        check("Copy all copies the others one after another, the one open in Firefox too",
               "Copying 1 of 4" in r.get("working", "") and "Copied 4 of 4" in r.get("message", ""), r)
-        odd = next((x for x in r.get("rows", []) if x["name"] == ODD), {})
+        live = store / leaves["In use"]
+        quick = {}
+        for p in sorted(live.glob("*.sqlite")):
+            with contextlib.closing(sqlite3.connect(p)) as c:
+                quick[p.name] = c.execute("PRAGMA quick_check").fetchone()[0]
+        with contextlib.closing(sqlite3.connect(live / "places.sqlite")) as c:
+            arrived = c.execute("SELECT count(*) FROM moz_places WHERE url LIKE 'https://w%.example/' AND visit_count > 0").fetchone()[0]
+        check("the copy of the open profile: its databases pass SQLite's check, the history written before arrived",
+              "places.sqlite" in quick and set(quick.values()) == {"ok"} and isinstance(written, int) and arrived >= written,
+              [quick, written, arrived])
+        check("after the last copy: one button makes the profile used last the main one",
+              "All your Firefox profiles are copied" in r.get("offer", "") and "\u201c\u2068In use\u2069\u201d" in r.get("offer", "")
+              and r.get("offerButtons") == ["Use it as my main Swiftlet"], r.get("offer"))
+        r = js(sw, r"""
+await click(page().getElementById("lastMain"));
+await sleep(200); await idle();
+const d = page();
+return { message: message(), offer: !d.getElementById("lastOffer").hidden, banner: d.getElementById("mainNote").hidden ? "" : d.getElementById("mainNote").textContent };
+""", timeout=120)
+        check("that button makes it the main one", (store / "main.txt").exists() and (store / "main.txt").read_text() == leaves["In use"]
+              and "In use" in r.get("banner", "") and not r.get("offer"), r)
+        r = js(sw, r"""
+await click(page().getElementById("undoMain"));
+await sleep(200); await idle();
+return { message: message() };
+""", timeout=120)
+        check("(and undone again)", not (store / "main.txt").exists(), r)
+        held.close()
+        held = None
+        odd = next((x for x in ca.get("rows", []) if x["name"] == ODD), {})
         check("a folder name the start file cannot read: no main button, Open it works", "Open it" in odd.get("buttons", []) and "Use it as my main Swiftlet" not in odd.get("buttons", []), odd)
         if WIN:
             lnks = sorted(os.listdir(shortcuts))

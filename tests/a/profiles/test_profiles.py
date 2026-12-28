@@ -1,0 +1,497 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+"""Main menu > Profiles (change profiles), with made-up profiles, headless.
+
+  python -B test_profiles.py FIREFOX_FOLDER [--pictures DIR]
+
+Swiftlet runs from a folder laid out as install.ps1 / install.sh lay it out (as in
+tests/a/import), with its first profile empty. Made-up Firefox profiles are copied into
+"<first profile> from Firefox" with the real copy program (move.py), which keeps their names in
+names.json; beside them a copy made before names.json existed, an unfinished copy (.copying) and
+a hostile name. Checked, clicked as a person clicks (mouse events at the middle of each item, and
+keys through the browser's own key handling):
+- nothing of the feature is loaded after start, and opening the menu starts no program;
+- the item "Profiles: First profile" near the top; its subview lists the first profile and every
+  copy by name (folder name when names.json lacks it, no unfinished copy), the one in use ticked,
+  names as text only, plain rows: no picture except the tick, no round corner, check-button roles
+  for screen readers, arrow keys move through it;
+- a click on a copy starts Swiftlet with that profile; Copy from Firefox… opens about:import;
+- in a running copy: "Profiles: Work", Open Swiftlet with this profile writes main.txt (the start
+  command's main copy), the undo removes it;
+- move.py fills names.json again for copies made before, also when it is missing or broken;
+- the empty first profile's new tab says "Your Firefox profiles are here:" with Open one, which
+  opens the menu at Profiles; a copy's new tab and a first profile with history do not.
+Exit 1 if any check fails.
+"""
+import base64
+import contextlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import psutil
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tests/lib/harness"))
+import ffbench_browser as fb  # noqa: E402
+
+WIN = os.name == "nt"
+EXE = "firefox.exe" if WIN else "firefox"
+build = pathlib.Path(sys.argv[1]).resolve()
+PICTURES = pathlib.Path(sys.argv[sys.argv.index("--pictures") + 1]) if "--pictures" in sys.argv else None
+MOVE = ROOT / "tools/pack/move.py"
+VERSION = json.loads((ROOT / "upstream.json").read_text(encoding="utf-8"))["official"]["version"]
+bad = 0
+sys.stdout.reconfigure(errors="backslashreplace")
+
+NET = {"network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": 9,
+       "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": 9, "network.proxy.failover_direct": False,
+       "browser.shell.checkDefaultBrowser": False, "termsofuse.bypassNotification": True,
+       "browser.aboutwelcome.enabled": False, "browser.startup.page": 0}
+HOSTILE = '<img src=x onerror="window.hit=1"><b>Bold</b> "Q"'
+VIEW = "PanelUI-swiftlet-profiles"
+ITEM = "appMenu-swiftlet-profiles-button"
+MODULE = "moz-src:///browser/components/firefoximport/Profiles.sys.mjs"
+
+
+def check(name, ok, detail=""):
+    global bad
+    bad += not ok
+    print(f"{'PASS' if ok else 'FAIL'} {name}{f' ({detail})' if detail not in ('', None) and not ok else ''}", flush=True)
+    return ok
+
+
+LIB = r"""
+const sleep = t => new Promise(r => setTimeout(r, t));
+const until = async (f, ms = 20000) => { for (let i = 0; i < ms / 100; i++) { try { const v = await f(); if (v) return v; } catch (e) {} await sleep(100); } return null; };
+const click = async el => {
+  el.scrollIntoView?.({ block: "center" });
+  await sleep(50);
+  const r = el.getBoundingClientRect(), win = el.ownerDocument.defaultView;
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  win.synthesizeMouseEvent("mousedown", x, y, { button: 0, buttons: 1, clickCount: 1 });
+  win.synthesizeMouseEvent("mouseup", x, y, { button: 0, buttons: 0, clickCount: 1 });
+};
+const key = async (k, code = k) => {
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  tip.beginInputTransactionForTests(W());
+  const e = new (W().KeyboardEvent)("", { key: k, code });
+  tip.keydown(e); tip.keyup(e);
+  await sleep(150);
+};
+const W = () => Services.wm.getMostRecentWindow("navigator:browser");
+const doc = () => W().document;
+const shown = id => new Promise(res => { const f = e => { if (e.target.id == id) { W().removeEventListener("ViewShown", f, true); res(true); } }; W().addEventListener("ViewShown", f, true); });
+const openMenu = async () => {
+  const p = new Promise(res => W().PanelUI.panel.addEventListener("popupshown", res, { once: true }));
+  W().PanelUI.show();
+  await Promise.race([p, sleep(5000)]);
+  return W().PanelUI.panel.state == "open";
+};
+const closeMenu = async () => { W().PanelUI.hide(); await until(() => W().PanelUI.panel.state == "closed", 5000); };
+const rows = () => [...doc().querySelectorAll(`#PANEL .swiftlet-profile`)];
+const items = () => [...doc().getElementById("PANEL").querySelectorAll(".panel-subview-body toolbarbutton, .panel-subview-body description")].map(e => ({
+  label: e.getAttribute("label") ?? e.textContent, checked: e.hasAttribute("checked"), disabled: e.disabled }));
+const openProfiles = async () => {
+  if (!(await openMenu())) return "menu did not open";
+  const item = await until(() => doc().getElementById("ITEM"), 5000);
+  const s = shown("PANEL");
+  await click(item);
+  return (await Promise.race([s, sleep(5000)])) ? true : "subview did not open";
+};
+""".replace("PANEL", VIEW).replace("ITEM", ITEM)
+
+
+def js(f, body, timeout=60):
+    src = ("const done = arguments[arguments.length - 1];" + LIB +
+           "(async () => {" + body + "})().then(done, e => done({ error: String(e) + ' ' + e.stack }));")
+    r = f.chrome(src, asynchronous=True, timeout=timeout)
+    if isinstance(r, dict) and "error" in r:
+        print("  browser error:", r["error"][:1500])
+    return r
+
+
+def link(at, to):
+    """A folder link: a junction on Windows (no rights needed), a symbolic link on Linux."""
+    if WIN:
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(at), str(to)], check=True, capture_output=True)
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+def unlink(at):
+    """Removes only the link, never what it points to."""
+    if at.is_symlink() or (WIN and os.path.isjunction(at)):
+        os.rmdir(at) if WIN else at.unlink()
+
+
+def browsers_with(profile):
+    """Running main browser processes started with this profile folder."""
+    found = []
+    for p in psutil.process_iter(["cmdline"]):
+        with contextlib.suppress(psutil.Error):
+            c = p.info["cmdline"] or []
+            if any(os.path.normcase(a) == os.path.normcase(str(profile)) for a in c) and "-contentproc" not in c:
+                found.append(p)
+    return found
+
+
+def stop(procs):
+    """Ends the browsers this test started (and their own helper processes)."""
+    for p in procs:
+        with contextlib.suppress(psutil.Error):
+            for c in [p, *p.children(recursive=True)]:
+                with contextlib.suppress(psutil.Error):
+                    c.kill()
+    psutil.wait_procs(procs, timeout=20)
+
+
+def programs_below(pid):
+    """Names of the programs the browser started (copy program, PowerShell, Python)."""
+    with contextlib.suppress(psutil.Error):
+        return sorted({c.name().lower() for c in psutil.Process(pid).children(recursive=True)} - {EXE, "firefox-bin"})
+    return []
+
+
+def move(store, *args):
+    r = subprocess.run([sys.executable, "-I", "-B", str(MOVE), *map(str, args), "--store", str(store)],
+                       capture_output=True, text=True, timeout=120, input="")
+    try:
+        return json.loads(r.stdout.splitlines()[-1])
+    except (IndexError, ValueError):
+        return {"ok": False, "why": r.stdout[-300:] + r.stderr[-300:]}
+
+
+tmp = pathlib.Path(tempfile.mkdtemp(prefix="profiles-")).resolve()
+links, started = [], []
+try:
+    # ---- made-up Firefox profiles, copied with the real copy program
+    ff = tmp / "Firefox"
+    leaves = {"Work": "ab12cd34.work", "Home": "ef56gh78.home", HOSTILE: "ij90kl12.hostile"}
+    ini = ""
+    for i, (name, leaf) in enumerate(leaves.items()):
+        (ff / "Profiles" / leaf).mkdir(parents=True)
+        (ff / "Profiles" / leaf / "prefs.js").write_text('user_pref("browser.startup.page", 0);\n', encoding="utf-8")
+        ini += f"[Profile{i}]\nName={name}\nIsRelative=1\nPath=Profiles/{leaf}\n\n"
+    (ff / "profiles.ini").write_text(ini, encoding="utf-8")
+
+    target = tmp / "Swiftlet"
+    target.mkdir()
+    link(target / "firefox", build)
+    links.append(target / "firefox")
+    pkg = target / "package"
+    (pkg / "patches").mkdir(parents=True)
+    for n in ("move.py", "move.ps1"):
+        shutil.copyfile(ROOT / "tools/pack" / n, pkg / n)
+    for p in (ROOT / "patches").glob("*/change.patch"):
+        shutil.copyfile(p, pkg / "patches" / f"{p.parent.name}.patch")
+    prof = tmp / "Swiftlet profile"
+    prof.mkdir()
+    store = tmp / "Swiftlet profile from Firefox"
+    store.mkdir()
+    if WIN:
+        link(target / "python", pathlib.Path(sys.base_prefix))
+        links.append(target / "python")
+        (target / "profile-folder.txt").write_text(str(prof), encoding="ascii")
+        (store / "made-by-install.ps1.txt").write_text("test", encoding="ascii")
+    else:
+        (target / "install.json").write_text(json.dumps({
+            "madeBy": "Swiftlet install.sh", "program": str(target), "profile": str(prof),
+            "launcher": str(tmp / "swiftlet"), "desktop": str(tmp / "swiftlet.desktop"), "python": sys.executable}))
+    for name, leaf in leaves.items():
+        r = move(store, "copy", "--from", ff / "Profiles" / leaf, "--patches", pkg / "patches", "--version", VERSION,
+                 "--firefox-dir", ff)
+        check(f"(made-up profile {name[:12]} copied)", r.get("ok"), r)
+    names = json.loads((store / "names.json").read_text(encoding="utf-8"))
+    check("the copy program keeps each copy's name in names.json", names == {v: k for k, v in leaves.items()}, names)
+
+    # names.json again for copies made before it existed, also when it is missing or broken
+    (store / "names.json").unlink()
+    move(store, "list", "--firefox-dir", ff)
+    again = json.loads((store / "names.json").read_text(encoding="utf-8"))
+    (store / "names.json").write_text("{broken", encoding="utf-8")
+    listed = move(store, "list", "--firefox-dir", ff)
+    fixed = json.loads((store / "names.json").read_text(encoding="utf-8"))
+    check("names.json is made again by the next list, also from a broken one", again == names and fixed == names
+          and isinstance(listed, list) and len(listed) == 3, [again, fixed])
+    check("names.json is written whole (no part file left)", not (store / "names.json.new").exists())
+
+    # the browser's copy program looks only at the made-up Firefox folder (as in tests/a/import)
+    os.environ["SWIFTLET_TEST_FIREFOX_DIR"] = str(ff)
+    os.environ["SWIFTLET_TEST_SHORTCUT_DIR"] = str(tmp / "shortcuts")
+    (tmp / "shortcuts").mkdir()
+    old = store / "mn34op56.old-one"            # a copy made before names.json, its Firefox profile gone
+    old.mkdir()
+    (old / "prefs.js").write_text("\n", encoding="utf-8")
+    (store / "qr78st90.half.copying").mkdir()   # an unfinished copy
+    (store / "qr78st90.half.copying" / "prefs.js").write_text("\n", encoding="utf-8")
+    work = store / leaves["Work"]
+    want_rows = ["First profile", *sorted([*leaves, "old-one"], key=lambda n: n.lower())]
+
+    sw = fb.Firefox(target / "firefox" / EXE, prof, NET, True)
+    try:
+        sw.start()
+        sw.wait_for_idle_startup()
+        time.sleep(2)
+        r = js(sw, f"return {{ loaded: Cu.isESModuleLoaded({json.dumps(MODULE)}), item: !!doc().getElementById({json.dumps(ITEM)}) }};")
+        check("nothing of it is loaded after start", r.get("loaded") is False and r.get("item") is False, r)
+        before = programs_below(sw.process.pid)
+
+        r = js(sw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+const main = doc().getElementById("appMenu-mainView");
+const item = doc().getElementById("ITEM");
+const top = [...main.querySelectorAll("toolbarbutton")].filter(b => b.checkVisibility());
+const view = doc().getElementById("PANEL");
+const all = [...view.querySelectorAll(".panel-subview-body *")];   // the header's back arrow is Mozilla's own
+const cs = e => e.ownerDocument.defaultView.getComputedStyle(e);
+const round = all.filter(e => { const r = e.getBoundingClientRect(); const rad = parseFloat(cs(e).borderTopLeftRadius) || 0; return r.height && rad > 4; }).map(e => e.localName + "." + e.className);
+// a picture: an image drawn (list-style-image, src or image attribute) or a background picture; the tick is the one allowed
+const tick = e => /check\.svg/.test(cs(e).listStyleImage) && e.parentNode.hasAttribute?.("checked");
+const pictures = all.filter(e => ((e.localName == "image" || e.localName == "img") && (cs(e).listStyleImage != "none" || e.src) && !tick(e))
+  || e.hasAttribute("image") || cs(e).backgroundImage != "none").filter(e => e.getBoundingClientRect().width).map(e => e.localName + "." + e.className + ":" + (e.getAttribute("label") || ""));
+// what screen readers get: a check button (toolbarbutton type checkbox), checked for the one in use, named by its label
+const roles = rows().map(b => [b.localName == "toolbarbutton" && b.getAttribute("type") == "checkbox" ? "checkbutton" : b.localName,
+                               b.checked === true, b.getAttribute("label")]);
+const note = view.querySelector(".swiftlet-profiles-note")?.getAttribute("role");
+const lefts = rows().map(b => Math.round(b.querySelector(".toolbarbutton-text").getBoundingClientRect().left));
+return { label: item.getAttribute("label"), place: top.indexOf(item), items: items(), round, pictures, roles, lefts,
+         header: view.querySelector(".panel-header")?.textContent.trim(), tags: rows().flatMap(b => [...b.querySelectorAll("img, b, script")]).length,
+         hit: !!W().hit, nav: item.classList.contains("subviewbutton-nav"), note };
+""".replace("PANEL", VIEW).replace("ITEM", ITEM), timeout=60)
+        labels = [x["label"] for x in r.get("items", []) if "checked" in x]
+        check("the main menu has \"Profiles: First profile\" near the top, with an arrow to its list",
+              r.get("label") == "Profiles: \u2068First profile\u2069" and 0 <= r.get("place", -1) <= 3 and r.get("nav"), r.get("label"))
+        check("its list is headed Profiles", r.get("header") == "Profiles", r.get("header"))
+        rowlabels = [x["label"] for x in r.get("items", [])][:len(want_rows)]
+        check("it lists the first profile and every copy by name; a copy without a saved name by its folder name; no unfinished copy",
+              rowlabels == want_rows, rowlabels)
+        ticked = [x["label"] for x in r.get("items", []) if x.get("checked")]
+        check("only the profile in use is ticked", ticked == ["First profile"], ticked)
+        check("names are text only", r.get("tags") == 0 and not r.get("hit"), r)
+        check("plain rows: no picture but the tick", r.get("pictures") == [], r.get("pictures"))
+        check("no round shapes (every corner at most 4 px)", r.get("round") == [], r.get("round"))
+        roles = r.get("roles") or []
+        check("screen readers hear each row as a check button, the one in use checked, by its name; the quiet line as a status",
+              len(roles) == len(want_rows) and all(x[0] in ("checkbutton", "check menu item") for x in roles)
+              and [x[1] for x in roles] == [True] + [False] * (len(want_rows) - 1) and [x[2] for x in roles] == want_rows
+              and r.get("note") == "status", [roles, r.get("note")])
+        check("all names start at the same place", len(set(r.get("lefts") or [0, 1])) == 1, r.get("lefts"))
+        rest = [x["label"] for x in r.get("items", [])][len(want_rows):]
+        check("below: Copy from Firefox…, and a quiet line which profile Swiftlet starts with",
+              rest[:1] == ["Copy from Firefox…"] and rest[-1:] == ["Swiftlet starts with \u201c\u2068First profile\u2069\u201d."]
+              and "Open Swiftlet with this profile" not in rest, rest)
+        r2 = js(sw, f"return Cu.isESModuleLoaded('resource://gre/modules/Subprocess.sys.mjs');")
+        check("opening the menu and the list starts no program", programs_below(sw.process.pid) == before and r2 is False,
+              [programs_below(sw.process.pid), r2])
+
+        # keyboard: the list is reached and walked with keys
+        r = js(sw, r"""
+await closeMenu();
+if (!(await openMenu())) return { error: "no menu" };
+const walk = [];
+for (let i = 0; i < 12 && doc().activeElement?.id != "ITEM"; i++) { await key("ArrowDown", "ArrowDown"); walk.push(doc().activeElement?.id); }
+const s = shown("PANEL");
+await key("Enter");
+const opened = await Promise.race([s, sleep(5000)]);
+await sleep(300);
+const seen = [];
+for (let i = 0; i < 3; i++) { await key("ArrowDown", "ArrowDown"); seen.push(doc().activeElement?.getAttribute("label")); }
+await key("ArrowLeft", "ArrowLeft");
+await sleep(300);
+const back = doc().activeElement?.id;
+await closeMenu();
+return { opened, seen, back, walk };
+""".replace("PANEL", VIEW).replace("ITEM", ITEM))
+        seen = r.get("seen") or []
+        check("keys: Enter opens the list, arrow keys go from name to name, left goes back",
+              r.get("opened") is True and len(seen) == 3 and all(s in want_rows for s in seen) and len(set(seen)) == 3
+              and r.get("back") == ITEM, r)
+
+        if PICTURES:
+            PICTURES.mkdir(parents=True, exist_ok=True)
+
+        # a click on a copy starts Swiftlet with it
+        r = js(sw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+await click(rows().find(b => b.getAttribute("label") == "Work"));
+await sleep(300);
+return { closed: W().PanelUI.panel.state };
+""")
+        for _ in range(450):
+            found = browsers_with(work)
+            if found:
+                break
+            time.sleep(0.1)
+        started += found
+        check("a click on Work starts Swiftlet with that copy, and the menu closes",
+              len(found) == 1 and pathlib.Path(found[0].exe()).name.lower() in (EXE, "firefox-bin")
+              and r.get("closed") in ("closed", "hiding"), [r, found])
+        time.sleep(4)
+        r = js(sw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+await click(rows().find(b => b.getAttribute("label") == "Work"));
+await sleep(300);
+return 1;
+""")
+        time.sleep(3)
+        now = browsers_with(work)
+        started += [p for p in now if p not in started]
+        # Headless, Firefox's own remote start is off, so the second start cannot hand over to the
+        # running one and waits; with windows it opens a new window there (not checked here).
+        check("a second click on the running one starts it again with the same profile (Firefox hands it to the running one)",
+              len(now) == 2 and all(p.is_running() for p in found), now)
+        stop(started)
+        started = []
+        check("(the test browser still runs)", js(sw, "return 1;") == 1)
+
+        # Copy from Firefox…
+        r = js(sw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+const b = [...doc().getElementById("PANEL").querySelectorAll("toolbarbutton")].find(x => x.getAttribute("label") == "Copy from Firefox…");
+await click(b);
+const tab = await until(() => W().gBrowser.selectedBrowser.currentURI.spec == "about:import");
+// (it may use the empty tab: closing the last tab would close the window)
+if (W().gBrowser.tabs.length > 1) W().gBrowser.removeTab(W().gBrowser.selectedTab);
+return { tab: !!tab };
+""".replace("PANEL", VIEW))
+        check("Copy from Firefox… opens about:import", r.get("tab"), r)
+
+        # the empty first profile's new tab says where the profiles are
+        r = js(sw, r"""
+const w = W();
+w.BrowserCommands.openTab();
+const d = await until(() => { const x = w.gBrowser.selectedBrowser.contentDocument; return x?.getElementById("profiles") && x; }, 10000);
+if (!d) return { text: null };
+const p = d.getElementById("profiles");
+const b = p.querySelector("button");
+const r = { text: p.textContent, buttons: p.querySelectorAll("button").length, label: b?.textContent,
+            loaded: Cu.isESModuleLoaded(MODULE) };
+const s = shown("PANEL");
+await click(b);
+r.menu = await Promise.race([s, sleep(5000)]);
+r.focusRow = rows().length;
+await closeMenu();
+w.gBrowser.removeTab(w.gBrowser.selectedTab);
+return r;
+""".replace("PANEL", VIEW).replace("MODULE", json.dumps(MODULE)), timeout=60)
+        check("the empty first profile's new tab says \"Your Firefox profiles are here: Open one\", one button",
+              r.get("text") == "Your Firefox profiles are here: Open one" and r.get("buttons") == 1, r)
+        check("Open one opens the main menu at Profiles", r.get("menu") is True, r)
+        if PICTURES:
+            for scheme, value in (("light", 1), ("dark", 0)):
+                sw.chrome(f'Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", {value}); return 1;')
+                png = js(sw, r"""
+const w = W(); w.BrowserCommands.openTab();
+const d = await until(() => { const x = w.gBrowser.selectedBrowser.contentDocument; return x?.getElementById("profiles") && x; }, 10000);
+await sleep(500);
+const win = d.defaultView, c = d.createElement("canvas"); c.width = 900; c.height = 260;
+c.getContext("2d").drawWindow(win, 0, 0, 900, 260, "rgb(255,255,255)");
+const u = c.toDataURL("image/png"); w.gBrowser.removeTab(w.gBrowser.selectedTab); return u;""")
+                if isinstance(png, str):
+                    (PICTURES / f"newtab-profiles-{scheme}.png").write_bytes(base64.b64decode(png.split(",", 1)[1]))
+            sw.chrome('Services.prefs.clearUserPref("layout.css.prefers-color-scheme.content-override"); return 1;')
+
+        # Open Swiftlet with this profile, from the first profile while a copy is the main one: undo
+        check("(a copy made the main one by the copy program)", move(store, "main", "--set", leaves["Work"]).get("main") == leaves["Work"])
+        r = js(sw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+const before = items();
+const b = [...doc().getElementById("PANEL").querySelectorAll("toolbarbutton")].find(x => x.getAttribute("label") == "Open Swiftlet with this profile");
+if (!b) return { before };
+await click(b);
+await until(() => !items().some(x => x.label == "Saving…") && !items().some(x => x.label == "Open Swiftlet with this profile"), 60000);
+const after = items();
+await closeMenu();
+return { before, after, open: true };
+""".replace("PANEL", VIEW), timeout=90)
+        check("the first profile, while Work is the main one: the line says so and offers Open Swiftlet with this profile",
+              any(x["label"] == "Swiftlet starts with \u201c\u2068Work\u2069\u201d." for x in r.get("before", [])) and r.get("open"), r.get("before"))
+        check("Open Swiftlet with this profile in the first profile: the main copy is undone", not (store / "main.txt").exists()
+              and any(x["label"] == "Swiftlet starts with \u201c\u2068First profile\u2069\u201d." for x in r.get("after", [])), r.get("after"))
+
+        # a first profile with history to speak of: no line on the new tab
+        r = js(sw, r"""
+const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+for (const h of ["a", "b", "c"]) await PlacesUtils.history.insert({ url: `https://${h}.example/`, visits: [{ date: new Date() }] });
+const w = W(); w.BrowserCommands.openTab();
+// (a new tab prepared before the visits may still show the old list; the line looks at the history again)
+await until(() => w.gBrowser.selectedBrowser.contentDocument?.readyState == "complete", 10000);
+await sleep(1500);
+const hint = !!w.gBrowser.selectedBrowser.contentDocument?.getElementById("profiles");
+w.gBrowser.selectedBrowser.reload();
+await sleep(500);
+const d = await until(() => { const x = w.gBrowser.selectedBrowser.contentDocument; return x?.querySelectorAll("#sites li").length >= 3 && x; }, 10000);
+await sleep(1500);
+const r = { sites: d?.querySelectorAll("#sites li").length, hint: hint || !!d?.getElementById("profiles") };
+w.gBrowser.removeTab(w.gBrowser.selectedTab);
+return r;
+""")
+        check("a first profile with history: no line on the new tab", (r.get("sites") or 0) >= 3 and r.get("hint") is False, r)
+    finally:
+        sw.close()
+        stop(started)
+        started = []
+
+    # ---- in a running copy: its name, the tick, and making it the main one
+    cw = fb.Firefox(target / "firefox" / EXE, work, NET, True)
+    try:
+        cw.start()
+        cw.wait_for_idle_startup()
+        r = js(cw, r"""
+const o = await openProfiles();
+if (o !== true) return { error: o };
+const r = { label: doc().getElementById("ITEM").getAttribute("label"), before: items() };
+const b = [...doc().getElementById("PANEL").querySelectorAll("toolbarbutton")].find(x => x.getAttribute("label") == "Open Swiftlet with this profile");
+if (!b) return r;
+await click(b);
+await until(() => items().some(x => x.label == "Open Swiftlet with the first profile"), 60000);
+r.after = items();
+r.focus = doc().activeElement?.textContent;
+return r;
+""".replace("PANEL", VIEW).replace("ITEM", ITEM), timeout=90)
+        ticked = [x["label"] for x in r.get("before", []) if x.get("checked")]
+        check("in the copy Work: \"Profiles: Work\", Work ticked", r.get("label") == "Profiles: \u2068Work\u2069" and ticked == ["Work"], r)
+        main = (store / "main.txt").read_text(encoding="ascii") if (store / "main.txt").exists() else None
+        check("Open Swiftlet with this profile makes Work the main one (main.txt, read by the start command)", main == leaves["Work"], main)
+        check("then the menu says so and offers the way back, and tells it to screen readers",
+              any(x["label"] == "Swiftlet starts with \u201c\u2068Work\u2069\u201d." for x in r.get("after", []))
+              and r.get("focus") == "Swiftlet starts with \u201c\u2068Work\u2069\u201d.", r.get("after"))
+        r = js(cw, r"""
+const b = [...doc().getElementById("PANEL").querySelectorAll("toolbarbutton")].find(x => x.getAttribute("label") == "Open Swiftlet with the first profile");
+await click(b);
+await until(() => items().some(x => x.label == "Open Swiftlet with this profile"), 60000);
+const after = items();
+await closeMenu();
+const w = W(); w.BrowserCommands.openTab();
+await until(() => w.gBrowser.selectedBrowser.contentDocument?.readyState == "complete", 10000);
+await sleep(1500);
+const hint = !!w.gBrowser.selectedBrowser.contentDocument.getElementById("profiles");
+return { after, hint };
+""".replace("PANEL", VIEW), timeout=90)
+        check("Open Swiftlet with the first profile undoes it", not (store / "main.txt").exists()
+              and any(x["label"] == "Swiftlet starts with \u201c\u2068First profile\u2069\u201d." for x in r.get("after", [])), r.get("after"))
+        check("a copy's new tab has no line about the profiles", r.get("hint") is False, r)
+    finally:
+        cw.close()
+finally:
+    stop(started)
+    for l in links:
+        unlink(l)
+    if any(l.exists() for l in links):
+        print("links left; not removing", tmp)
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
+print(f"{bad} failed")
+sys.exit(1 if bad else 0)

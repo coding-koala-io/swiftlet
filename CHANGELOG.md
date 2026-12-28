@@ -9,6 +9,13 @@
 - Closing Swiftlet and clicking its icon again right away now always opens a window. Before, the click
   was sometimes handed to the closing browser and nothing opened (official Firefox does the same).
 - Linux: the start command opens the main copy without starting any other program.
+- Main menu **Profiles** lists the first Swiftlet profile and every profile copied from Firefox by
+  name, the one in use ticked. One click opens a profile in its own window; **Open Swiftlet with this
+  profile** makes it the one Swiftlet starts with (and back). The new tab of an empty first profile
+  says where the copied profiles are.
+- A Firefox profile that Firefox has open can be copied (it said "Close Firefox first"); **Copy all**
+  includes it. After the last copy the page offers to make the profile used last the main one.
+- Copying a big profile reads each small file once instead of up to three times.
 
 ## 0.2.1
 

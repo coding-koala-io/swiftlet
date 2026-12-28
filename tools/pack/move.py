@@ -15,11 +15,16 @@ Started by "Swiftlet move from Firefox.cmd" (Windows, move.ps1), move-from-firef
 and the browser's own import page (Settings > Import data > Firefox: everything).
 Firefox's own profile is only read. A closed one is held closed while it is copied; one that is open
 in Firefox is copied as it is at that moment: each database with its newest entries, read again when
-Firefox wrote to it meanwhile, and checked. A copy goes to
+Firefox wrote to it meanwhile, and checked; any other file again only when its size or time changed
+while it was copied. A copy goes to
 STORE/<the same folder name>: Firefox signs the search engine choice with that name, so
 another name would reset it. A copy is made as <name>.copying and renamed at the end; a copy
 that exists is never written over. Nothing is sent anywhere, and no value of a profile is
 printed: only its name and date of last use.
+
+The names: STORE/names.json holds {folder name: the profile's name in Firefox} of every copy, for
+Swiftlet's Profiles menu, which reads only this file (written whole or not at all; a copy made before
+it existed gets its name at the next `list`; a copy missing in it is shown by its folder name).
 
 The main copy: STORE/main.txt holds the folder name of the copy that the start command opens
 instead of Swiftlet's first profile (`main --set NAME`; `main --undo` removes the file and the
@@ -45,6 +50,7 @@ DROP = ("toolkit.telemetry.", "datareporting.", "app.normandy.", "app.shield.", 
 KEEP = ("privacy.", "browser.uidensity", "browser.compactmode.show", "extensions.unifiedExtensions.button.")
 USER_PREF = re.compile(r'^\s*(?:user_pref|sticky_pref|pref)\(\s*"([^"]+)"')
 MAIN = "main.txt"
+NAMES = "names.json"
 PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}")
 INI_LINE = re.compile(r"^\s*(\[[^\]\r\n]+\]|[^=\[\r\n]+=.*)\s*$")
 
@@ -103,8 +109,8 @@ def held(profile):
 
 
 def files_of(profile):
-    """(relative path, size) of every file that is copied. A used profile can have 250,000 files, so
-    this asks the folders, not each file."""
+    """(relative path, size, time) of every file that is copied. A used profile can have 250,000 files,
+    so this asks the folders, not each file."""
     todo = [("", long(profile))]
     while todo:
         rel, d = todo.pop()
@@ -117,15 +123,19 @@ def files_of(profile):
                     if not e.is_junction():
                         todo.append((os.path.join(rel, e.name), e.path))
                 elif e.is_file():       # not a socket or a broken link
-                    yield os.path.join(rel, e.name), e.stat().st_size
+                    st = e.stat()
+                    yield os.path.join(rel, e.name), st.st_size, st.st_mtime_ns
 
 
-def copy_file(a, b, rel):
-    """Copies one file; its name if it did not arrive complete."""
+def copy_file(a, b, f):
+    """Copies one file of a closed profile; its name if it did not arrive complete."""
+    rel, size = f[0], f[1]
     to = os.path.join(b, rel)
-    os.makedirs(os.path.dirname(to), exist_ok=True)
     shutil.copy2(os.path.join(a, rel), to)
-    return rel if os.path.getsize(to) != os.path.getsize(os.path.join(a, rel)) else None
+    return rel if os.path.getsize(to) != size else None
+
+
+DATABASE_ENDS = (".sqlite", ".sqlite3", ".db")
 
 
 def is_database(f):
@@ -133,7 +143,7 @@ def is_database(f):
         return h.read(16) == b"SQLite format 3\0"
 
 
-def starts_with(source, copied, may_grow):
+def same_bytes(source, copied, may_grow):
     """Whether source is still what was copied (or, may_grow, begins with it)."""
     with open(source, "rb") as f, open(copied, "rb") as g:
         while part := g.read(1 << 20):
@@ -142,33 +152,53 @@ def starts_with(source, copied, may_grow):
         return may_grow or not f.read(1)
 
 
-def copy_open(a, b, rel):
-    """Copies one file of a profile Firefox is using; its name if that did not work. A database and its
-    newest entries (-wal, -journal) belong together: after the copy the database must still be the same
-    and the -wal file, to which Firefox only adds, must still begin with what was copied."""
+def gone(path):
+    """Whether a file is really gone: Firefox replaces some files by writing a new one and renaming
+    it over the old one, and for that moment the name is missing."""
+    for _ in range(10):
+        if os.path.exists(path):
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def copy_open(a, b, f, databases):
+    """Copies one file of a profile Firefox is using; its name if that did not work.
+    Any other file than a database: copied, then done when its size and time are still those of the
+    list (a file Firefox wrote meanwhile is copied again); no second reading.
+    A database and its newest entries (-wal, -journal) belong together: after the copy the database
+    file must still be the same, byte for byte, and the -wal file, to which Firefox only adds until it
+    starts it again from the beginning, must still begin with what was copied; then the copy, opened
+    here, takes in the newest entries and must pass SQLite's check."""
+    rel, size, mtime = f
     source, to = os.path.join(a, rel), os.path.join(b, rel)
-    os.makedirs(os.path.dirname(to), exist_ok=True)
     for tries in range(60):
         time.sleep(0.2 * bool(tries))
         try:
-            database = is_database(source)
-            parts = [x for x in (("", "-wal", "-journal") if database else ("",)) if os.path.isfile(source + x)]
-            for x in ("-wal", "-journal"):
+            if rel not in databases or not is_database(source):
+                shutil.copy2(source, to)
+                st = os.stat(source)
+                if (st.st_size, st.st_mtime_ns) == (size, mtime):
+                    return None
+                size, mtime = st.st_size, st.st_mtime_ns      # written meanwhile: once more
+                continue
+            for x in ("-wal", "-journal", "-shm"):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(to + x)
+            parts = [x for x in ("", "-wal", "-journal") if x == "" or os.path.isfile(source + x)]
             for x in parts:
                 shutil.copy2(source + x, to + x)
-            if not all(starts_with(source + x, to + x, x == "-wal") for x in parts):
+            if not all(same_bytes(source + x, to + x, x == "-wal") for x in parts):
                 continue
-            if database:
-                with contextlib.closing(sqlite3.connect(to)) as c:      # joins the newest entries in the copy
-                    if c.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
-                        continue
+            with contextlib.closing(sqlite3.connect(to)) as c:      # takes the newest entries into the copy
+                if c.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                    continue
             return None
         except FileNotFoundError:
-            if not os.path.exists(source):      # a passing file: Firefox removed it
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(to)
+            if gone(source):        # a passing file: Firefox removed it
+                for x in ("", "-wal", "-journal", "-shm"):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(to + x)
                 return None
         except (sqlite3.Error, OSError):
             continue
@@ -217,6 +247,27 @@ def set_main(store, name):
     return name
 
 
+def names_of(store):
+    """{folder name: profile name} of the copies (names.json); {} when it is missing or broken."""
+    with contextlib.suppress(OSError, ValueError):
+        j = json.loads((store / NAMES).read_text(encoding="utf-8"))
+        if isinstance(j, dict):
+            return {k: v for k, v in j.items() if isinstance(k, str) and isinstance(v, str)}
+    return {}
+
+
+def remember_names(store, names):
+    """Adds {folder name: profile name} to names.json, written whole (a new file renamed over the
+    old one) and only when something changes. Never makes the folder of the copies."""
+    have = names_of(store)
+    new = {**have, **{k: v for k, v in names.items() if v}}
+    if new == have or not store.is_dir():
+        return
+    part = store / (NAMES + ".new")
+    part.write_text(json.dumps(dict(sorted(new.items())), ensure_ascii=True, indent=1), encoding="utf-8")
+    os.replace(part, store / NAMES)
+
+
 def profiles(dirs, store):
     found, seen = [], set()
     main = main_copy(store)
@@ -247,10 +298,13 @@ def profiles(dirs, store):
             leaf = os.path.basename(real)
             if (store / leaf).exists():
                 state = "copied"
-            found.append({"name": name, "path": real,
+            found.append({"name": name, "path": real, "at": used,
                           "used": time.strftime("%Y-%m-%d", time.localtime(used)), "state": state,
                           "copy": str(store / leaf), "main": leaf == main, "plain": bool(PLAIN.fullmatch(leaf))})
-    return sorted(found, key=lambda p: p["used"], reverse=True)
+    with contextlib.suppress(OSError):      # copies made before names.json was kept
+        remember_names(store, {os.path.basename(p["copy"]): p["name"] for p in found if p["state"] == "copied"})
+    found.sort(key=lambda p: p.pop("at"), reverse=True)        # the one used last first
+    return found
 
 
 def swiftlet_prefs(patches):
@@ -275,7 +329,7 @@ def number(v):
     return [int(n) for n in re.findall(r"\d+", v.split("_")[0])[:3]]
 
 
-def copy(source, store, patches, version):
+def copy(source, store, patches, version, name=None):
     source = pathlib.Path(source).resolve()
     dest, part = store / source.name, store / (source.name + ".copying")
     if not (source / "prefs.js").is_file():
@@ -290,10 +344,17 @@ def copy(source, store, patches, version):
         raise Stop(f"it was last used by Firefox {m[1].split('_')[0]}, newer than this Swiftlet ({version}); update Swiftlet first")
     with held(source) as free:
         todo = list(files_of(source))
+        names0 = {f[0] for f in todo}
         if not free:        # these belong to a database and are copied with it
             todo = [f for f in todo if not f[0].endswith(("-wal", "-shm", "-journal"))]
-        one = copy_file if free else copy_open
-        need = sum(s for _, s in todo)
+        if free:
+            one = copy_file
+        else:
+            # databases: by their name, or by the newest-entries file beside them; checked by their first bytes
+            databases = {f[0] for f in todo if f[0].lower().endswith(DATABASE_ENDS)
+                         or f[0] + "-wal" in names0 or f[0] + "-journal" in names0}
+            one = lambda a, b, f: copy_open(a, b, f, databases)      # noqa: E731
+        need = sum(f[1] for f in todo)
         if shutil.disk_usage(store).free < need + (200 << 20):
             raise Stop(f"not enough free space in {store}: {need >> 20} MB are needed")
         if part.exists():
@@ -301,10 +362,14 @@ def copy(source, store, patches, version):
         try:
             part.mkdir()
             a, b = long(source), long(part)
+            for d in sorted({os.path.dirname(f[0]) for f in todo} - {""}):     # each folder once, not for each file
+                os.makedirs(os.path.join(b, d), exist_ok=True)
             with concurrent.futures.ThreadPoolExecutor(8) as pool:      # many small files: 8 at a time
-                wrong = [r for r in pool.map(lambda f: one(a, b, f[0]), todo) if r]
+                wrong = [r for r in pool.map(lambda f: one(a, b, f), todo) if r]
             if wrong:
                 raise Stop(f"{len(wrong)} files did not arrive complete")
+            if not (part / "prefs.js").is_file():
+                raise Stop("its settings file did not arrive")
             for n in ("prefs.js", "user.js"):
                 f = part / n
                 if f.is_file():
@@ -314,6 +379,9 @@ def copy(source, store, patches, version):
         except BaseException:
             shutil.rmtree(long(part), ignore_errors=True)
             raise
+    if name:
+        with contextlib.suppress(OSError):
+            remember_names(store, {dest.name: name})
     return dest, len(todo), need
 
 
@@ -418,7 +486,7 @@ def menu(a, dirs, store):
     for p in chosen:
         try:
             print(f"Copying {p['name']}...", flush=True)
-            dest, _, _ = copy(p["path"], store, a.patches, a.version)
+            dest, _, _ = copy(p["path"], store, a.patches, a.version, p["name"])
             print(f"  done. Start it from the menu (Swiftlet {p['name']}) or with: "
                   f"{add_entry(p['name'], dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop))}")
         except (Stop, OSError) as e:
@@ -465,7 +533,8 @@ def main():
     if not a.store:
         ap.error("--store or --install is needed")
     store = pathlib.Path(a.store).resolve()
-    dirs = [pathlib.Path(d).resolve() for d in a.firefox_dir or firefox_dirs()]
+    if a.what in ("list", "menu", "copy"):        # only these look at Firefox's folders
+        dirs = [pathlib.Path(d).resolve() for d in a.firefox_dir or firefox_dirs()]
     try:
         if a.what == "list":
             print(json.dumps(profiles(dirs, store)))      # plain ASCII, whatever the console's code page is
@@ -483,7 +552,9 @@ def main():
             return 0
         if a.install:
             store.mkdir(mode=0o700, parents=True, exist_ok=True)
-        dest, n, size = copy(a.source, store, a.patches, a.version)
+        source = str(pathlib.Path(a.source).resolve())
+        name = a.name or next((p["name"] for p in profiles(dirs, store) if p["path"] == source), None)
+        dest, n, size = copy(a.source, store, a.patches, a.version, name)
         r = {"ok": True, "to": str(dest), "files": n, "bytes": size}
         if a.launcher and a.desktop:
             r["start"] = str(add_entry(a.name or dest.name, dest, pathlib.Path(a.launcher), pathlib.Path(a.desktop)))

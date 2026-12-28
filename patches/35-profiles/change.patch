@@ -1,0 +1,578 @@
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+index 6974db21fee69aff18ce1cf048309d70fc6c4f7f..7c42ab07eb978fe6ebfb468bf7fad7be76f23712 100644
+--- a/browser/base/content/leannewtab.css
++++ b/browser/base/content/leannewtab.css
+@@ -53,3 +53,25 @@ main {
+   text-overflow: ellipsis;
+   font-size: 0.9em;
+ }
++#profiles {
++  margin: 0 0 24px;
++  text-align: center;
++  color: color-mix(in srgb, currentColor 80%, transparent);
++}
++#profiles button {
++  font: inherit;
++  color: var(--text-color);
++  background: transparent;
++  border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
++  border-radius: 4px;
++  min-height: 32px;
++  padding: 0 12px;
++  margin-inline-start: 4px;
++}
++#profiles button:hover {
++  background: color-mix(in srgb, CanvasText 8%, transparent);
++}
++#profiles button:focus-visible {
++  outline: 2px solid AccentColor;
++  outline-offset: 2px;
++}
+diff --git a/browser/base/content/leannewtab.js b/browser/base/content/leannewtab.js
+index 5b43869638189a3af8f57bda632f224f42d7b615..34a86a7e02025f190ad6c51538cd812e35b3ac49 100644
+--- a/browser/base/content/leannewtab.js
++++ b/browser/base/content/leannewtab.js
+@@ -46,9 +46,51 @@ function label(site) {
+   }
+ }
+ 
++// Swiftlet's first profile, nearly empty, while profiles copied from Firefox are elsewhere: one
++// line says where they are (change profiles). Asked only on a page with almost no sites, once it is
++// seen (not while the new tab is prepared in advance), and only in an installed Swiftlet (its
++// profile-folder.txt or install.json beside the program).
++async function showProfilesHint() {
++  if (document.visibilityState != "visible") {
++    await new Promise(resolve => {
++      const seen = () => {
++        if (document.visibilityState == "visible") {
++          document.removeEventListener("visibilitychange", seen);
++          resolve();
++        }
++      };
++      document.addEventListener("visibilitychange", seen);
++    });
++    // A prepared new tab may wait long: look at the history again.
++    if ((await topSites()).length >= 3) {
++      return;
++    }
++  }
++  const target = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent.path;
++  const marker = Services.appinfo.OS == "WINNT" ? "profile-folder.txt" : "install.json";
++  if (!(await IOUtils.exists(PathUtils.join(target, marker)))) {
++    return;
++  }
++  const profiles = ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/Profiles.sys.mjs");
++  if (!(await profiles.hintWanted())) {
++    return;
++  }
++  const p = document.createElement("p");
++  p.id = "profiles";
++  const b = document.createElement("button");
++  b.textContent = "Open one";
++  b.addEventListener("click", () => profiles.showProfiles(browserWindow()).catch(console.error));
++  p.append("Your Firefox profiles are here: ", b);
++  document.querySelector("main").prepend(p);
++}
++
+ async function showSites() {
+   const list = document.getElementById("sites");
+-  for (const site of await topSites()) {
++  const sites = await topSites();
++  if (sites.length < 3) {
++    showProfilesHint().catch(console.error);
++  }
++  for (const site of sites) {
+     const li = document.createElement("li");
+     const a = document.createElement("a");
+     a.href = site.url;
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index d3943f116b1b352b4f2780f1e23de2c97c801cb6..a51687504d3b1f8acda930236568a970fe93ef8a 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -70,3 +70,17 @@
+   ~ #alltabs-button {
+   display: none;
+ }
++
++/* Main menu > Profiles (change profiles): plain rows; the tick of the profile in use stands in
++   its own column, so every name starts at the same place; a quiet line about the main one. */
++#PanelUI-swiftlet-profiles .swiftlet-profile:not([checked]) > .toolbarbutton-text {
++  /* where the tick is on the profile in use, so every name starts at the same place */
++  margin-inline-start: var(--size-item-small);
++  padding-inline-start: var(--space-small);
++}
++
++.swiftlet-profiles-note {
++  margin: var(--panel-menuitem-margin);
++  padding: var(--space-xsmall) var(--space-small);
++  white-space: normal;
++}
+diff --git a/browser/components/customizableui/content/panelUI.js b/browser/components/customizableui/content/panelUI.js
+index fc741bec0e0c735afa3f93dbc8c09f6417ce3cad..d83aeb77326c8b3795c56f690dacd3b6a02fa056 100644
+--- a/browser/components/customizableui/content/panelUI.js
++++ b/browser/components/customizableui/content/panelUI.js
+@@ -16,6 +16,8 @@ ChromeUtils.defineESModuleGetters(this, {
+     "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+   ReportBrokenSite:
+     "moz-src:///browser/components/reportbrokensite/ReportBrokenSite.sys.mjs",
++  SwiftletProfiles:
++    "moz-src:///browser/components/firefoximport/Profiles.sys.mjs",
+   updateZoomUI: "resource:///modules/ZoomUI.sys.mjs",
+ });
+ 
+@@ -776,6 +778,8 @@ const PanelUI = {
+   },
+ 
+   _onMainViewShow(event) {
++    // Swiftlet: the Profiles item (loaded at the first opening of the menu).
++    SwiftletProfiles.onMainViewShowing(event);
+     let panelview = event.target;
+     let messageId = panelview.getAttribute(
+       MenuMessage.SHOWING_FXA_MENU_MESSAGE_ATTR
+diff --git a/browser/components/firefoximport/FirefoxImport.sys.mjs b/browser/components/firefoximport/FirefoxImport.sys.mjs
+index 59f99d6174efcdbf1f6a9d7ab4b4d20586afa884..8646777d9e541a7eaa7e344faab361e6c44c6732 100644
+--- a/browser/components/firefoximport/FirefoxImport.sys.mjs
++++ b/browser/components/firefoximport/FirefoxImport.sys.mjs
+@@ -13,7 +13,8 @@
+  *   from (<install folder>/firefox/firefox(.exe)); nothing is searched on PATH
+  *   and nothing is taken from a page except an index into the list the tool
+  *   returned. Arguments are arrays; there is no shell.
+- * - Loaded only when the import window or about:import opens.
++ * - Loaded only when the import window or about:import opens, or Profiles in
++ *   the main menu needs it.
+  * - Tests name a made-up Firefox folder with the environment variable
+  *   SWIFTLET_TEST_FIREFOX_DIR (and the shortcut folder with
+  *   SWIFTLET_TEST_SHORTCUT_DIR); then no other folder is looked at.
+@@ -236,11 +237,19 @@ export function copy(which) {
+ 
+ /** Makes the copy of a listed profile the main Swiftlet (null: the first profile again). */
+ export function setMain(which) {
+-  if (which === null) {
++  return setMainFolder(which === null ? null : PathUtils.filename(pick(which).copy));
++}
++
++/**
++ * Makes the copy in the folder of that name (in the folder of the copies) the
++ * main Swiftlet; null: the first profile again. Also for the main menu's
++ * Profiles (Profiles.sys.mjs); the tool checks the name.
++ */
++export function setMainFolder(leaf) {
++  if (leaf === null) {
+     return tool(["-Undo"], ["main", "--undo"]);
+   }
+-  const leaf = PathUtils.filename(pick(which).copy);
+-  return tool(["-Main", leaf], ["main", "--set", leaf]);
++  return tool(["-Main", String(leaf)], ["main", "--set", String(leaf)]);
+ }
+ 
+ /** Starts Swiftlet with the copy of a listed profile, in its own window. */
+diff --git a/browser/components/firefoximport/Profiles.sys.mjs b/browser/components/firefoximport/Profiles.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc0217ec5ac5849b839e2fe4df2d7ddf524f0a24
+--- /dev/null
++++ b/browser/components/firefoximport/Profiles.sys.mjs
+@@ -0,0 +1,271 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Main menu > Profiles: Swiftlet's first profile and every profile copied
++ * from Firefox (about:import), the one in use with a tick. A click opens a
++ * profile in its own window; when it runs already, that Swiftlet opens a new
++ * window (Firefox's own way of starting a profile twice). Below: Copy from
++ * Firefox… and, for the profile in use, Open Swiftlet with this profile (the
++ * same as about:import's Use it as my main Swiftlet, undoable).
++ *
++ * - Loaded when the main menu opens for the first time (panelUI.js), not at
++ *   start. The list is read from files only, never from a program: the
++ *   installed Swiftlet's profile-folder.txt (Windows) or install.json (Linux)
++ *   names the first profile; the copies are the folders with a prefs.js in
++ *   "<first profile> from Firefox"; their names are in names.json there
++ *   (written by move.py), else the folder name. Only the main-profile button
++ *   starts the copy program, on a click.
++ * - Names are set as label text only; plain menu rows (subviewbutton), no
++ *   pictures, a tick for the profile in use.
++ */
++
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
++});
++// FirefoxImport.sys.mjs exports functions, not one object of its name: take the whole module.
++ChromeUtils.defineLazyGetter(lazy, "FirefoxImport", () =>
++  ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs"));
++
++export const VIEW_ID = "PanelUI-swiftlet-profiles";
++export const ITEM_ID = "appMenu-swiftlet-profiles-button";
++const WIN = AppConstants.platform == "win";
++const FIRST = "First profile";
++// Folder names the Windows start file can read (move.py PLAIN): only these can be the main one.
++const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,199}$/;
++
++// A name in a sentence, isolated so that its own writing direction cannot turn the sentence.
++const q = name => `“\u2068${name}\u2069”`;
++const same = (a, b) => {
++  const n = p => (WIN ? p.toLowerCase() : p).replace(/[\\/]+$/, "");
++  return n(a) == n(b);
++};
++// Firefox names its profile folders "<8 letters>.<name>": the name without the 8 letters.
++const folderName = leaf => leaf.replace(/^[a-z0-9]{8}\./i, "") || leaf;
++
++let install;
++
++/** {first, store} of the installed Swiftlet this browser runs from, or null. */
++async function where() {
++  if (install !== undefined) {
++    return install;
++  }
++  install = null;
++  const target = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent.path;
++  try {
++    let first;
++    if (WIN) {
++      first = (await IOUtils.readUTF8(PathUtils.join(target, "profile-folder.txt"))).split(/\r?\n/)[0].trim();
++    } else {
++      const j = await IOUtils.readJSON(PathUtils.join(target, "install.json"));
++      first = j.madeBy == "Swiftlet install.sh" ? String(j.profile) : "";
++    }
++    if (first) {
++      install = { first, store: first + " from Firefox" };
++    }
++  } catch (e) {}
++  return install;
++}
++
++/**
++ * The profiles: {installed, rows: [{name, path, first, current, main}]}, the
++ * first profile first, then the copies by name. A profile in use that is
++ * none of them (a Swiftlet that is not installed) is the only row.
++ */
++export async function read() {
++  const at = await where();
++  const now = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
++  const rows = [];
++  if (at) {
++    let names = {};
++    let main = "";
++    const [kids] = await Promise.all([
++      IOUtils.getChildren(at.store, { ignoreAbsent: true }).catch(() => []),
++      IOUtils.readJSON(PathUtils.join(at.store, "names.json")).then(j => (names = j && typeof j == "object" ? j : {}), () => {}),
++      IOUtils.readUTF8(PathUtils.join(at.store, "main.txt")).then(t => (main = t.trim()), () => {}),
++    ]);
++    const copies = await Promise.all(kids.map(async path => {
++      const leaf = PathUtils.filename(path);
++      if (leaf.endsWith(".copying") || !(await IOUtils.exists(PathUtils.join(path, "prefs.js")))) {
++        return null;
++      }
++      const name = typeof names[leaf] == "string" && names[leaf].trim() ? names[leaf].trim() : folderName(leaf);
++      return { name, path, leaf, first: false };
++    }));
++    const found = copies.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
++    // the main one as the start file finds it: main.txt names a copy that has its settings file
++    const mainCopy = found.find(c => c.leaf == main);
++    rows.push({ name: FIRST, path: at.first, first: true, main: !mainCopy });
++    for (const c of found) {
++      rows.push({ ...c, main: c == mainCopy });
++    }
++  }
++  for (const r of rows) {
++    r.current = same(r.path, now);
++  }
++  if (!rows.some(r => r.current)) {
++    rows.splice(0, rows.length, { name: folderName(PathUtils.filename(now)), path: now, current: true, alone: true });
++  }
++  return { installed: !!at, rows };
++}
++
++let last = null;
++
++function labelOf(state) {
++  const current = state.rows.find(r => r.current);
++  return state.rows.length > 1 ? `Profiles: \u2068${current.name}\u2069` : "Profiles";
++}
++
++function xul(doc, tag, attrs = {}) {
++  const el = doc.createXULElement(tag);
++  for (const [k, v] of Object.entries(attrs)) {
++    el.setAttribute(k, v);
++  }
++  return el;
++}
++
++/** The main menu opens (panelUI.js, ViewShowing of appMenu-mainView). */
++export function onMainViewShowing(event) {
++  const doc = event.target.ownerDocument;
++  const win = doc.defaultView;
++  let item = doc.getElementById(ITEM_ID);
++  if (!item) {
++    item = xul(doc, "toolbarbutton", { id: ITEM_ID, class: "subviewbutton subviewbutton-nav", closemenu: "none", label: "Profiles" });
++    item.addEventListener("command", () => win.PanelUI.showSubView(VIEW_ID, item));
++    const at = doc.getElementById("appMenu-fxa-separator");
++    if (at?.parentNode == event.target.querySelector(".panel-subview-body")) {
++      at.before(item);
++    } else {
++      event.target.querySelector(".panel-subview-body")?.prepend(item);
++    }
++    makeView(doc, win);
++  }
++  const update = read().then(state => {
++    last = state;
++    item.setAttribute("label", labelOf(state));
++  });
++  if (!last) {
++    // the first time: the menu waits for the name (a few small files), so nothing changes in sight
++    event.detail?.addBlocker(update.catch(console.error));
++  } else {
++    item.setAttribute("label", labelOf(last));
++    update.catch(console.error);
++  }
++}
++
++function makeView(doc, win) {
++  if (lazy.PanelMultiView.getViewNode(doc, VIEW_ID)) {
++    return;
++  }
++  const view = xul(doc, "panelview", { id: VIEW_ID, class: "PanelUI-subView", title: "Profiles" });
++  view.append(xul(doc, "vbox", { class: "panel-subview-body" }));
++  view.addEventListener("ViewShowing", event => event.detail.addBlocker(fill(view, win)));
++  const cache = doc.getElementById("appMenu-viewCache");
++  (cache?.content ?? doc.getElementById("mainPopupSet") ?? doc.documentElement).append(view);
++}
++
++/** Starts Swiftlet with that profile; Firefox brings a running one forward with a new window. */
++function openProfile(row) {
++  const args = WIN ? ["-profile", row.path] : ["--class=swiftlet", "--profile", row.path];
++  const proc = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
++  proc.init(Services.dirsvc.get("XREExeF", Ci.nsIFile));
++  proc.runwAsync(args, args.length);
++}
++
++async function fill(view, win, note = "") {
++  const doc = view.ownerDocument;
++  const state = await read();
++  last = state;
++  doc.getElementById(ITEM_ID)?.setAttribute("label", labelOf(state));
++  const body = view.querySelector(".panel-subview-body");
++  const rows = state.rows.map(r => {
++    const b = xul(doc, "toolbarbutton", {
++      class: "subviewbutton swiftlet-profile", type: "checkbox", autocheck: "false", crop: "end",
++      label: r.name, tooltiptext: r.current ? `${r.name}: in use in this window` : `Open ${r.name} in its own window`,
++    });
++    if (r.current) {
++      b.setAttribute("checked", "true");
++    } else {
++      b.addEventListener("command", () => openProfile(r));
++    }
++    return b;
++  });
++  const copyItem = xul(doc, "toolbarbutton", { class: "subviewbutton", label: "Copy from Firefox…" });
++  copyItem.addEventListener("command", () => lazy.FirefoxImport.openPage(win));
++  const parts = [...rows, xul(doc, "toolbarseparator"), copyItem];
++
++  const current = state.rows.find(r => r.current);
++  const mainRow = state.rows.find(r => r.main);
++  let action = null;
++  if (state.installed && !current.alone) {
++    if (!current.main && (current.first || PLAIN.test(current.leaf) && !/[ .]$/.test(current.leaf))) {
++      action = { label: "Open Swiftlet with this profile", leaf: current.first ? null : current.leaf };
++    } else if (current.main && !current.first) {
++      action = { label: "Open Swiftlet with the first profile", leaf: null };
++    }
++  }
++  if (action) {
++    const b = xul(doc, "toolbarbutton", {
++      class: "subviewbutton", closemenu: "none", label: action.label,
++      tooltiptext: "From the next start, Swiftlet opens with this profile. Both profiles stay as they are.",
++    });
++    if (action.leaf === null && !current.first) {
++      b.setAttribute("tooltiptext", "From the next start, Swiftlet opens with its first profile again. Both profiles stay as they are.");
++    }
++    b.addEventListener("command", async () => {
++      b.disabled = true;
++      b.setAttribute("label", "Saving…");
++      let r;
++      try {
++        r = await lazy.FirefoxImport.setMainFolder(action.leaf);
++      } catch (e) {
++        r = { ok: false, why: String(e.message || e) };
++      }
++      await fill(view, win, r.ok ? "" : r.notInstalled ? "Not changed: this needs the installed Swiftlet." : `Not changed: ${r.why || "no answer"}.`);
++      view.querySelector(".swiftlet-profiles-note")?.focus();
++    });
++    parts.push(b);
++  }
++  if (state.rows.length > 1 || note) {
++    const text = note || `Swiftlet starts with ${q(mainRow?.name ?? current.name)}.`;
++    // a quiet line, read by screen readers when it changes
++    const line = xul(doc, "description", { class: "subview-subheader swiftlet-profiles-note", role: "status", tabindex: "-1" });
++    line.textContent = text;
++    parts.push(line);
++  }
++  body.replaceChildren(...parts);
++}
++
++/**
++ * Whether the new tab page says where the copies are: Swiftlet runs with its
++ * first profile and there are copies (leannewtab.js asks only when the page
++ * shows almost no sites).
++ */
++export async function hintWanted() {
++  const state = await read();
++  return state.installed && state.rows.length > 1 && !!state.rows.find(r => r.current)?.first;
++}
++
++/** Opens the main menu at Profiles (the new tab page's Open one). */
++export async function showProfiles(win) {
++  const shown = new Promise(resolve => {
++    if (win.PanelUI.panel.state == "open") {
++      resolve();
++    } else {
++      win.PanelUI.panel.addEventListener("popupshown", resolve, { once: true });
++    }
++  });
++  win.PanelUI.show();
++  await shown;
++  const item = win.document.getElementById(ITEM_ID);
++  if (item) {
++    await win.PanelUI.showSubView(VIEW_ID, item);
++  }
++}
++
++/** For panelUI.js (a lazy getter takes the export of its own name). */
++export const SwiftletProfiles = { onMainViewShowing, showProfiles };
+diff --git a/browser/components/firefoximport/firefoxImport.css b/browser/components/firefoximport/firefoxImport.css
+index 934a396ac6b16becb3c38798d4eee824ad7b5d6c..0ca7fe4d81dbb3173baae8e50743b003521b9dba 100644
+--- a/browser/components/firefoximport/firefoxImport.css
++++ b/browser/components/firefoximport/firefoxImport.css
+@@ -25,14 +25,16 @@
+   display: none;
+ }
+ 
+-#mainNote {
++#mainNote,
++#lastOffer {
+   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+   border-radius: var(--border-radius-small, 4px);
+   padding: 0.75rem 1rem;
+   margin: 0 0 1rem;
+ }
+ 
+-#mainNote p {
++#mainNote p,
++#lastOffer p {
+   margin: 0 0 0.5rem;
+ }
+ 
+diff --git a/browser/components/firefoximport/firefoxImport.html b/browser/components/firefoximport/firefoxImport.html
+index cfc8519a241870f684c63073d6b970df4f7c0d5f..71ab794accc665d46295e02bf356a344f92e3da0 100644
+--- a/browser/components/firefoximport/firefoxImport.html
++++ b/browser/components/firefoximport/firefoxImport.html
+@@ -31,6 +31,10 @@
+         <p class="quiet">AI apps stay connected to the profile they were set up in; connect them again in AI control.</p>
+         <button id="undoMain">Use the former profile again</button>
+       </div>
++      <div id="lastOffer" hidden>
++        <p id="lastText"></p>
++        <button id="lastMain" class="primary">Use it as my main Swiftlet</button>
++      </div>
+       <ul id="list" aria-label="Your Firefox profiles"></ul>
+       <div id="actions" class="row" hidden>
+         <button id="copyAll" class="primary">Copy all</button>
+diff --git a/browser/components/firefoximport/firefoxImport.mjs b/browser/components/firefoximport/firefoxImport.mjs
+index 51bc536587e3eba073d81aa24c01f3f927450dc7..dfdde6482f67beca7f87f523811cb34152f3f07c 100644
+--- a/browser/components/firefoximport/firefoxImport.mjs
++++ b/browser/components/firefoximport/firefoxImport.mjs
+@@ -14,7 +14,10 @@ const F = ChromeUtils.importESModule("moz-src:///browser/components/firefoximpor
+ const $ = id => document.getElementById(id);
+ let shown = { list: 0, profiles: [] };
+ let busy = false;
++// Whether a profile was copied on this page: after the last one, the page offers the main choice.
++let copiedHere = false;
+ const rowNotes = new Map();
++const toCopy = p => p.state == "ready" || p.state == "open";
+ 
+ function element(tag, className, text) {
+   const el = document.createElement(tag);
+@@ -68,10 +71,12 @@ function row(p, index) {
+   const who = element("div", "who");
+   who.append(element("span", "name", p.name), element("span", "quiet", `last used ${usedDay(p.used)}`));
+   const act = element("div", "do");
+-  if (p.state == "ready") {
++  if (toCopy(p)) {
++    // a profile open in Firefox is copied as it is now (move.py)
++    if (p.state == "open") {
++      act.append(element("span", "quiet", "open in Firefox now"));
++    }
+     act.append(button(`copy-${index}`, "Copy", () => copyOne(index)));
+-  } else if (p.state == "open") {
+-    act.append(element("span", "note", "Close Firefox first"));
+   } else {
+     act.append(element("span", "note", p.main ? "Your main Swiftlet" : "Copied"));
+     if (p.current) {
+@@ -102,6 +107,7 @@ function render(r, message) {
+   $("actions").hidden = true;
+   $("sync").hidden = true;
+   $("mainNote").hidden = true;
++  $("lastOffer").hidden = true;
+   if (r.notInstalled) {
+     say("Copying from Firefox needs the installed Swiftlet; this one runs from another folder.");
+     return;
+@@ -126,10 +132,18 @@ function render(r, message) {
+     $("mainText").textContent = `Swiftlet opens with ${q(main.name)} from Firefox. Your former profile is kept.`;
+     $("mainNote").hidden = false;
+   }
+-  const ready = ps.filter(p => p.state == "ready").length;
++  const ready = ps.filter(toCopy).length;
+   $("actions").hidden = false;
+   $("copyAll").hidden = ready < 2;
+   $("sync").hidden = !ps.some(p => p.state == "copied");
++  // After the last copy: one button makes the profile used most recently the main one (the list
++  // comes newest first).
++  const latest = ps.findIndex(p => p.state == "copied");
++  if (copiedHere && !ready && !main && latest >= 0 && ps[latest].plain) {
++    $("lastText").textContent = `All your Firefox profiles are copied. You used ${q(ps[latest].name)} last.`;
++    $("lastMain").onclick = () => !busy && makeMain(latest);
++    $("lastOffer").hidden = false;
++  }
+   say(message ?? (ready ? "Choose a Firefox profile." : ps.some(p => p.state == "copied") ? "Open a copy to use it." : ""));
+   if (focused && $(focused)) {
+     $(focused).focus();
+@@ -153,12 +167,13 @@ async function copyOne(index) {
+   setBusy(true, `Copying ${q(p.name)}… Big profiles take a few minutes.`);
+   const r = await F.copy(which(index)).catch(e => ({ ok: false, why: e.message }));
+   rowNotes.set(p.name, r.ok ? "" : `Not copied: ${r.why}`);
+-  await load(r.ok ? `Copied ${q(p.name)}. Open it, or make it your main Swiftlet.` : `${q(p.name)} was not copied.`);
++  copiedHere ||= !!r.ok;
++  await load(r.ok ? `Copied ${q(p.name)}. Open it, or make it your main Swiftlet. Your profiles are also in the main menu, under Profiles.` : `${q(p.name)} was not copied.`);
+   $(`open-${index}`)?.focus();
+ }
+ 
+ async function copyAll() {
+-  const todo = shown.profiles.map((p, i) => [p, i]).filter(([p]) => p.state == "ready");
++  const todo = shown.profiles.map((p, i) => [p, i]).filter(([p]) => toCopy(p));
+   let done = 0;
+   for (const [n, [p, i]] of todo.entries()) {
+     setBusy(true, `Copying ${n + 1} of ${todo.length}: ${q(p.name)}… Big profiles take a few minutes.`);
+@@ -166,7 +181,8 @@ async function copyAll() {
+     rowNotes.set(p.name, r.ok ? "" : `Not copied: ${r.why}`);
+     done += !!r.ok;
+   }
+-  await load(`Copied ${done} of ${todo.length}. Open one to use it.`);
++  copiedHere ||= done > 0;
++  await load(`Copied ${done} of ${todo.length}. Open one here or from the main menu, under Profiles.`);
+ }
+ 
+ function openOne(index) {
+diff --git a/browser/components/firefoximport/moz.build b/browser/components/firefoximport/moz.build
+index 72daa6f49af16a969075886b1f55b270f2b60bf6..329383a3faf003d7900f277b51e0b7a6f4d11ba8 100644
+--- a/browser/components/firefoximport/moz.build
++++ b/browser/components/firefoximport/moz.build
+@@ -6,4 +6,5 @@ JAR_MANIFESTS += ["jar.mn"]
+ 
+ MOZ_SRC_FILES += [
+     "FirefoxImport.sys.mjs",
++    "Profiles.sys.mjs",
+ ]

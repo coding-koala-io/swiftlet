@@ -213,19 +213,22 @@ Options: `--prefix`, `--profile`, `--python` (`--help` lists them).
 Copies your Firefox profiles into Swiftlet: passwords, bookmarks, history, website sign-ins, site
 permissions, containers, add-ons, search engine choice, open tabs and your own settings.
 
-1. Close Firefox.
-2. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
-   **Bookmarks > Manage Bookmarks > Import Data from Another Browser**). The first choice is
-   **Firefox: everything**. Click **Import**.
-3. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
-   then **Open it**.
+1. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
+   **Bookmarks > Manage Bookmarks > Import Data from Another Browser**, or main menu **Profiles >
+   Copy from Firefox…**). The first choice is **Firefox: everything**. Click **Import**.
+2. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
+   then **Open it**. Firefox may stay open.
+3. Later: main menu **Profiles** lists the first Swiftlet profile and every copy by name, the one
+   in use with a tick. One click opens a profile in its own window.
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
 `%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.
 
-**Use it as my main Swiftlet** makes Swiftlet start with that copy from the next start, also from
-links in other programs. Your former profile is kept as it is; **Use the former profile again**
-undoes it. Connect AI apps again in AI control after the switch. Profile names with letters other
+**Use it as my main Swiftlet** (or, in the copy itself, main menu **Profiles > Open Swiftlet with
+this profile**) makes Swiftlet start with that copy from the next start, also from links in other
+programs. After the last copy the page offers this for the profile you used last. Your former
+profile is kept as it is; **Use the former profile again** (or **Profiles > Open Swiftlet with the
+first profile**) undoes it. Connect AI apps again in AI control after the switch. Profile names with letters other
 than A-Z, digits, space, dot, dash and underscore cannot be made main; open them with their own icon.
 
 Each copy is a Swiftlet profile of its own with its own icon, for example "Swiftlet Work". Your
@@ -239,7 +242,9 @@ Nothing is sent anywhere.
   Swiftlet sets itself for speed.
 - If you use Sync, sign in to it once in each copy. A primary password stays the same.
 - AI apps stay connected to the profile they were connected with.
-- A Firefox profile that Firefox has open is not copied: the page says "Close Firefox first".
+- A Firefox profile that Firefox has open is copied as it is at that moment (the page says "open in
+  Firefox now" beside its Copy button): every database with its newest entries, checked. What Firefox
+  does after that moment stays in Firefox.
 - Other browsers (Chrome, Edge and others) stay in Mozilla's import window. Bookmarks, history and
   passwords come along. For Chrome on Windows the window asks for a passwords file that you save in
   Chrome first. Payment cards come along on Linux only (Mozilla stopped this for Chrome and Edge on

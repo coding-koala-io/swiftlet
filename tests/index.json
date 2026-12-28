@@ -950,7 +950,7 @@
   {
    "id": "a.move.profile",
    "kind": "a",
-   "achievement": "Copying a Firefox profile into Swiftlet: 50 of 50 passwords (on Windows under a primary password), bookmarks, history, sign-in cookie, site permission, page storage, container, form entry, add-on, search engine choice, open tabs and own settings arrive; reports, caches and the Sync sign-in stay behind; the original stays byte for byte",
+   "achievement": "Copying a Firefox profile into Swiftlet: 50 of 50 passwords (on Windows under a primary password), bookmarks, history, sign-in cookie, site permission, page storage, container, form entry, add-on, search engine choice, open tabs and own settings arrive; reports, caches and the Sync sign-in stay behind; the original stays byte for byte; a profile Firefox has open while writing history 4 times a second is copied with 50 of 50 passwords, 20 of 20 bookmarks and all history written before the copy began, every database passing SQLite's check, nothing of the source written, removed or opened as a database, each of 3000 small files read once",
    "change": "installer (tools/pack/move.py)",
    "steps": [
     {
@@ -1036,7 +1036,7 @@
   {
    "id": "a.import.page",
    "kind": "a",
-   "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), refuses the one Firefox holds open, copies one and all, opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how; pagetidy: Copy from Firefox in tab and heading, Choose a Firefox profile., last use as day and month, the shared page look, no flash",
+   "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), shows Copy and \"open in Firefox now\" for the one Firefox holds open, Copy all copies it while Firefox writes history (databases checked, history arrives), copies one and all, after the last copy offers the profile used last as the main one (one button, undone), opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how; pagetidy: Copy from Firefox in tab and heading, Choose a Firefox profile., last use as day and month, the shared page look, no flash",
    "change": "import (and tools/pack/move.py, move.ps1, the start commands)",
    "steps": [
     {
@@ -1205,6 +1205,23 @@
     }
    ],
    "provesLoss": "build before the change (28 Dec 2026): check 2 fails (the closing browser still takes the command line), exit 1. Check 3 passes there too when headless (Marionette's quit returns late); with real windows closed by their close button and started again at once, the build before opened 3 of 5 (official 162.0.2: 1 of 2), the build with the change 5 of 5"
+  },
+  {
+   "id": "a.profiles.menu",
+   "kind": "a",
+   "achievement": "Main menu, Profiles: the first Swiftlet profile and every profile copied from Firefox by name (names.json; a copy made before it existed by its folder name; an unfinished copy not shown), the one in use ticked and named in the menu item; plain rows, no picture, no round corner, keyboard and screen-reader roles; nothing of it loaded at start and no program started when the menu opens; a click starts Swiftlet with that profile; Copy from Firefox opens about:import; Open Swiftlet with this profile makes it the main one through the start command and undoes it; the empty first profile's new tab says where the profiles are and opens the menu there",
+   "change": "profiles (and tools/pack/move.py names.json)",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/profiles/test_profiles.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "not run on the build without the change (it has no Profiles item, so the menu checks cannot pass)"
   }
  ]
 }

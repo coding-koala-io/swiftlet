@@ -1190,12 +1190,26 @@
   "name": "faststart",
   "dir": "patches/34-faststart",
   "sha256": "163e9815d6806d87006aa0760a5bf1e3a659002bdb163d519ece389b227e58fb",
-  "came_from": "D:\\claude-temp\\fs\\change.patch",
+  "came_from": "faststart (28 Dec 2026)",
   "group": "speed",
   "purpose": "A start made while Swiftlet is closing waits for it and opens its own window: from the moment quitting is granted, the closing browser no longer takes the command lines of new starts (Mozilla stops taking them later, at quit-application).",
   "achieves": "Close and open again at once opens a window every time (before: the click was sometimes lost, on official Firefox too).",
   "tests": [
    "a.faststart.reopen"
+  ]
+ },
+ {
+  "name": "profiles",
+  "dir": "patches/35-profiles",
+  "sha256": "5f7e6677578d864d3234dc10373b75a264fd4ccfee591e8067f4203e24cf497c",
+  "came_from": "profiles (Profiles menu, 28 Dec 2026)",
+  "group": "import",
+  "purpose": "Main menu > Profiles: the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named in the menu item (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox… opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the menu, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
+  "achieves": "A person who copied Firefox profiles sees all of them in Swiftlet itself and switches with one click; the empty first profile no longer looks like lost passwords and history; nothing more is loaded at start.",
+  "tests": [
+   "a.profiles.menu",
+   "a.import.page",
+   "a.move.profile"
   ]
  }
 ]

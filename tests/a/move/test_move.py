@@ -9,7 +9,14 @@ The official Firefox makes a profile with a primary password (Windows), 50 saved
 history, a cookie, a site permission, page storage, a container, a form entry, an add-on (Mozilla's own
 signed test add-on, amosigned.xpi), a search engine choice, open tabs and own settings. It is copied,
 the original is moved away, and Swiftlet opens the copy. The original must stay byte for byte.
+
+A profile that Firefox has open is copied too, while that Firefox keeps writing history about 4
+times a second: the copy has all 50 passwords, all 20 bookmarks and every history entry written
+before the copy began, every database of the copy passes SQLite's check, the copy program writes,
+removes or opens as a database nothing of the source (watched from inside the program), and each
+of 3000 small files is read once.
 """
+import contextlib
 import hashlib
 import http.server
 import json
@@ -21,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tests/lib/harness"))
@@ -108,6 +116,59 @@ r.dropped=["toolkit.telemetry.cachedClientID","datareporting.healthreport.upload
 r.reports=P.getBoolPref("datareporting.healthreport.uploadEnabled");r.sleep=P.getBoolPref("browser.tabs.sleep.enabled");r.id=XPI_ID;return r;"""
 
 
+# A running Firefox that keeps writing history: about 4 visits a second, counted when written.
+LIVE = """
+for(let i=0;i<50;i++){const l=Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);l.init(`https://site${i}.example`,`https://site${i}.example`,null,"user"+i,"made-up-"+i,"","");await Services.logins.addLoginAsync(l);}
+await until(async()=>(await PlacesUtils.bookmarks.fetch({parentGuid:PlacesUtils.bookmarks.menuGuid,index:0}))?.title);
+const f=await PlacesUtils.bookmarks.insert({parentGuid:PlacesUtils.bookmarks.toolbarGuid,type:2,title:"Work"});
+for(let i=0;i<20;i++)await PlacesUtils.bookmarks.insert({parentGuid:f.guid,url:`https://b${i}.example/`,title:"B"+i});
+const w=Services.wm.getMostRecentWindow("navigator:browser");w.madeUpWrites=0;
+const write=async()=>{await PlacesUtils.history.insert({url:`https://w${w.madeUpWrites}.example/`,visits:[{date:new Date()}]});w.madeUpWrites++;};
+w.madeUpWriter=w.setInterval(()=>write().catch(()=>{}),250);
+await until(()=>w.madeUpWrites>=8);return {writes:w.madeUpWrites};"""
+LIVE_LOOK = """const r={};const L=(await Services.logins.getAllLogins()).filter(l=>l.origin.startsWith("https://site"));
+r.logins=L.filter(l=>l.password=="made-up-"+l.username.slice(4)).length;
+let n=0;for(let i=0;i<20;i++)n+=!!(await PlacesUtils.bookmarks.fetch({url:`https://b${i}.example/`}));r.bookmarks=n;
+n=0;for(let i=0;i<WRITTEN;i++)n+=await PlacesUtils.history.hasVisits(`https://w${i}.example/`);r.history=n;return r;"""
+# The copy program run as it is, with a watch on what it does (Python's audit events).
+WATCH = r"""
+import json, os, runpy, sys
+src, log = os.path.normcase(os.path.abspath(sys.argv[1])), sys.argv[2]
+seen = {"changed": [], "reads": {}}
+def mine(p):
+    try:
+        p = os.path.normcase(os.path.abspath(os.fsdecode(p)))
+    except (TypeError, ValueError):
+        return None
+    p = p[4:] if p.startswith(os.sep * 2 + "?" + os.sep) else p      # a long-path name
+    return p if p == src or p.startswith(src + os.sep) else None
+def watch(e, a):
+    if e == "open" and a and mine(a[0]):
+        p, mode, flags = mine(a[0]), a[1] or "", a[2] or 0
+        if any(c in str(mode) for c in "wax+") or flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+            seen["changed"].append([e, p])
+        else:
+            seen["reads"][p] = seen["reads"].get(p, 0) + 1
+    elif e == "_winapi.CopyFile2" and mine(a[0]):
+        seen["reads"][mine(a[0])] = seen["reads"].get(mine(a[0]), 0) + 1
+        if mine(a[1]):
+            seen["changed"].append([e, mine(a[1])])
+    elif e in ("os.remove", "os.rename", "os.replace", "os.rmdir", "os.mkdir", "os.truncate", "os.chmod", "os.utime",
+               "shutil.rmtree", "shutil.move", "shutil.copyfile", "sqlite3.connect") and a:
+        for x in a[:2] if e in ("os.rename", "os.replace", "shutil.move", "shutil.copyfile") else a[:1]:
+            if mine(x) and not (e == "shutil.copyfile" and x == a[0]):
+                seen["changed"].append([e, mine(x)])
+sys.addaudithook(watch)
+sys.argv = sys.argv[3:]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except SystemExit:
+    pass
+finally:
+    open(log, "w", encoding="utf-8").write(json.dumps(seen))
+"""
+
+
 def run(browser, prof, js, xpi):
     f = fb.Firefox(browser, prof, NET, True)
     try:
@@ -131,7 +192,7 @@ def move(what, *args, ok=True):
 
 
 def copy(src, version=VERSION):
-    return move("copy", "--from", src, "--patches", flat, "--version", version, ok=False)
+    return move("copy", "--from", src, "--patches", flat, "--version", version, "--firefox-dir", ff, ok=False)
 
 
 def digest(d):
@@ -187,20 +248,69 @@ try:
     check("the list is made without going through the website data", spy.stdout.split()[-1:] == ["0"], spy.stdout[-80:] + spy.stderr[-300:])
     check("a profile of a newer Firefox is refused", "newer than this Swiftlet" in copy(second).get("why", ""))
 
-    f = fb.Firefox(official, tmp / "open", NET, True)
-    (tmp / "open").mkdir()
+    # a profile Firefox has open, while it keeps writing history
+    live = tmp / "open"
+    live.mkdir()
+    for i in range(3000):           # very many small files: each is read once
+        (live / "made-up-many" / str(i % 300)).mkdir(parents=True, exist_ok=True)
+        (live / "made-up-many" / str(i % 300) / str(i)).write_bytes(b"y" * (i % 11))
+    f = fb.Firefox(official, live, NET, True)
+    log = tmp / "watch.json"
     try:
         f.start()
-        check("a profile in use is refused", "Firefox is using it" in copy(tmp / "open").get("why", ""))
+        f.wait_for_idle_startup()
+        made_live = f.chrome(WRAP % ('""', json.dumps(SITE), '""', LIVE), asynchronous=True, timeout=120)
+        check("(a running Firefox writes history about 4 times a second)", made_live.get("writes", 0) >= 8, made_live)
+        written = f.chrome('return Services.wm.getMostRecentWindow("navigator:browser").madeUpWrites;')
+        t0 = time.monotonic()
+        w = subprocess.run([sys.executable, "-I", "-B", "-c", WATCH, str(live), str(log), str(MOVE), "copy", "--from", str(live),
+                            "--store", str(store), "--patches", str(flat), "--version", VERSION, "--firefox-dir", str(ff)],
+                           capture_output=True, text=True, timeout=600, input="")
+        took = time.monotonic() - t0
+        after = f.chrome('return Services.wm.getMostRecentWindow("navigator:browser").madeUpWrites;')
+        f.chrome('const w=Services.wm.getMostRecentWindow("navigator:browser");w.clearInterval(w.madeUpWriter);return 1;')
     finally:
         f.close()
+        (live / "user.js").unlink(missing_ok=True)
+    try:
+        r = json.loads(w.stdout.splitlines()[-1])
+    except (IndexError, ValueError):
+        r = {"ok": False, "why": w.stdout[-500:] + w.stderr[-500:]}
+    print(f"  (copy of the open profile: {took:.1f} s, {after - written} history entries written meanwhile)")
+    check("a profile Firefox has open is copied", r.get("ok") is True, r)
+    seen = json.loads(log.read_text(encoding="utf-8")) if log.exists() else {"changed": ["no watch"], "reads": {}}
+    check("the copy program changes nothing of the open profile (no write, remove, rename or database opened there)",
+          seen["changed"] == [], seen["changed"][:5])
+    small = {k: v for k, v in seen["reads"].items() if os.sep + "made-up-many" + os.sep in k}
+    check("each of 3000 small files is read once", len(small) == 3000 and set(small.values()) == {1},
+          (len(small), sorted(set(small.values()))))
+    live_copy = store / "open"
+    many = {k: v for k, v in digest(live_copy).items() if k.startswith("made-up-many/")} if live_copy.is_dir() else {}
+    check("all of them arrive, byte for byte", len(many) == 3000 and all(
+        hashlib.sha256(b"y" * (int(k.rsplit("/", 1)[1]) % 11)).hexdigest() == v for k, v in many.items()), len(many))
+    dbs = sorted(p for p in live_copy.rglob("*") if p.suffix in (".sqlite", ".db") and p.is_file()) if live_copy.is_dir() else []
+    quick = {}
+    for p in dbs:
+        try:
+            with contextlib.closing(sqlite3.connect(p)) as c:
+                quick[p.relative_to(live_copy).as_posix()] = c.execute("PRAGMA quick_check").fetchone()[0]
+        except sqlite3.Error as e:
+            quick[p.relative_to(live_copy).as_posix()] = str(e)
+    check("every database of the copy passes SQLite's check", len(quick) >= 5 and set(quick.values()) == {"ok"},
+          {k: v for k, v in quick.items() if v != "ok"} or len(quick))
+    if live_copy.is_dir():
+        got = run(exe, live_copy, LIVE_LOOK.replace("WRITTEN", str(written)), xpi)
+        check("in the copy of the open profile: 50 of 50 passwords", got.get("logins") == 50, got.get("logins"))
+        check("in the copy of the open profile: 20 of 20 bookmarks", got.get("bookmarks") == 20, got.get("bookmarks"))
+        check(f"in the copy of the open profile: all {written} history entries written before the copy began",
+              got.get("history") == written, got.get("history"))
 
     r = copy(old)
     new = store / leaf
     check("copied, under the same folder name", r["ok"] and pathlib.Path(r["to"]) == new and new.is_dir(), r.get("why", ""))
     check("a second copy is refused", "copied before" in copy(old).get("why", ""))
     check("listed as copied", any(p["state"] == "copied" for p in move("list", "--firefox-dir", ff)))
-    check("only the finished copy is in the store", [p.name for p in store.iterdir()] == [leaf])
+    check("only the finished copies are in the store", sorted(p.name for p in store.iterdir()) == sorted([leaf, "open", "names.json"]))
     left = [n for n in ("datareporting", "startupCache", "cache2", "compatibility.ini", "parent.lock", "crashes", "signedInUser.json",
                         "saved-telemetry-pings") if (new / n).exists()]
     check("reports, caches and locks stay behind", not left, left or "")
