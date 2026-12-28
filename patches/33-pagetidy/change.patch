@@ -1,0 +1,1296 @@
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+index 0eea5942d1781795eb8cd76788770ede15a9bc4a..6974db21fee69aff18ce1cf048309d70fc6c4f7f 100644
+--- a/browser/base/content/leannewtab.css
++++ b/browser/base/content/leannewtab.css
+@@ -4,8 +4,9 @@
+ 
+ :root {
+   font: message-box;
+-  background: Canvas;
+-  color: CanvasText;
++  /* the page colour of the other in-content pages (design tokens) */
++  background: var(--background-color-canvas);
++  color: var(--text-color);
+ }
+ body {
+   margin: 0;
+@@ -15,21 +16,10 @@ main {
+   margin: 14vh auto 0;
+   padding: 0 24px;
+ }
+-#q {
+-  box-sizing: border-box;
+-  width: 100%;
+-  padding: 10px 14px;
+-  font-size: 1.1em;
+-  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+-  /* the browser's one corner value (--border-radius-small) */
+-  border-radius: 4px;
+-  background: Field;
+-  color: FieldText;
+-}
+ #sites {
+   list-style: none;
+   padding: 0;
+-  margin: 32px 0 0;
++  margin: 0;
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+   gap: 16px;
+diff --git a/browser/base/content/leannewtab.html b/browser/base/content/leannewtab.html
+index 190ddd40793313aab2c0a3179021bd74108530e6..4052de54dd7dd78ce26aab9e2c75ff75501bd670 100644
+--- a/browser/base/content/leannewtab.html
++++ b/browser/base/content/leannewtab.html
+@@ -2,8 +2,9 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<!-- Lean new tab: a search box and the most visited sites from local
+-     history. No feeds, no network requests of its own, no extra process. -->
++<!-- Lean new tab: the most visited sites from local history; searching is
++     done in the address bar. No feeds, no network requests of its own, no
++     extra process. -->
+ <html data-no-custom-elements="">
+   <head>
+     <meta charset="utf-8" />
+@@ -14,14 +15,12 @@
+     <meta name="color-scheme" content="light dark" />
+     <title>New Tab</title>
+     <link rel="icon" href="chrome://branding/content/icon32.png" />
++    <link rel="stylesheet" href="chrome://global/skin/design-system/tokens-brand.css" />
+     <link rel="stylesheet" href="chrome://browser/content/leannewtab.css" />
+     <script src="chrome://browser/content/leannewtab.js"></script>
+   </head>
+   <body>
+     <main>
+-      <form id="search" role="search">
+-        <input id="q" type="search" autocomplete="off" aria-label="Search the web" placeholder="Search the web" />
+-      </form>
+       <ul id="sites" aria-label="Most visited sites"></ul>
+     </main>
+   </body>
+diff --git a/browser/base/content/leannewtab.js b/browser/base/content/leannewtab.js
+index 9bece7669145ebcc9839a0f28c0729e8fc0cdaf1..5b43869638189a3af8f57bda632f224f42d7b615 100644
+--- a/browser/base/content/leannewtab.js
++++ b/browser/base/content/leannewtab.js
+@@ -3,8 +3,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ // Lean new tab page (see AboutNewTabRedirector.sys.mjs, browser.newtabpage.lean).
+-// Search box: the default search engine. Sites: the 8 most visited sites
+-// from local history, filled in after the page has loaded, with a letter
++// Sites: the 8 most visited sites from local history, filled in after the page has loaded, with a letter
+ // instead of the site icon. Text is set with textContent only.
+ 
+ "use strict";
+@@ -19,14 +18,6 @@ function browserWindow() {
+   return window.browsingContext.topChromeWindow;
+ }
+ 
+-async function search(text) {
+-  const engine = await Services.search.getDefault();
+-  const submission = engine.getSubmission(text);
+-  browserWindow().openTrustedLinkIn(submission.uri.spec, "current", {
+-    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+-  });
+-}
+-
+ async function topSites() {
+   const db = await PlacesUtils.promiseDBConnection();
+   // One row per host, highest frecency first.
+@@ -83,20 +74,6 @@ async function showSites() {
+   }
+ }
+ 
+-window.addEventListener(
+-  "DOMContentLoaded",
+-  () => {
+-    document.getElementById("search").addEventListener("submit", event => {
+-      event.preventDefault();
+-      const text = document.getElementById("q").value.trim();
+-      if (text) {
+-        search(text).catch(console.error);
+-      }
+-    });
+-  },
+-  { once: true }
+-);
+-
+ // The site list is filled after the page has loaded, so the history query
+ // does not delay showing the new tab.
+ window.addEventListener(
+diff --git a/browser/base/content/swiftletPage.css b/browser/base/content/swiftletPage.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..baa35677ec96a1da0dd8d5dbffd9fc027cd43c1f
+--- /dev/null
++++ b/browser/base/content/swiftletPage.css
+@@ -0,0 +1,119 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Swiftlet's own pages (about:aiview, about:sitecheck, about:bookmarks,
++ * about:import): one width, one type scale, one control size. Loaded after
++ * chrome://global/skin/in-content/common.css, whose page colours it keeps. */
++
++body {
++  box-sizing: border-box;
++  max-width: 46rem;
++  margin: 2.5rem auto;
++  padding: 0 1.25rem;
++  font-size: 15px;
++  line-height: 1.5;
++}
++
++@media (max-width: 40rem) {
++  body {
++    padding-inline: 1rem;
++  }
++}
++
++h1,
++h2,
++h3 {
++  font-weight: 600;
++  line-height: 1.25;
++  overflow-wrap: anywhere;
++}
++
++h1 {
++  font-size: 1.5rem;
++  margin: 0;
++}
++
++h2 {
++  font-size: 1.125rem;
++  margin: 2rem 0 0.5rem;
++}
++
++h3 {
++  font-size: 1rem;
++  margin: 1.5rem 0 0.25rem;
++}
++
++/* secondary text, placeholders and links: at least 4.5:1 on the page colour, light and dark */
++.quiet,
++::placeholder {
++  color: color-mix(in srgb, currentColor 78%, transparent);
++  opacity: 1;
++}
++
++a:link,
++a:visited {
++  color: color-mix(in srgb, var(--link-color) 80%, currentColor);
++}
++
++button,
++input[type="search"] {
++  box-sizing: border-box;
++  min-height: 32px;
++  margin: 0;
++  border-radius: 4px;
++  box-shadow: none;
++  font: inherit;
++}
++
++input[type="search"] {
++  padding: 0 0.5rem;
++  border: 1px solid var(--border-color);
++  background-color: var(--background-color-box);
++  color: inherit;
++}
++
++input[type="search"]:focus-visible {
++  border-color: transparent;
++  outline: var(--focus-outline);
++  outline-offset: -1px;
++}
++
++.row {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 0.5rem;
++}
++
++/* A two-part switch (Picture | Text, Apps | AI search): one control, the
++ * pressed part filled. Same weight in both parts, so nothing moves when it
++ * changes. */
++.switch {
++  display: inline-flex;
++  border: 1px solid var(--border-color);
++  border-radius: 4px;
++}
++
++.switch > button {
++  border: 0;
++  border-radius: 0;
++  min-height: 30px;
++  padding: 0 0.75rem;
++  background: transparent;
++}
++
++.switch > button:first-child {
++  border-start-start-radius: 3px;
++  border-end-start-radius: 3px;
++}
++
++.switch > button:last-child {
++  border-inline-start: 1px solid var(--border-color);
++  border-start-end-radius: 3px;
++  border-end-end-radius: 3px;
++}
++
++.switch > button[aria-pressed="true"] {
++  background: color-mix(in srgb, currentColor 18%, transparent);
++}
+diff --git a/browser/base/content/swiftletPage.mjs b/browser/base/content/swiftletPage.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8fc9ce0b9ce819e386427163550f21dba621c16
+--- /dev/null
++++ b/browser/base/content/swiftletPage.mjs
+@@ -0,0 +1,22 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * One date style for Swiftlet's own pages and the bookmark panel: day and
++ * short month in the user's language, the time without seconds, the year
++ * only when it is not this year ("28 Dec, 9:25").
++ */
++export function shortDate(value, { time = true } = {}) {
++  const date = value instanceof Date ? value : new Date(value);
++  if (isNaN(date)) {
++    return "";
++  }
++  return date.toLocaleString(undefined, {
++    day: "numeric",
++    month: "short",
++    year: date.getFullYear() == new Date().getFullYear() ? undefined : "numeric",
++    hour: time ? "numeric" : undefined,
++    minute: time ? "2-digit" : undefined,
++  });
++}
+diff --git a/browser/base/jar.mn b/browser/base/jar.mn
+index 6f10297765369d11f7b44ac4b3991a5e15bc2db6..df1077e427fc16929e75b87e2447038114c64c7a 100644
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -37,6 +37,8 @@ browser.jar:
+         content/browser/leannewtab.html               (content/leannewtab.html)
+         content/browser/leannewtab.css                (content/leannewtab.css)
+         content/browser/leannewtab.js                 (content/leannewtab.js)
++        content/browser/swiftletPage.css              (content/swiftletPage.css)
++        content/browser/swiftletPage.mjs              (content/swiftletPage.mjs)
+         content/browser/light.css                     (content/light.css)
+         content/browser/browser.js                    (content/browser.js)
+ *       content/browser/browser.xhtml                 (content/browser.xhtml)
+diff --git a/browser/components/aicontrol/setup/aboutAIView.html b/browser/components/aicontrol/setup/aboutAIView.html
+index a21b724b95b2af6db44cca0f4c5321e3f2d239bc..7cbdb2eb340cea25899a1831c709f26c1b198e7e 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.html
++++ b/browser/components/aicontrol/setup/aboutAIView.html
+@@ -3,7 +3,7 @@
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ 
+ <!doctype html>
+-<html>
++<html lang="en">
+   <head>
+     <meta charset="utf-8" />
+     <meta
+@@ -11,37 +11,47 @@
+       content="default-src chrome:; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+     />
+     <meta name="color-scheme" content="light dark" />
+-    <title>AI view</title>
++    <meta name="viewport" content="width=device-width" />
++    <title>How AI sees this page</title>
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
+     <style>
+-      body { max-width: 60em; margin: 1.5em auto; padding: 0 1em; }
+-      #address { margin: 0; overflow-wrap: anywhere; }
+-      #refresh, #who button { margin-inline: 0 0.5rem; }
+-      #who button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 16%, transparent); }
+-      pre { white-space: pre-wrap; word-break: break-word; font-size: 0.95em; line-height: 1.45; }
+-      .head { color: GrayText; }
++      #address { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
++      #back { margin-top: 1rem; }
++      #state:empty { display: none; }
++      #who { margin-top: 1.5rem; }
++      #facts { margin: 0.75rem 0 1rem; }
++      pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9em; line-height: 1.5; margin: 0; }
+       .ref { background: color-mix(in srgb, AccentColor 18%, transparent); border-radius: 3px; }
+-      .h { font-weight: bold; }
++      .h { font-weight: 600; }
++      #tabs a { display: block; overflow-wrap: anywhere; }
++      #head { white-space: pre-line; overflow-wrap: anywhere; }
+     </style>
+     <script type="module" src="chrome://browser/content/aicontrol/setup/aboutAIView.mjs"></script>
+   </head>
+   <body>
+-    <h1 id="title">What the AI reads</h1>
+-    <p id="intro">The same text view the AI gets with page_view: main content as Markdown, [eN] are the element numbers it clicks and types with.</p>
+-    <p>
+-      <button id="refresh">Refresh</button>
+-      <label><input type="checkbox" id="all" /> whole page</label>
+-    </p>
+-    <nav id="tabs"></nav>
+-    <div id="person" hidden>
+-      <p id="address" class="head"></p>
+-      <p id="who" role="group" aria-labelledby="title">
+-        <button id="app" aria-pressed="true">AI app in Swiftlet</button>
+-        <button id="search" aria-pressed="false">AI search, without JavaScript</button>
+-      </p>
+-      <p id="facts" role="status"></p>
+-    </div>
+-    <pre id="head" class="head"></pre>
+-    <pre id="view"></pre>
++    <main>
++      <h1 id="title">How AI sees this page</h1>
++      <p id="address" class="quiet" hidden></p>
++      <p id="state" role="status"></p>
++      <button id="back" hidden>Back to the page</button>
++      <div id="person" hidden>
++        <div id="who" class="switch" role="group" aria-label="Who reads the page">
++          <button id="app" aria-pressed="true">Apps on this computer</button>
++          <button id="search" aria-pressed="false">AI search sites</button>
++        </div>
++        <p id="facts" role="status"></p>
++      </div>
++      <div id="aitabs" hidden>
++        <p>The text an AI app gets for one of its tabs. [eN] are the element numbers it clicks and types with.</p>
++        <p class="row">
++          <button id="again">Read again</button>
++          <label><input type="checkbox" id="all" /> Whole page</label>
++        </p>
++        <nav id="tabs" aria-label="AI tabs"></nav>
++        <p id="head" class="quiet"></p>
++      </div>
++      <pre id="view"></pre>
++    </main>
+   </body>
+ </html>
+diff --git a/browser/components/aicontrol/setup/aboutAIView.mjs b/browser/components/aicontrol/setup/aboutAIView.mjs
+index ff3aea79a41d0d2d8556596062930c837a046658..4c7f9244deca1f75b2dbf5fc45536b9997c6a8e1 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.mjs
++++ b/browser/components/aicontrol/setup/aboutAIView.mjs
+@@ -3,19 +3,21 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ /**
+- * about:aiview?tab=t3: the person sees the AI's text view of an AI tab
+- * (tools/pageview.sys.mjs viewText), so both views exist for both. Page
+- * text is put on screen with textContent only.
++ * about:aiview?view=N&url=U: how AI sees the person's page (the AI control
++ * menu, tools/pageview.sys.mjs). about:aiview?tab=t3: the AI's text view of
++ * an AI tab (viewText). Page text is put on screen with textContent only.
++ * Parts stay hidden until their data is there, so nothing flashes.
+  */
+ 
+ const { AgentSession } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs"
+ );
+-const { viewText } = ChromeUtils.importESModule(
++const { personView, remakePersonView, viewText, viewWithoutScripts } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
+ );
+ 
+ const $ = id => document.getElementById(id);
++const params = new URLSearchParams(location.search);
+ 
+ function showLines(text) {
+   const pre = $("view");
+@@ -44,27 +46,37 @@ const wordsOf = lines =>
+   lines.join(" ").replace(/\]\([^)]*\)/g, "]").match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.length ?? 0;
+ const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|radio|searchbox|slider|spinbutton|switch|textbox) "/;
+ const count = (n, one, many) => `${n.toLocaleString()} ${n == 1 ? one : many}`;
++const SEARCH = "AI search sites read the page without running its scripts and without your sign-in.";
+ 
+-/** The person's own page: how an AI app sees it, and how AI search does. */
+-function renderPersonView(token) {
+-  const { personView, viewWithoutScripts } = ChromeUtils.importESModule(
+-    "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
+-  );
+-  for (const id of ["intro", "tabs", "all"]) {
+-    $(id).hidden = true;
++/** Back to the page: the tab's previous page, else the page's address. */
++function backTo(url) {
++  const browser = window.browsingContext.embedderElement;
++  if (browser?.canGoBack) {
++    history.back();
++  } else if (/^https?:/.test(url ?? "")) {
++    browser?.fixupAndLoadURIString(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+   }
+-  $("all").parentElement.hidden = true;
+-  $("title").textContent = document.title = "How AI sees this page";
+-  $("refresh").textContent = "Back to the page";
+-  $("refresh").addEventListener("click", () => history.back());
+-  const view = personView(token);
++}
++
++/** The person's own page: how apps on this computer see it, and how AI search sites do. */
++async function renderPersonView() {
++  const url = params.get("url");
++  let view = personView(params.get("view"));
++  if (!view && url) {
++    // not kept any more (a restart, or newer views): made again when a tab still shows the page
++    view = personView(await remakePersonView(url));
++  }
++  $("back").addEventListener("click", () => backTo(view?.url ?? url));
++  $("back").hidden = !window.browsingContext.embedderElement?.canGoBack && !/^https?:/.test(view?.url ?? url ?? "");
+   if (!view) {
+-    $("head").textContent = "This view is no longer kept. Open the page and choose “How AI sees this page” again.";
++    $("address").textContent = url ?? "";
++    $("address").hidden = !url;
++    $("state").textContent =
++      "This view was made earlier and is no longer kept. Go back to the page and choose “How AI sees this page” in the AI menu again.";
+     return;
+   }
+-  $("person").hidden = false;
+   $("address").textContent = view.url;
+-  document.title = `How AI sees ${view.title || view.url}`;
++  $("address").hidden = false;
+   const words = wordsOf(view.lines);
+   let plain = null;
+ 
+@@ -78,17 +90,17 @@ function renderPersonView(token) {
+     const links = view.lines.reduce((n, line) => n + (line.match(/\]\([^)]+\)/g)?.length ?? 0), 0);
+     const controls = view.lines.filter(line => CONTROL.test(line)).length;
+     $("facts").textContent =
+-      `An AI app connected to Swiftlet gets this text, not a picture: ${count(words, "word", "words")}, ${count(links, "link", "links")}, ${count(controls, "button or field", "buttons and fields")}, about ${Math.ceil(view.lines.join("\n").length / 4).toLocaleString()} tokens.`;
++      `Apps on this computer that you connect to Swiftlet get this text, not a picture: ${count(words, "word", "words")}, ${count(links, "link", "links")}, ${count(controls, "button or field", "buttons and fields")}.`;
+     showLines(view.lines.join("\n") || "(no text)");
+   }
+   async function showSearch() {
+     press("search");
+     $("view").textContent = "";
+-    $("facts").textContent = "Asking the site for the page without JavaScript…";
++    $("facts").textContent = `${SEARCH} Asking the site for the page in the same way…`;
+     try {
+       plain ??= await viewWithoutScripts(view.url);
+     } catch (e) {
+-      $("facts").textContent = "The site did not answer without JavaScript and sign-in, so such AI services get nothing.";
++      $("facts").textContent = `${SEARCH} The site did not answer such a reader, so they get nothing.`;
+       return;
+     }
+     if ($("search").getAttribute("aria-pressed") != "true") {
+@@ -96,37 +108,37 @@ function renderPersonView(token) {
+     }
+     const got = wordsOf(plain.lines);
+     $("facts").textContent = plain.lines.length
+-      ? `Many AI search services do not run JavaScript and are not signed in. They get ${count(got, "word", "words")}; an AI app in Swiftlet gets ${words.toLocaleString()}.`
+-      : `Many AI search services do not run JavaScript and are not signed in. They get no text here (answer ${plain.status}).`;
++      ? `${SEARCH} They get ${count(got, "word", "words")}; apps on this computer get ${words.toLocaleString()}.`
++      : `${SEARCH} They get no text from this page.`;
+     showLines(plain.lines.join("\n") || "(no text)");
+   }
+   $("app").addEventListener("click", showApp);
+   $("search").addEventListener("click", showSearch);
+   showApp();
++  $("person").hidden = false;
+ }
+ 
+-async function render() {
++/** The AI's own tabs: the same text view the AI gets with page_view. */
++async function renderAITabs() {
+   const session = AgentSession.current;
+-  const params = new URLSearchParams(location.search);
+-  if (params.has("view")) {
+-    renderPersonView(params.get("view"));
+-    return;
+-  }
+   const nav = $("tabs");
+   nav.textContent = "";
++  $("view").textContent = "";
+   if (!session) {
+     $("head").textContent = "AI control is off, so there are no AI tabs to show.";
++    $("aitabs").hidden = false;
+     return;
+   }
+   for (const entry of session.listTabs()) {
+     const a = document.createElement("a");
+     a.href = `about:aiview?tab=${entry.id}`;
+     a.textContent = `${entry.id}: ${entry.browser.contentTitle || entry.browser.currentURI?.spec}`;
+-    nav.append(a, document.createElement("br"));
++    nav.append(a);
+   }
+   const id = params.get("tab");
+   if (!id) {
+     $("head").textContent = "Pick an AI tab.";
++    $("aitabs").hidden = false;
+     return;
+   }
+   try {
+@@ -136,15 +148,18 @@ async function render() {
+       { scope: $("all").checked ? "all" : "main", max_tokens: 20000 },
+       { human: true }
+     );
+-    $("head").textContent = `${entry.browser.currentURI?.spec}\n${head.join("\n")}`;
++    $("head").textContent = [entry.browser.currentURI?.spec, ...head].join("\n");
+     showLines(body);
+   } catch (e) {
+-    $("head").textContent = `Could not read that tab: ${e.message}`;
++    $("head").textContent = "This tab could not be read. It may be closed or still loading: pick it again.";
+   }
++  $("aitabs").hidden = false;
+ }
+ 
+-if (!new URLSearchParams(location.search).has("view")) {
+-  $("refresh").addEventListener("click", render);
+-  $("all").addEventListener("change", render);
++if (params.has("view")) {
++  renderPersonView();
++} else {
++  $("again").addEventListener("click", renderAITabs);
++  $("all").addEventListener("change", renderAITabs);
++  renderAITabs();
+ }
+-render();
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.html b/browser/components/aicontrol/setup/aboutSiteCheck.html
+index 243a299c7e622bf05ca3e00b0e972bdd3bb7579c..581625526a5b4760ef50e507e19802b88c95cfe1 100644
+--- a/browser/components/aicontrol/setup/aboutSiteCheck.html
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.html
+@@ -14,23 +14,20 @@
+     <meta name="viewport" content="width=device-width" />
+     <title>Site check</title>
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
+     <style>
+-      body { max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.5; }
+-      h1 { font-size: 1.5rem; margin: 0; }
+-      h2 { font-size: 1.1rem; margin: 2.25rem 0 0.25rem; }
+-      #address { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
++      /* one line kept for the address, so the status below does not jump when it arrives */
++      #address { margin: 0.25rem 0 0; min-height: 1.5em; overflow-wrap: anywhere; }
+       #state { margin: 1rem 0; }
+-      .quiet { color: color-mix(in srgb, currentColor 72%, transparent); }
+-      #actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+-      #actions button, #lookup { margin: 0; }
+       ul { list-style: none; margin: 0; padding: 0; }
+       .finding { padding: 0.75rem 0; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+       .finding p { margin: 0; }
+       .name { font-weight: 600; }
+       .examples { margin-top: 0.25rem; font-size: 0.9em; }
+       .examples li { overflow-wrap: anywhere; }
+-      details { margin-top: 2.25rem; }
+-      summary { font-size: 1.1rem; font-weight: 600; cursor: pointer; padding-bottom: 0.25rem; }
++      .code { display: block; font-family: monospace; font-size: 0.85em; }
++      details { margin-top: 2rem; }
++      summary { font-size: 1.125rem; font-weight: 600; cursor: pointer; padding-bottom: 0.5rem; }
+       #built { margin-top: 0.5rem; }
+       #lookupBox { margin-top: 1rem; }
+     </style>
+@@ -42,7 +39,7 @@
+       <p id="address" class="quiet"></p>
+       <p id="state" role="status">Checking the page and its server…</p>
+       <p id="note" hidden></p>
+-      <div id="actions" hidden>
++      <div id="actions" class="row" hidden>
+         <button id="copy">Copy report</button>
+         <button id="again">Check again</button>
+       </div>
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.mjs b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+index 244e0070bc1dda4e9851513d40d16cdaa0dbf59b..239e6833eaaf0392713beda32d4d4b8de22b7245 100644
+--- a/browser/components/aicontrol/setup/aboutSiteCheck.mjs
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+@@ -8,7 +8,7 @@
+  * with textContent only.
+  */
+ 
+-const { again, lookUpHoles, reportOf, reportText } = ChromeUtils.importESModule(
++const { again, lookUpHoles, reportOf, reportText, LEVEL_NAMES, SiteCheckError } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs"
+ );
+ const { AREAS } = ChromeUtils.importESModule(
+@@ -30,6 +30,18 @@ function element(tag, className, text) {
+   return el;
+ }
+ 
++/** An example: what a visitor sees of the element first, its code selector small below. */
++function example(e) {
++  if (typeof e == "string") {
++    return element("li", "", e);
++  }
++  const item = element("li", "", e.text || "");
++  if (e.code) {
++    item.append(element("span", "code", e.code));
++  }
++  return item;
++}
++
+ function findingList(findings) {
+   const list = element("ul");
+   for (const f of findings) {
+@@ -43,7 +55,7 @@ function findingList(findings) {
+     }
+     if (f.examples.length) {
+       const examples = element("ul", "examples quiet");
+-      examples.append(...f.examples.map(e => element("li", "", e)));
++      examples.append(...f.examples.map(example));
+       row.append(examples);
+     }
+     list.append(row);
+@@ -55,24 +67,26 @@ function show() {
+   const level = name => report.findings.filter(f => f.level == name);
+   $("address").textContent = report.url;
+   document.title = `Site check: ${new URL(report.url).host}`;
+-  const [broken, fix] = [level("broken").length, level("fix").length];
+-  $("state").textContent = broken || fix
+-    ? `${broken} broken, ${fix} to improve, ${level("fine").length} fine.`
+-    : "Nothing to fix was found. That does not prove the site is safe.";
++  const counts = Object.keys(LEVEL_NAMES).map(name => `${level(name).length} ${LEVEL_NAMES[name].toLowerCase()}`);
++  $("state").textContent =
++    `${counts.join(", ")}.` +
++    (level("broken").length || level("fix").length ? "" : " Nothing to fix was found; that does not prove the site is safe.");
+   $("note").textContent = report.note;
+   $("note").hidden = !report.note;
+   $("actions").hidden = false;
+   const found = $("found");
+   found.textContent = "";
+-  for (const [name, title] of [["broken", "Broken"], ["fix", "Should fix"]]) {
+-    if (level(name).length) {
+-      found.append(element("h2", "", title), findingList(level(name)));
++  for (const [name, title] of Object.entries(LEVEL_NAMES)) {
++    const list = level(name);
++    if (!list.length) {
++      continue;
+     }
+-  }
+-  for (const [name, title] of [["info", "Good to know"], ["fine", "Fine"]]) {
+-    if (level(name).length) {
++    const heading = `${title} (${list.length})`;
++    if (name == "broken" || name == "fix") {
++      found.append(element("h2", "", heading), findingList(list));
++    } else {
+       const box = element("details");
+-      box.append(element("summary", "", `${title} (${level(name).length})`), findingList(level(name)));
++      box.append(element("summary", "", heading), findingList(list));
+       found.append(box);
+     }
+   }
+@@ -97,7 +111,9 @@ async function render() {
+     report = await promise;
+     show();
+   } catch (e) {
+-    $("state").textContent = `The page could not be checked: ${e.message}`;
++    $("state").textContent = e instanceof SiteCheckError
++      ? `The page could not be checked: ${e.message}`
++      : "The page could not be checked. Open it again and choose “Check this site” in the menu.";
+   }
+ }
+ 
+diff --git a/browser/components/aicontrol/sitecheck/Rules.sys.mjs b/browser/components/aicontrol/sitecheck/Rules.sys.mjs
+index 61657d6dfe05bcdd9110be02d7db9f77a73d3143..67026911a4f6af47dda5e534609e59dd4e0699d5 100644
+--- a/browser/components/aicontrol/sitecheck/Rules.sys.mjs
++++ b/browser/components/aicontrol/sitecheck/Rules.sys.mjs
+@@ -7,7 +7,9 @@
+  * page, no browser parts, so every rule can be tested on its own.
+  *
+  * A finding: {id, area, level, title, fix, examples}. title and fix are our
+- * own words and never hold page text; page text is only in examples.
++ * own words and never hold page text; page text is only in examples. An
++ * example is a text, or {text, code}: what a visitor sees of an element and
++ * its code selector.
+  * There is no score: a score would be our own opinion.
+  */
+ 
+@@ -398,8 +400,10 @@ function speedRules({ page, server, local }, add) {
+  */
+ export function judge(facts) {
+   const out = [];
++  const one = e =>
++    e && typeof e == "object" ? { text: String(e.text ?? "").slice(0, 200), code: String(e.code ?? "").slice(0, 200) } : String(e).slice(0, 200);
+   const add = (id, area, level, title, fix = "", examples = []) =>
+-    out.push({ id, area, level, title, fix, examples: examples.filter(Boolean).slice(0, 6).map(e => String(e).slice(0, 200)) });
++    out.push({ id, area, level, title, fix, examples: examples.filter(Boolean).slice(0, 6).map(one) });
+   searchRules(facts, add);
+   aiRules(facts, add);
+   accessRules(facts, add);
+diff --git a/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+index cfec200bb95d5cd5e19c3ff31521ae6664bb6149..6d706148075d31a57666e9aaac5f2116af548b5f 100644
+--- a/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
++++ b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+@@ -366,17 +366,24 @@ export async function lookUpHoles(report, { signal } = {}) {
+   return report;
+ }
+ 
++/** The words of the four levels, for the report page and the copied report. */
++export const LEVEL_NAMES = { broken: "Broken", fix: "To improve", info: "Good to know", fine: "Fine" };
++
++/** An example of a finding as one line: the visible text first, the code selector after it. */
++const exampleLine = e =>
++  (typeof e == "string" ? e : [e.text, e.code && `(${e.code})`].filter(Boolean).join(" ")).replace(/\s+/g, " ");
++
+ /** The report as Markdown, for the clipboard. */
+ export function reportText(report) {
+-  const names = { broken: "Broken", fix: "Should fix", info: "Good to know", fine: "Fine" };
+-  const lines = [`# Site check: ${report.url}`, "", new Date(report.at).toLocaleString()];
++  const { shortDate } = ChromeUtils.importESModule("chrome://browser/content/swiftletPage.mjs");
++  const lines = [`# Site check: ${report.url}`, "", shortDate(report.at)];
+   if (report.note) {
+     lines.push("", report.note);
+   }
+-  for (const [level, name] of Object.entries(names)) {
++  for (const [level, name] of Object.entries(LEVEL_NAMES)) {
+     const list = report.findings.filter(f => f.level == level);
+     if (list.length) {
+-      lines.push("", `## ${name}`, "", ...list.flatMap(f => [`- ${f.title}${f.fix ? `. ${f.fix}` : ""}`, ...f.examples.map(e => `  - ${e.replace(/\s+/g, " ")}`)]));
++      lines.push("", `## ${name} (${list.length})`, "", ...list.flatMap(f => [`- ${f.title}${f.fix ? `. ${f.fix}` : ""}`, ...f.examples.map(e => `  - ${exampleLine(e)}`)]));
+     }
+   }
+   const { libraries, others } = report.technology;
+diff --git a/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs b/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs
+index ee41f5e3294f39f106064db8d6104b2db72c06cf..cfa4ed997478dc5624d140aa4d9e260697265578 100644
+--- a/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs
++++ b/browser/components/aicontrol/sitecheck/SiteCheckPageChild.sys.mjs
+@@ -21,6 +21,43 @@ const AXE_MS = 15000;
+ 
+ const cut = (value, max = 300) => String(value ?? "").slice(0, max);
+ 
++const KIND = { a: "Link", button: "Button", img: "Picture", input: "Field", select: "List", textarea: "Field", iframe: "Frame", svg: "Drawing" };
++
++/**
++ * What a visitor sees of the element an accessibility fault names: its
++ * kind and visible text or label first ({text}), the code selector after it
++ * ({code}) for developers.
++ */
++function describe(doc, selector) {
++  let el = null;
++  try {
++    el = doc.querySelector(selector);
++  } catch (e) {
++    // a selector of a frame or shadow part: the code only
++  }
++  if (!el) {
++    return { text: "", code: selector };
++  }
++  if (el == doc.documentElement || el == doc.body) {
++    return { text: "The whole page", code: selector };
++  }
++  const words = value => String(value ?? "").replace(/\s+/g, " ").trim();
++  const kind = KIND[el.localName];
++  const label = words(
++    el.getAttribute("aria-label") || (el.getElementsByTagName("*").length < 200 ? el.innerText : "") || el.getAttribute("alt") || el.getAttribute("title") ||
++      el.getAttribute("placeholder") || (el.localName == "input" && el.type != "password" ? el.value : "")
++  );
++  let text = label ? `${kind ?? "Text"} “${cut(label, 80)}”` : "";
++  if (!text && el.localName == "img") {
++    const file = words(el.getAttribute("src")).split(/[?#]/)[0].split("/").pop();
++    text = file ? `Picture ${cut(file, 80)}` : "";
++  }
++  if (!text && el.localName == "a" && el.getAttribute("href")) {
++    text = `Link to ${cut(words(el.getAttribute("href")), 80)}`;
++  }
++  return { text: text || `${kind ?? "Element"} without text`, code: selector };
++}
++
+ const within = (promise, ms, otherwise) => {
+   let timer;
+   return Promise.race([
+@@ -232,7 +269,14 @@ export class SiteCheckPageChild extends JSWindowActorChild {
+         box
+       );
+       const text = await within(run, AXE_MS, null);
+-      return text === null ? { failed: "time" } : JSON.parse(text);
++      if (text === null) {
++        return { failed: "time" };
++      }
++      const got = JSON.parse(text);
++      for (const v of got.violations ?? []) {
++        v.nodes = (v.nodes ?? []).map(selector => describe(win.document, cut(selector, 200)));
++      }
++      return got;
+     } catch (e) {
+       return { failed: cut(e?.message ?? e, 200) };
+     } finally {
+diff --git a/browser/components/aicontrol/tools/checkSite.sys.mjs b/browser/components/aicontrol/tools/checkSite.sys.mjs
+index dea8d5eb49f479d8c52b8cc83da072385208c7e4..75e93410714d6372e9e365f3ffbd07908063dae4 100644
+--- a/browser/components/aicontrol/tools/checkSite.sys.mjs
++++ b/browser/components/aicontrol/tools/checkSite.sys.mjs
+@@ -64,7 +64,7 @@ async function checkSiteTool(args, call) {
+     number++;
+     lines.push(`${number}. [${NAMES[f.level]}, ${f.area}] ${f.title}${f.fix ? `. ${f.fix}` : ""}`);
+     if (f.examples.length) {
+-      untrusted.push(`${number}: ${f.examples.map(e => quoted(e, 160)).join(", ")}`);
++      untrusted.push(`${number}: ${f.examples.map(e => quoted(typeof e == "string" ? e : e.code, 160)).join(", ")}`);
+     }
+   }
+   const fine = wanted.filter(f => f.level == "fine").map(f => f.title);
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+index 59734ef44e798cb981eda67fa02041241ad99fd8..3fe800aead4b5cab9fdcf5f5d92dfa4c6afd79b3 100644
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -727,13 +727,11 @@ export async function readPageText(browser, scope = "auto") {
+   return { lines: plainLines(answer), short: !!answer?.short };
+ }
+ 
+-/** Show how AI sees the page in front; Back returns to it. */
+-export async function showPersonView(win) {
+-  const browser = win.gBrowser.selectedBrowser;
++/** Read the page of a tab for the person and keep it: the number of the view, or null. */
++async function keepPersonView(browser) {
+   const spec = browser.currentURI?.spec ?? "";
+-  const wg = browser.browsingContext?.currentWindowGlobal;
+-  if (!wg || !/^https?$/.test(browser.currentURI.scheme)) {
+-    return;
++  if (!browser.browsingContext?.currentWindowGlobal || !/^https?$/.test(browser.currentURI?.scheme)) {
++    return null;
+   }
+   const { lines, short } = await readPageText(browser);
+   const token = String(++gPersonNext);
+@@ -744,9 +742,40 @@ export async function showPersonView(win) {
+     }
+     gPersonViews.delete(key);
+   }
+-  browser.fixupAndLoadURIString(`about:aiview?view=${token}`, {
+-    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+-  });
++  return token;
++}
++
++/** The address of a kept view; it names the page, so that the view can be made again. */
++const personViewAddress = (token, url) => `about:aiview?view=${token}&url=${encodeURIComponent(url)}`;
++
++/** Show how AI sees the page in front; Back returns to it. */
++export async function showPersonView(win) {
++  const browser = win.gBrowser.selectedBrowser;
++  const token = await keepPersonView(browser);
++  if (token) {
++    browser.fixupAndLoadURIString(personViewAddress(token, gPersonViews.get(token).url), {
++      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++    });
++  }
++}
++
++/**
++ * The view of a page that is no longer kept (after a restart, or when more
++ * views were made since), made again from a tab that still shows the page:
++ * the number of the new view, or null when no tab shows it.
++ */
++export async function remakePersonView(url) {
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    for (const browser of win.gBrowser?.browsers ?? []) {
++      if (browser.currentURI?.spec == url) {
++        const token = await keepPersonView(browser).catch(() => null);
++        if (token) {
++          return token;
++        }
++      }
++    }
++  }
++  return null;
+ }
+ 
+ /**
+diff --git a/browser/components/firefoximport/firefoxImport.css b/browser/components/firefoximport/firefoxImport.css
+index 2e0d6a4dea4a8ae3d2b332e38d9c34a48cd14152..934a396ac6b16becb3c38798d4eee824ad7b5d6c 100644
+--- a/browser/components/firefoximport/firefoxImport.css
++++ b/browser/components/firefoximport/firefoxImport.css
+@@ -2,29 +2,12 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-/* about:import: flat, system font, the browser's own colours (light and dark). */
+-body {
+-  max-width: 44rem;
+-  margin: 2.5rem auto;
+-  padding: 0 1.25rem;
+-  font: message-box;
+-  font-size: 1rem;
+-  line-height: 1.5;
+-}
+-
+-h1 {
+-  font-size: 1.5rem;
+-  margin: 0;
+-}
+-
++/* about:import: width, type and controls from swiftletPage.css, the
++ * browser's own colours (light and dark). */
+ #what {
+   margin: 0.25rem 0 1.25rem;
+ }
+ 
+-.quiet {
+-  color: color-mix(in srgb, currentColor 70%, transparent);
+-}
+-
+ #state {
+   display: flex;
+   align-items: center;
+@@ -92,20 +75,11 @@ li:last-child {
+   gap: 0.5rem;
+ }
+ 
+-.do button,
+-#actions button,
+-#mainNote button {
+-  margin: 0;
+-}
+-
+ .note {
+   font-weight: 600;
+ }
+ 
+ #actions {
+-  display: flex;
+-  flex-wrap: wrap;
+-  gap: 0.5rem;
+   margin-top: 1rem;
+ }
+ 
+diff --git a/browser/components/firefoximport/firefoxImport.html b/browser/components/firefoximport/firefoxImport.html
+index 4212b0948217da5d39fc649b4ef36f85e3e72823..cfc8519a241870f684c63073d6b970df4f7c0d5f 100644
+--- a/browser/components/firefoximport/firefoxImport.html
++++ b/browser/components/firefoximport/firefoxImport.html
+@@ -14,15 +14,16 @@
+     <meta name="viewport" content="width=device-width" />
+     <title>Copy from Firefox</title>
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
+     <link rel="stylesheet" href="chrome://browser/content/firefoximport/firefoxImport.css" />
+     <script type="module" src="chrome://browser/content/firefoximport/firefoxImport.mjs"></script>
+   </head>
+   <body>
+     <main>
+-      <h1>Copy everything from Firefox</h1>
++      <h1>Copy from Firefox</h1>
+       <p id="what">Passwords, bookmarks, history, website sign-ins, add-ons, settings and open tabs come along. Firefox keeps everything.</p>
+       <div id="state" role="status" aria-live="polite">
+-        <progress id="working" aria-label="Working"></progress>
++        <progress id="working" aria-label="Working" hidden></progress>
+         <span id="message">Looking for your Firefox profiles…</span>
+       </div>
+       <div id="mainNote" hidden>
+@@ -31,7 +32,7 @@
+         <button id="undoMain">Use the former profile again</button>
+       </div>
+       <ul id="list" aria-label="Your Firefox profiles"></ul>
+-      <div id="actions" hidden>
++      <div id="actions" class="row" hidden>
+         <button id="copyAll" class="primary">Copy all</button>
+         <button id="again">Look again</button>
+       </div>
+diff --git a/browser/components/firefoximport/firefoxImport.mjs b/browser/components/firefoximport/firefoxImport.mjs
+index 618c6c98b18dd70c4029e0534aad18ccfa177883..51bc536587e3eba073d81aa24c01f3f927450dc7 100644
+--- a/browser/components/firefoximport/firefoxImport.mjs
++++ b/browser/components/firefoximport/firefoxImport.mjs
+@@ -7,6 +7,8 @@
+  * Names and messages from the tool are put on screen with textContent only.
+  */
+ 
++import { shortDate } from "chrome://browser/content/swiftletPage.mjs";
++
+ const F = ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs");
+ 
+ const $ = id => document.getElementById(id);
+@@ -25,6 +27,12 @@ function element(tag, className, text) {
+   return el;
+ }
+ 
++// The day a profile was last used: the tool says YYYY-MM-DD, a day on this computer.
++function usedDay(day) {
++  const [y, m, d] = String(day).split("-").map(Number);
++  return y && m && d ? shortDate(new Date(y, m - 1, d), { time: false }) : String(day);
++}
++
+ // A name in a sentence, isolated so that its own writing direction cannot turn the sentence.
+ const q = name => `“\u2068${name}\u2069”`;
+ 
+@@ -32,9 +40,11 @@ function say(text) {
+   $("message").textContent = text;
+ }
+ 
+-function setBusy(on, text) {
++// The progress bar is for copying and saving; the first list comes in a moment and only the
++// message says so, so nothing appears and disappears while the page loads.
++function setBusy(on, text, progress = on) {
+   busy = on;
+-  $("working").hidden = !on;
++  $("working").hidden = !progress;
+   $("list").setAttribute("aria-busy", on);
+   for (const b of document.querySelectorAll("button")) {
+     b.disabled = on;
+@@ -56,7 +66,7 @@ const which = index => ({ list: shown.list, index });
+ function row(p, index) {
+   const li = element("li");
+   const who = element("div", "who");
+-  who.append(element("span", "name", p.name), element("span", "quiet", `last used ${p.used}`));
++  who.append(element("span", "name", p.name), element("span", "quiet", `last used ${usedDay(p.used)}`));
+   const act = element("div", "do");
+   if (p.state == "ready") {
+     act.append(button(`copy-${index}`, "Copy", () => copyOne(index)));
+@@ -93,10 +103,7 @@ function render(r, message) {
+   $("sync").hidden = true;
+   $("mainNote").hidden = true;
+   if (r.notInstalled) {
+-    say(
+-      "Copying needs the installed Swiftlet, and this one runs from another folder. " +
+-        "Install Swiftlet (see Install in its README), then open Settings, Import data in it."
+-    );
++    say("Copying from Firefox needs the installed Swiftlet; this one runs from another folder.");
+     return;
+   }
+   if (!r.profiles) {
+@@ -123,14 +130,14 @@ function render(r, message) {
+   $("actions").hidden = false;
+   $("copyAll").hidden = ready < 2;
+   $("sync").hidden = !ps.some(p => p.state == "copied");
+-  say(message ?? (ready ? "Choose what to copy." : ps.some(p => p.state == "copied") ? "Open a copy to use it." : ""));
++  say(message ?? (ready ? "Choose a Firefox profile." : ps.some(p => p.state == "copied") ? "Open a copy to use it." : ""));
+   if (focused && $(focused)) {
+     $(focused).focus();
+   }
+ }
+ 
+ async function load(message) {
+-  setBusy(true, message ? undefined : "Looking for your Firefox profiles…");
++  setBusy(true, message ? undefined : "Looking for your Firefox profiles…", !!message);
+   let r;
+   try {
+     r = await F.list();
+diff --git a/browser/components/keptpages/KeepPageChild.sys.mjs b/browser/components/keptpages/KeepPageChild.sys.mjs
+index 5fefef70a947e54d626e6cab62830935c5cbf897..13bebe82cbd6a0f35926e2bd69ec8ac90cf7940e 100644
+--- a/browser/components/keptpages/KeepPageChild.sys.mjs
++++ b/browser/components/keptpages/KeepPageChild.sys.mjs
+@@ -3,7 +3,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ /**
+- * The page side of "Keep the whole page": loads the pictures that wait for
++ * The page side of "Keep page": loads the pictures that wait for
+  * scrolling, then tells the size of the page. Loaded only for a page that
+  * is being kept.
+  */
+diff --git a/browser/components/keptpages/KeptPages.sys.mjs b/browser/components/keptpages/KeptPages.sys.mjs
+index 9f11b64abc418b657e9d27843cb3fb61a7c32b73..5167a7440af8e3792a7c6e002c80d2baea108d1d 100644
+--- a/browser/components/keptpages/KeptPages.sys.mjs
++++ b/browser/components/keptpages/KeptPages.sys.mjs
+@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+   readPageText: "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs",
+   setTimeout: "resource://gre/modules/Timer.sys.mjs",
++  shortDate: "chrome://browser/content/swiftletPage.mjs",
+   watchBookmarks: "moz-src:///browser/components/keptpages/AboutBookmarks.sys.mjs",
+ });
+ 
+@@ -218,7 +219,7 @@ export const KeptPages = {
+     const info = box.hidden ? null : await this.info(url);
+     box.checked = !!info;
+     box.disabled = false;
+-    box.label = info ? `Whole page kept on ${new Date(info.at).toLocaleDateString()}` : "Keep the whole page";
++    box.label = info ? `Kept page from ${lazy.shortDate(info.at)}` : "Keep page";
+   },
+ 
+   async _ticked(win, box) {
+@@ -232,13 +233,13 @@ export const KeptPages = {
+     };
+     if (!box.checked) {
+       await this.remove(url);
+-      show("Keep the whole page", false);
++      show("Keep page", false);
+       return;
+     }
+     box.disabled = true;
+     box.label = "Keeping the page…";
+     box._work = this.keep(win.gBrowser.selectedBrowser, url).then(
+-      () => show("Whole page kept", true),
++      () => show("Kept page saved", true),
+       e => {
+         console.error(e);
+         show("This page could not be kept", false);
+diff --git a/browser/components/keptpages/aboutBookmarks.html b/browser/components/keptpages/aboutBookmarks.html
+index 79ef07e055a72038cbccaf3e6dca18d76f8d80ae..6a5985bfcf382093eaacd6e909e6e17fee964498 100644
+--- a/browser/components/keptpages/aboutBookmarks.html
++++ b/browser/components/keptpages/aboutBookmarks.html
+@@ -14,15 +14,17 @@
+     <meta name="viewport" content="width=device-width" />
+     <title>Bookmarks</title>
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
++    <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
+     <style>
+-      html, body { height: 100%; }
+-      body { margin: 0; display: grid; grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr); line-height: 1.4; }
+-      .quiet { color: color-mix(in srgb, currentColor 72%, transparent); }
+-      nav { display: flex; flex-direction: column; min-height: 0; height: 100vh; box-sizing: border-box; padding: 1rem 0.5rem 0 1rem; border-inline-end: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+-      h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
+-      h2 { font-size: 1.25rem; margin: 0; overflow-wrap: anywhere; }
+-      #find { margin: 0; }
+-      #count { margin: 0.5rem 0; font-size: 0.9em; }
++      /* the list beside the kept page: the whole width, the shared type, controls and spacing */
++      body { max-width: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr); }
++      nav { display: flex; flex-direction: column; min-height: 0; height: 100vh; box-sizing: border-box; padding: 2.5rem 0.5rem 0 1.25rem; border-inline-end: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++      h1 { margin: 0 0 1rem; }
++      h2 { margin: 0; }
++      #tools { padding-inline-end: 0.75rem; }
++      #find { width: 100%; }
++      #count { margin: 0.5rem 0; }
++      #empty { margin: 1rem 0 0; }
+       #list { list-style: none; margin: 0; padding: 0 0 1rem; overflow-y: auto; flex: 1; }
+       #list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 0.6rem; padding: 0.5rem; border-radius: 4px; cursor: pointer; }
+       #list button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+@@ -31,19 +33,25 @@
+       #list img { width: 16px; height: 16px; margin-top: 0.15rem; }
+       #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+       #list .where { grid-column: 2; font-size: 0.85em; }
+-      main { height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 1rem 1.5rem 3rem; }
+-      #address { margin: 0.15rem 0 0; overflow-wrap: anywhere; }
+-      #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0 1rem; }
+-      #bar button { margin: 0; }
+-      #bar button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 16%, transparent); }
++      main { height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 2.5rem 1.25rem 3rem; }
++      #address { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
++      #state { margin: 0.75rem 0 0; }
++      #bar { margin: 1rem 0; }
++      #view { margin-inline-start: auto; }
+       #picture img { display: block; width: 100%; height: auto; }
+       #picture { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+       #text { max-width: 46rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; margin: 0; }
+       #text .h { font-weight: 600; }
++      /* no bookmarks: only the message, as the other pages */
++      body.empty { display: block; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; }
++      body.empty nav { height: auto; padding: 0; border: 0; }
+       @media (max-width: 40rem) {
+-        body { grid-template-columns: 1fr; height: auto; }
+-        nav { height: 45vh; border-inline-end: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+-        main { height: 55vh; padding-inline: 1rem; }
++        body { display: block; }
++        nav { height: auto; padding: 2.5rem 1rem 0; border-inline-end: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++        #list { max-height: 40vh; }
++        main { height: auto; overflow: visible; padding-inline: 1rem; }
++        body.empty { padding-inline: 1rem; }
++        body.empty nav { padding: 0; border: 0; }
+       }
+     </style>
+     <script type="module" src="chrome://browser/content/keptpages/aboutBookmarks.mjs"></script>
+@@ -51,20 +59,25 @@
+   <body>
+     <nav aria-label="Bookmarks">
+       <h1>Bookmarks</h1>
+-      <input id="find" type="search" placeholder="Search names and kept pages" aria-label="Search names and kept pages" />
+-      <p id="count" class="quiet" role="status"></p>
+-      <ul id="list"></ul>
++      <p id="empty" hidden>No bookmarks yet. Press the star in the address bar on any page.</p>
++      <div id="tools" hidden>
++        <input id="find" type="search" placeholder="Search names and kept pages" aria-label="Search names and kept pages" />
++        <p id="count" class="quiet" role="status"></p>
++      </div>
++      <ul id="list" hidden></ul>
+     </nav>
+-    <main tabindex="-1">
++    <main tabindex="-1" hidden>
+       <h2 id="title"></h2>
+-      <p id="address"></p>
++      <p id="address" class="quiet"></p>
+       <p id="state" class="quiet" role="status"></p>
+-      <div id="bar">
+-        <button id="open">Open page</button>
++      <div id="bar" class="row">
++        <button id="open" class="primary">Open page</button>
+         <button id="keep"></button>
+-        <button id="asPicture" aria-pressed="true">Picture</button>
+-        <button id="asText" aria-pressed="false">Text</button>
+-        <button id="remove">Remove copy</button>
++        <button id="remove">Remove kept page</button>
++        <div id="view" class="switch" role="group" aria-label="Show the kept page as">
++          <button id="asPicture" aria-pressed="true">Picture</button>
++          <button id="asText" aria-pressed="false">Text</button>
++        </div>
+       </div>
+       <div id="picture" hidden></div>
+       <div id="text" hidden></div>
+diff --git a/browser/components/keptpages/aboutBookmarks.mjs b/browser/components/keptpages/aboutBookmarks.mjs
+index f5a2b97fb11dd2fe71cda83fa8d8d8256b76bb46..8b9f4f5228093712754a32461ae5ecd484f32923 100644
+--- a/browser/components/keptpages/aboutBookmarks.mjs
++++ b/browser/components/keptpages/aboutBookmarks.mjs
+@@ -8,6 +8,8 @@
+  * with textContent only; the pictures were made by the browser itself.
+  */
+ 
++import { shortDate } from "chrome://browser/content/swiftletPage.mjs";
++
+ const { KeptPages } = ChromeUtils.importESModule("moz-src:///browser/components/keptpages/KeptPages.sys.mjs");
+ 
+ const $ = id => document.getElementById(id);
+@@ -42,7 +44,7 @@ function row(bookmark) {
+   name.textContent = bookmark.title;
+   const where = document.createElement("span");
+   where.className = "where quiet";
+-  where.textContent = [bookmark.kept && "Kept", host(bookmark.url), bookmark.folder].filter(Boolean).join(" · ");
++  where.textContent = [bookmark.kept && "Kept page", host(bookmark.url), bookmark.folder].filter(Boolean).join(" · ");
+   button.append(icon, name, where);
+   button.title = bookmark.url;
+   button.addEventListener("click", () => select(bookmark));
+@@ -77,11 +79,9 @@ async function search() {
+   $("list").textContent = "";
+   shown = 0;
+   more();
+-  const kept = bookmarks.filter(b => b.kept);
++  const kept = bookmarks.filter(b => b.kept).length;
+   const count = `${found.length} ${found.length == 1 ? "bookmark" : "bookmarks"}`;
+-  $("count").textContent = kept.length
+-    ? `${count}, ${kept.length} kept (${size(kept.reduce((sum, b) => sum + b.kept.bytes, 0))})`
+-    : count;
++  $("count").textContent = kept ? `${count}, ${kept} ${kept == 1 ? "kept page" : "kept pages"}` : count;
+ }
+ 
+ function showText(text) {
+@@ -143,7 +143,7 @@ async function showKept() {
+     try {
+       bytes = await KeptPages.part(url, i);
+     } catch (e) {
+-      $("state").textContent = "A part of the kept picture is missing. Keep the page again.";
++      $("state").textContent = "A part of the kept page's picture is missing. Keep the page again.";
+       return;
+     }
+     if (current != wanted || asText) {
+@@ -167,28 +167,31 @@ function select(bookmark) {
+   }
+   const i = found.indexOf(bookmark);
+   $("list").children[i]?.firstChild.setAttribute("aria-current", "true");
+-  $("title").textContent = bookmark?.title ?? "";
+-  $("address").textContent = bookmark?.url ?? "";
+-  $("bar").hidden = !bookmark;
+-  $("bar").style.display = bookmark ? "" : "none";
++  document.querySelector("main").hidden = !bookmark;
+   if (!bookmark) {
+-    $("state").textContent = bookmarks.length ? "" : "No bookmarks yet. Press the star in the address bar on any page.";
+     $("picture").hidden = $("text").hidden = true;
+     return;
+   }
++  $("title").textContent = bookmark.title;
++  $("address").textContent = bookmark.url;
+   const { kept } = bookmark;
+   const web = KeptPages.canKeep(bookmark.url);
+   $("open").hidden = $("keep").hidden = !web;
+-  $("keep").textContent = kept ? "Keep again" : "Keep this page";
+-  $("asPicture").hidden = $("asText").hidden = $("remove").hidden = !kept;
++  $("keep").textContent = kept ? "Keep again" : "Keep page";
++  $("view").hidden = $("remove").hidden = !kept;
+   $("state").textContent = kept
+-    ? `Kept on ${new Date(kept.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}, ${size(kept.bytes)}${kept.short ? ". Very long page: the picture has the first part only." : ""}`
++    ? `Kept page from ${shortDate(kept.at)} · ${size(kept.bytes)}${kept.short ? ". Very long page: the picture has the first part only." : ""}`
+     : "Only the address is saved. Keep the page to see it here, also when the site is gone.";
+   showKept();
+ }
+ 
+ async function load(url) {
+   bookmarks = await KeptPages.list();
++  // Parts stay hidden until their data is there, and are shown before the list is
++  // filled: nothing appears and disappears while loading, and nothing jumps.
++  document.body.classList.toggle("empty", !bookmarks.length);
++  $("empty").hidden = !!bookmarks.length;
++  $("tools").hidden = $("list").hidden = !bookmarks.length;
+   await search();
+   select(bookmarks.find(b => b.url == url) ?? found[0] ?? null);
+ }
+@@ -218,7 +221,7 @@ $("keep").addEventListener("click", async () => {
+     }
+   } catch (e) {
+     if (current?.url == url) {
+-      $("state").textContent = "This page could not be kept. Open it, then press the star and tick “Keep the whole page”.";
++      $("state").textContent = "This page could not be kept. Open it, then press the star and tick “Keep page”.";
+     }
+   }
+   $("keep").disabled = false;

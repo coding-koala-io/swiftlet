@@ -35,10 +35,10 @@ try {
   const click = await h.call("click", { tab, ref: id ?? "e1" });
   await new Promise(r => setTimeout(r, 1500));
   const after = await h.call("page_view", { tab });
-  check("a click on a page's link to about:import leaves the AI's tab on the page", /Links/.test(after.text) && !/Copy everything from Firefox/.test(after.text), `${click.text} || ${after.text}`);
+  check("a click on a page's link to about:import leaves the AI's tab on the page", /Links/.test(after.text) && !/Passwords, bookmarks, history/.test(after.text), `${click.text} || ${after.text}`);
 
   const list = await h.call("tabs_list", {});
-  check("the person's about:import tab is not among the AI's tabs", !/about:import|Copy everything from Firefox/.test(list.text), list.text);
+  check("the person's about:import tab is not among the AI's tabs", !/about:import|Copy from Firefox/.test(list.text), list.text);
   const mine = new Set([...list.text.matchAll(/\bt\d+\b/g)].map(m => m[0]));
   let reached = [];
   for (let n = 0; n < 12; n++) {
@@ -48,7 +48,7 @@ try {
     }
     for (const [tool, args] of [["page_view", { tab: t }], ["click", { tab: t, ref: "e1" }], ["screenshot", { tab: t }]]) {
       const r = await h.call(tool, args);
-      if (!r.isError || /Copy everything from Firefox|Passwords, bookmarks/.test(r.text)) {
+      if (!r.isError || /Copy from Firefox|Passwords, bookmarks/.test(r.text)) {
         reached.push(`${tool} ${t}: ${r.text.slice(0, 120)}`);
       }
     }

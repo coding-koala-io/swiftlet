@@ -22,6 +22,22 @@
 - Sync's help links ("Don't see your device?", send tab help) open the project page.
 - The default theme no longer names Mozilla as its author.
 - Mozilla's help site and tour have no special rights in the browser any more.
+- Swiftlet's own pages look alike: the same width, type sizes, 32-pixel buttons and fields, readable
+  grey text in light and dark, the page language set, and nothing appears and disappears while they load.
+  Dates read like "28 Dec, 9:25" (the year only when it is not this year).
+- The new tab page is empty: the "Search the web" box is gone; type in the address bar, which has the
+  cursor as before.
+- How AI sees this page: **Apps on this computer** and **AI search sites**, each with one plain sentence;
+  no token count; the right title from the start; after a reload the view is made again while the page's
+  tab is open, else a plain sentence and **Back to the page**; never raw error text.
+- Check this site uses the same words in the summary and the headings, with all counts: Broken, To
+  improve, Good to know, Fine. An element shows what a visitor sees first ("Picture photo.png",
+  "Button “Send”"); the code selector is small after it and in the copied report.
+- Bookmarks page: **Open page** is the main button, Picture | Text one switch, **Keep again** and
+  **Remove kept page**; one name, "kept page", also in the star panel (**Keep page**); the size once;
+  with no bookmarks only the message; no empty gap in a narrow window.
+- about:import is called **Copy from Firefox** (title, tab and links), asks "Choose a Firefox profile.",
+  and says in one sentence when this Swiftlet is not installed.
 
 ## 0.2.0
 

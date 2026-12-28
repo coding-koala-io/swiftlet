@@ -40,7 +40,9 @@ if (!b.isRemoteBrowser) {
   const d = b.contentDocument;
   r.newtab_title = d.title;
   r.newtab_sites = d.querySelectorAll("#sites a").length;
-  r.newtab_search_box = !!d.getElementById("q");
+  // no second search box (change pagetidy): searching is done in the address bar, which has the focus
+  r.newtab_own_page = !!d.getElementById("sites") && !d.querySelector("input, form");
+  r.newtab_urlbar_focus = win.document.activeElement == win.gURLBar.inputField;
   r.newtab_principal_system = d.nodePrincipal.isSystemPrincipal;
 }
 r.urlbar_value_empty = win.gURLBar.value === "";
@@ -149,8 +151,9 @@ def main():
     c = out.get("checks") if isinstance(out.get("checks"), dict) else {}
     verdict = {
         "new tab loads": c.get("newtab_loaded") is True,
-        "lean: the light new tab (in the parent process, own search box)":
-            c.get("newtab_remoteType") == "parent" and c.get("newtab_search_box") is True,
+        "lean: the light new tab (in the parent process, own page, searching in the focused address bar)":
+            c.get("newtab_remoteType") == "parent" and c.get("newtab_own_page") is True
+            and c.get("newtab_urlbar_focus") is True,
         "home loads": c.get("home_loaded") is True,
         "settings load with their panes": c.get("settings_loaded") is True and isinstance(c.get("settings_panes"), int) and c["settings_panes"] > 0,
         "add-ons page loads": c.get("addons_loaded") is True,

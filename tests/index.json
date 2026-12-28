@@ -56,7 +56,7 @@
   {
    "id": "a.lean.smoke",
    "kind": "a",
-   "achievement": "Everyday use still works (new tab, home, settings, add-ons, bookmark, download, menus, restart) and the new tab is the light page",
+   "achievement": "Everyday use still works (new tab, home, settings, add-ons, bookmark, download, menus, restart) and the new tab is the light page (own page without a search box, the address bar has the cursor)",
    "change": "lean, polish",
    "steps": [
     {
@@ -146,7 +146,7 @@
   {
    "id": "a.polish.checks",
    "kind": "a",
-   "achievement": "New tab prepared in advance, light page, no errors for removed built-in add-ons",
+   "achievement": "New tab prepared in advance, light page without a search box, address bar focused, no errors for removed built-in add-ons",
    "change": "polish",
    "steps": [
     {
@@ -300,7 +300,7 @@
   {
    "id": "a.ai.pageview",
    "kind": "a",
-   "achievement": "AI page tools page_view and read_pages give the right main content; How AI sees this page in the AI menu shows it to the person (36 checks)",
+   "achievement": "AI page tools page_view and read_pages give the right main content; How AI sees this page in the AI menu shows it to the person; pagetidy: Apps on this computer and AI search sites, no token count, the right title from the start, no flash, the shared page look, made again after a reload and while a tab shows the page, else a plain message with Back to the page",
    "change": "aipage",
    "steps": [
     {
@@ -968,7 +968,7 @@
   {
    "id": "a.sitecheck.rules",
    "kind": "a",
-   "achievement": "Check this site: one planted fault gives exactly one finding, a good site none; robots.txt, cookies, versions and known holes are read rightly",
+   "achievement": "Check this site: one planted fault gives exactly one finding, a good site none; robots.txt, cookies, versions and known holes are read rightly; an example keeps its visible text and code selector, each cut to 200",
    "change": "sitecheck",
    "browser": false,
    "steps": [
@@ -985,7 +985,7 @@
   {
    "id": "a.sitecheck.browser",
    "kind": "a",
-   "achievement": "Check this site in the browser: AI tool and the AI menu find 17 planted faults, a clean page stays clean, a hostile page cannot fake it, nothing loaded before use, no outside address unasked",
+   "achievement": "Check this site in the browser: AI tool and the AI menu find 17 planted faults, a clean page stays clean, a hostile page cannot fake it, nothing loaded before use, no outside address unasked; pagetidy: Broken, To improve, Good to know and Fine with counts in the summary, headings and copied report, the visible text of an element before its code selector, the shared page look, no flash",
    "change": "sitecheck",
    "steps": [
     {
@@ -1019,7 +1019,7 @@
   {
    "id": "a.keptpage.browser",
    "kind": "a",
-   "achievement": "A bookmark can keep the whole page: picture of the whole length and text with links; the Bookmarks page shows it without the site, finds words inside it, keeps older bookmarks, removes copies; Cancel or removing the bookmark leaves no copy; markup stays text; web pages cannot open it; nothing loaded after a start",
+   "achievement": "A bookmark can keep the whole page: picture of the whole length and text with links; the Bookmarks page shows it without the site, finds words inside it, keeps older bookmarks, removes copies; Cancel or removing the bookmark leaves no copy; markup stays text; web pages cannot open it; nothing loaded after a start; pagetidy: one name, kept page, in the star panel and the page, Open page the main button, Picture | Text one switch, the size once, the shared page look, only the message without bookmarks, no flash or jumping button while loading, no gap in a narrow window, dates without seconds",
    "change": "keptpage",
    "steps": [
     {
@@ -1036,7 +1036,7 @@
   {
    "id": "a.import.page",
    "kind": "a",
-   "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), refuses the one Firefox holds open, copies one and all, opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how",
+   "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), refuses the one Firefox holds open, copies one and all, opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how; pagetidy: Copy from Firefox in tab and heading, Choose a Firefox profile., last use as day and month, the shared page look, no flash",
    "change": "import (and tools/pack/move.py, move.ps1, the start commands)",
    "steps": [
     {

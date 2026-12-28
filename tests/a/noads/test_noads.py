@@ -232,9 +232,10 @@ with tempfile.TemporaryDirectory(prefix="noads-", ignore_cleanup_errors=True) as
             visited = "" if url == "about:newtab" else (" && [...d.querySelectorAll('#sites a')]"
                                                         ".some(a => a.href.startsWith('http://127.0.0.1:'))")
             page[url] = wait(f, "const d = gBrowser.selectedBrowser.contentDocument;"
-                                " return d && d.getElementById('q') && d.getElementById('sites')"
+                                " return d && !d.querySelector('input, form') && d.getElementById('sites')"
                                 + visited + " ? d.documentURI : null;")
-        check("start page: about:newtab and about:home show Swiftlet's own page (search box, sites; "
+        check("start page: about:newtab and about:home show Swiftlet's own page (sites, no second search box: "
+              "the address bar searches, checked above; "
               "about:home lists the visited site)", all(page.values()), page)
 
         f.chrome("OpenBrowserWindow({private: true}); return true;")

@@ -217,7 +217,7 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
 2. In Swiftlet: **Settings > Import Data** (or **File > Import From Another Browser**, or
    **Bookmarks > Manage Bookmarks > Import Data from Another Browser**). The first choice is
    **Firefox: everything**. Click **Import**.
-3. A page lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
+3. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
    then **Open it**.
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
@@ -320,24 +320,25 @@ Without a window: `docs/HEADLESS.md`.
 
 ## Keep a whole page with a bookmark
 
-Press the star in the address bar and tick **Keep the whole page**. Swiftlet stores a picture of the
+Press the star in the address bar and tick **Keep page**. Swiftlet stores a picture of the
 whole page and its text next to the bookmark, in your profile on this computer. Menu, **Bookmarks**,
 **Bookmarks page** lists all bookmarks, shows the kept page (picture or text) also when the site is gone, and
-finds words inside kept pages. Older bookmarks: **Keep this page**. Removing the bookmark removes the
-copy. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
+finds words inside kept pages. Older bookmarks: **Keep page**; **Remove kept page** keeps the
+bookmark. Removing the bookmark removes the kept page. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
 of a very long page the picture has the first 40,000 pixels.
 
 ## How AI sees a page
 
-AI control menu > **How AI sees this page** shows the page in front as an AI app in Swiftlet gets it:
-text with links and the buttons it can press, not a picture, and how many words that is. **AI search,
-without JavaScript** asks the site for the page once more, without your cookies, and shows what is left
-for the many AI search services that do not run JavaScript. Both work with AI control turned off.
+AI control menu > **How AI sees this page** shows the page in front as **Apps on this computer** (AI
+apps you connect to Swiftlet) get it: text with links and the buttons they can press, not a picture,
+and how many words that is. **AI search sites** asks the site for the page once more, without your
+cookies, and shows what is left for AI search sites, which read the page without running its scripts.
+Both work with AI control turned off.
 
 ## Check a site
 
 AI control menu > **Check this site** opens a short report about the page in front: what is broken, what
-should be fixed and how, and what the site is built with. It looks at:
+to improve and how, and what the site is built with. It looks at:
 
 - search engines (title, description, headings, robots.txt, structured data) and AI search (is the
   text there without JavaScript, may the AI search readers in);

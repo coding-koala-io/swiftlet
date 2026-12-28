@@ -7,7 +7,8 @@
 Checks
   builtins  : no Extension.sys.mjs error for the removed built-in add-ons at start, and
               the add-on manager no longer lists them (XPIProvider change)
-  page      : the new tab page has the search box and a filled site list, without images
+  page      : the new tab page has a filled site list, without images, and no search box of its
+              own: the address bar has the focus (change pagetidy)
               (leannewtab.js/.css change), and Mozilla's custom elements script is not
               loaded into it (leannewtab.html + CustomElementsListener change)
   preload   : browser.newtab.preload is on by default, a preloaded new tab page exists
@@ -44,7 +45,8 @@ const poll = () => {
   const n = doc && doc.querySelectorAll("#sites li").length;
   if ((n && doc.readyState == "complete") || ChromeUtils.now() - t0 > 8000) {
     const r = {url: tab.linkedBrowser.currentURI.spec, remote: tab.linkedBrowser.isRemoteBrowser,
-               search: Boolean(doc && doc.getElementById("q")), sites: n || 0,
+               search: Boolean(doc && doc.querySelector("input, form")), sites: n || 0,
+               urlbar: win.document.activeElement == win.gURLBar.inputField,
                imgs: doc ? doc.querySelectorAll("img").length : -1,
                letters: doc ? doc.querySelectorAll("#sites b").length : -1,
                customElementsLoaded: Boolean(doc && doc.defaultView && doc.defaultView.MozXULElement)};
@@ -89,7 +91,7 @@ def main():
         ids = C.chrome_async(ff, ADDONS, 20)
         res["builtins"] = (not errs and ids == [None, None], {"errors": errs, "still_listed": ids})
         p = C.chrome_async(ff, PAGE, 20)
-        res["page"] = (p["url"] == "about:newtab" and p["search"] and p["sites"] > 0 and p["imgs"] == 0
+        res["page"] = (p["url"] == "about:newtab" and not p["search"] and p["urlbar"] and p["sites"] > 0 and p["imgs"] == 0
                        and p["letters"] == p["sites"] and not p["customElementsLoaded"], p)
         time.sleep(3)
         st = ff.chrome(PRELOAD)

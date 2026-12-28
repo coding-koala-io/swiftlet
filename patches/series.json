@@ -1138,11 +1138,30 @@
   "sha256": "7b4e9349b6de9f9d51a0547d8d9cd78e9f747dd14a615352838983304c36e524",
   "came_from": "leftovers (work/w31)",
   "group": "lean",
-  "purpose": "The last Mozilla and partner leftovers out: Google searches and suggestions without a channel code and Bing suggestions without a form code; Perplexity (a partner engine) not built in, a profile that had it falls back to Google; no Google Lens item; no remote-troubleshooting channel and no UITour or remote-troubleshooting permissions for Mozilla's sites; no help quick action; no About translations, Reset profile, sub-frame crash, Primary Password, PDF alt-text or error-page links to Mozilla's sites and no crash Submit report button; about:mozilla, about:credits and moz:// lead nowhere; Settings does not fetch the add-ons site's language list and has no Download more dictionaries link; Sync help links open the project page; no Mozilla author on the default theme; promotion addresses of features that are off emptied.",
+  "purpose": "The last Mozilla and partner leftovers out: Google searches and suggestions without a channel code and Bing suggestions without a form code; Perplexity (a partner engine) not built in, a profile that had it falls back to Google; no Google Lens item; no remote-troubleshooting channel and no UITour or remote-troubleshooting permissions for Mozilla's sites; no help quick action; no About translations, Reset profile, sub-frame crash, Primary Password, PDF alt-text or error-page links to Mozilla's sites and no crash Submit report button; about:mozilla and moz:// lead nowhere; Settings does not fetch the add-ons site's language list and has no Download more dictionaries link; Sync help links open the project page; no Mozilla author on the default theme; promotion addresses of features that are off emptied.",
   "achieves": "No search address names a source code; no built-in partner engine; no menu, button or page of the browser leads to Mozilla's help or developer site except developer tools, about:license and the add-on store; opening Settings contacts no add-ons site.",
   "tests": [
    "a.leftovers.check",
    "a.partner.checks"
+  ]
+ },
+ {
+  "name": "pagetidy",
+  "dir": "patches/33-pagetidy",
+  "sha256": "db1d195d245cdbc5e99fbd55ccf6a49ab867442755df8d23226388583d27c231",
+  "came_from": "pagetidy (UI review 28 Dec 2026)",
+  "group": "light",
+  "purpose": "Swiftlet's own pages tidied after the UI review of 28 Dec 2026: one shared page style (swiftletPage.css) and date style (swiftletPage.mjs) for about:aiview, about:sitecheck, about:bookmarks and about:import; the new tab page without its search box; plain names and no token count in How AI sees this page, made again after a reload; the same level words in the site check summary, headings and copied report, elements by their visible text; one name, kept page, on the Bookmarks page and in the star panel; Copy from Firefox; nothing appears and disappears while the pages load.",
+  "achieves": "The pages read alike and plainly, with no flash or jumping buttons while loading; less code and fewer strings on the new tab.",
+  "tests": [
+   "a.keptpage.browser",
+   "a.ai.pageview",
+   "a.sitecheck.browser",
+   "a.sitecheck.rules",
+   "a.import.page",
+   "a.lean.smoke",
+   "a.polish.checks",
+   "a.noads.check"
   ]
  }
 ]

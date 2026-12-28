@@ -155,7 +155,7 @@
     };
     AIControl.tools.register({
       name: "rig_person_view",
-      description: "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, go back.",
+      description: "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, reload, make it again, go back.",
       inputSchema: { type: "object", properties: { url: { type: "string" }, shot: { type: "string" } }, required: ["url"], additionalProperties: false },
       handler: async ({ url, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
@@ -172,14 +172,18 @@
         await wait(300);
         menu = await aiMenu();
         out.buttons = menu.buttons;
-        await menu.press("view-page");
         const $ = id => b.contentDocument?.getElementById(id);
+        // change pagetidy: nothing appears and disappears while it loads, the right title from the start
+        out.load = await pageCheck.watch(() => menu.press("view-page"),
+          () => (b.currentURI.spec.startsWith("about:aiview") ? b.contentDocument : null), 2500);
         await until(() => b.currentURI.spec.startsWith("about:aiview") && /\S/.test($("view")?.textContent ?? ""));
         out.menuClosed = menu.panel.state != "open";
         out.viewURL = b.currentURI.spec;
         out.title = $("title")?.textContent;
         out.facts = $("facts")?.textContent;
         out.text = $("view")?.textContent.slice(0, 3000);
+        out.style = pageCheck.style(b.contentDocument);
+        out.labels = ["app", "search"].map(id => $(id)?.textContent);
         if (shot) {
           const el = b.contentDocument.documentElement;
           const bmp = await b.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, el.clientWidth, Math.min(el.scrollHeight, 900)), 1, "white");
@@ -189,12 +193,33 @@
           await IOUtils.write(shot, Uint8Array.from(win.atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0)));
         }
         $("search").click();
-        await until(() => /^Many AI|did not answer/.test($("facts").textContent));
+        await until(() => /They get|did not answer/.test($("facts").textContent));
         out.searchFacts = $("facts").textContent;
         out.searchText = $("view").textContent.slice(0, 3000);
-        $("refresh").click();
+        const viewURL = b.currentURI.spec;
+        $("back").click();
         await until(() => b.currentURI.spec == url);
         out.back = b.currentURI.spec;
+        // a reload shows the view again; a view no longer kept is made again from a tab
+        // that shows the page, else normal text and a way back to the page
+        b.fixupAndLoadURIString(viewURL, system);
+        await until(() => b.currentURI.spec == viewURL && /\S/.test($("view")?.textContent ?? ""));
+        b.reload();
+        await wait(300);
+        await until(() => !b.webProgress.isLoadingDocument && /Story number 3 headline/.test($("view")?.textContent ?? ""));
+        out.reloaded = /Story number 3 headline/.test($("view")?.textContent ?? "");
+        const other = win.gBrowser.addTab(url, system);
+        await until(() => other.linkedBrowser.currentURI.spec == url && !other.linkedBrowser.webProgress.isLoadingDocument);
+        const forgotten = viewURL.replace(/view=\d+/, "view=99999");
+        b.fixupAndLoadURIString(forgotten, system);
+        await until(() => b.currentURI.spec == forgotten && /Story number 3 headline/.test($("view")?.textContent ?? ""));
+        out.remade = /Story number 3 headline/.test($("view")?.textContent ?? "") && !$("person").hidden;
+        win.gBrowser.removeTab(other);
+        const gone = forgotten.replace(/url=[^&]*/, `url=${encodeURIComponent(url + "?closed")}`);
+        b.fixupAndLoadURIString(gone, system);
+        await until(() => b.currentURI.spec == gone && /\S/.test($("state")?.textContent ?? ""));
+        out.notKept = { state: $("state")?.textContent, font: b.contentWindow.getComputedStyle($("state")).fontFamily,
+          stateTag: $("state")?.localName, view: $("view")?.textContent, person: !$("person").hidden, back: !$("back").hidden };
         menu = await aiMenu();
         await menu.press("manage");
         await until(() => win.gBrowser.selectedBrowser.currentURI.spec == "about:ai-control");
@@ -235,7 +260,9 @@
         menu = await aiMenu();
         out.item = menu.buttons["check-page"]?.label;
         out.off = menu.buttons["check-page"]?.off;
-        await menu.press("check-page");
+        // change pagetidy: nothing appears and disappears while the report loads
+        out.load = await pageCheck.watch(() => menu.press("check-page"),
+          () => (win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck") ? win.gBrowser.selectedBrowser.contentDocument : null), 2500);
         await until(() => win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck"));
         const report = win.gBrowser.selectedTab;
         const doc = () => report.linkedBrowser.contentDocument;
@@ -246,6 +273,11 @@
         }
         out.state = doc().getElementById("state").textContent;
         out.text = doc().body.textContent.replace(/\s+/g, " ").slice(0, 6000);
+        out.headings = [...doc().querySelectorAll("#found h2, #found summary")].map(e => e.textContent);
+        out.examples = [...doc().querySelectorAll(".examples li")].map(li => ({ first: li.firstChild?.nodeType == 3 ? li.firstChild.data : "", code: li.querySelector(".code")?.textContent ?? "" }));
+        out.style = pageCheck.style(doc());
+        const SC = ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs");
+        out.copied = SC.reportText(await SC.reportOf(/[?&]id=(\d+)/.exec(report.linkedBrowser.currentURI.spec)?.[1]));
         doc().getElementById("lookup").click();
         await until(() => /Asked about|did not answer/.test(doc().getElementById("lookupText").textContent));
         out.afterLookup = doc().getElementById("found").textContent.replace(/\s+/g, " ").slice(0, 3000) + doc().getElementById("lookupText").textContent;
