@@ -3,7 +3,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 // "Check this site" in the real browser, over the real helper: a page with
 // planted faults, a clean page, a page that fights back, the person's menu
-// item and report, and a stand-in for osv.dev. No outside address is asked.
+// item and the developer tools' Site check, and a stand-in for osv.dev. No outside address is asked.
 // Exit code = number of failures.
 import fs from "node:fs";
 import http from "node:http";
@@ -106,17 +106,22 @@ try {
   const personReply = await personSteps(h, "rig_sitecheck_person", { url: `${L}/bad`, other: "about:blank", ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) });
   if (!personReply.startsWith("{")) console.log(personReply, h.err.slice(-1500), fs.existsSync(b.out ?? "") ? fs.readFileSync(b.out, "utf8").slice(-1500) : "");
   const person = JSON.parse(personReply);
-  check("menu: the item is there, and off on pages that are not web pages", person.item == "Check this site" && person.offElsewhere === true, JSON.stringify({ ...person, text: "" }).slice(-600));
-  check("menu: the report opens and names the faults", /broken, \d+ to improve/.test(person.state ?? "") && /The page has no title/.test(person.text) && /Pictures without a text/.test(person.text) && /jQuery 3\.4\.1/.test(person.text), JSON.stringify(person));
+  // change devtools: Site check in the AI menu opens the developer tools' Site check for the same tab
+  check("menu: the item is there, also on pages that are not web pages (the tool says itself why there is nothing)", person.item == "Site check" && person.offElsewhere === false, JSON.stringify({ ...person, text: "" }).slice(-600));
+  check("menu: the developer tools' Site check opens in the same tab and names the faults", person.sameTabs === true && /\d+ broken/.test(person.state ?? "") && /The page has no title/.test(person.text) && /Pictures without a text/.test(person.text) && /jQuery 3\.4\.1/.test(person.text), JSON.stringify({ ...person, copied: "" }).slice(0, 1500));
   check("report: known holes button works", /CVE-2020-11022/.test(person.afterLookup ?? ""), person.afterLookup);
   check("report: no error in the browser", person.errors.length == 0, person.errors.join(" | "));
-  // change pagetidy
-  const counts = /^(\d+) broken, (\d+) to improve, (\d+) good to know, (\d+) fine\./.exec(person.state ?? "");
-  const want = counts ? ["Broken", "To improve", "Good to know", "Fine"].map((w, i) => `${w} (${counts[i + 1]})`).filter(h => !/\(0\)/.test(h)) : [];
-  check("report: the same words in the summary and the headings, all counts", !!counts && JSON.stringify(person.headings) == JSON.stringify(want), JSON.stringify([person.state, person.headings]));
+  const titles = (person.topics ?? []).map(t => t[0]);
+  const order = ["Search engines (SEO)", "AI answers (GEO, AEO)", "Speed", "Accessibility", "Security (headers, known holes)", "Built with"];
+  check("report: by topic, in the order people look for them, with the words they search for", titles.length >= 5 && JSON.stringify(titles) == JSON.stringify(order.filter(o => titles.includes(o))) && ["Search engines (SEO)", "AI answers (GEO, AEO)", "Accessibility", "Security (headers, known holes)", "Built with"].every(o => titles.includes(o)), JSON.stringify(person.topics));
+  const rank = { broken: 0, fix: 1, info: 2, fine: 3 };
+  check("report: problems first inside each topic", (person.levels ?? []).length > 0 && person.levels.every(l => l.every((v, i) => !i || rank[l[i - 1]] <= rank[v])), JSON.stringify(person.levels));
+  // change pagetidy: the same level words in the summary, the topic counts and the copied report
+  const counted = (person.topics ?? []).filter(t => t[0] != "Built with").map(t => t[1]);
+  check("report: a count per topic in the level words; topics with something to repair are open", counted.length >= 5 && counted.every(c => /^(\d+ (broken|to improve|good to know|fine))( · \d+ (broken|to improve|good to know|fine))*$|^no findings$/.test(c)) && (person.topics ?? []).every(t => t[2] == /broken|to improve/.test(t[1])), JSON.stringify(person.topics));
   check("report: an element shows what a visitor sees first, the code selector small after it", (person.examples ?? []).some(e => e.first == "Picture a.png" && /img/.test(e.code)) && (person.examples ?? []).some(e => /^Text “Pale text here”/.test(e.first) && e.code), JSON.stringify(person.examples));
-  check("copied report: the same words and counts, the visible text with the code selector", /## To improve \(\d+\)/.test(person.copied ?? "") && /Picture a\.png \(img/.test(person.copied ?? "") && !/Should fix/.test(person.copied ?? ""), (person.copied ?? "").slice(0, 900));
-  check("report: the shared page look, nothing appears and disappears while it loads", Array.isArray(person.style) && person.style.length == 0 && person.load?.flashes.length == 0 && person.load?.moves.length == 0, JSON.stringify([person.style, person.load]));
+  check("copied report: the same topics and level words, the visible text with the code selector", /## Search engines \(SEO\)/.test(person.copied ?? "") && /- Broken: The page has no title/.test(person.copied ?? "") && /Picture a\.png \(img/.test(person.copied ?? "") && !/Should fix/.test(person.copied ?? ""), (person.copied ?? "").slice(0, 900));
+  check("report: when the page changes it says so and offers Check again", person.changed == "The page changed since this check. Check again", person.changed);
 } catch (e) {
   check("the test ran to its end", false, e.stack);
 } finally {

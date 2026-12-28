@@ -1,5 +1,18 @@
 # Changes
 
+## 0.4.0
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.3.0.
+
+- **Site check** and **AI view** are now two tabs of the developer tools (F12), right after
+  Network, with their own pictures, in light and dark. The same two words open that tab from the
+  right-click menu (after Inspect), main menu > More tools, the menu bar's Browser Tools and the AI
+  control menu. Site check groups its findings by topic (search engines, AI answers, speed,
+  accessibility, security, built with) with a count per topic, and says when the page changed. The
+  report tab and the kept "How AI sees this page" tab are gone; nothing of the two is loaded before
+  one is opened.
+- The AI control menu while paused no longer lists every AI app to connect when one is connected.
+
 ## 0.3.0
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.2.1.

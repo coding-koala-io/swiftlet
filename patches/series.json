@@ -1304,5 +1304,20 @@
     "refit": "2026-12-28 16:22"
    }
   ]
+ },
+ {
+  "name": "devtools",
+  "dir": "patches/39-devtools",
+  "sha256": "5f7e7acb9017508c35af4b030143a8423ec15f7003f5ae394e5af51757ff36ae",
+  "came_from": "devtools (Site check and AI view in F12, 28 Dec 2026)",
+  "group": "ai",
+  "purpose": "Site check and AI view as two tabs of the developer tools (F12), opened the same way from the right-click menu, More tools, the menu bar and the AI control menu",
+  "achieves": "The two page tools sit where developers look for them, next to Network, with their own icons; one way of opening them; nothing runs before a tool is opened",
+  "tests": [
+   "a.devtools.tools",
+   "a.ai.pageview",
+   "a.sitecheck.browser",
+   "a.ai.menu"
+  ]
  }
 ]

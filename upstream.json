@@ -227,6 +227,7 @@
    "browser/themes/shared/privatebrowsing/favicon.svg": "5596531f5b25dcfa3162920ef46ac10609e39a5d7678672ef391652c88cca112",
    "browser/themes/shared/sanitizeDialog_v2.css": "48e44e0dadef963d4aa8929aff6bd97d8dc6ff12b2b43ea622e06fed7647bc99",
    "config/milestone.txt": "32ff9f4cde625cfb49581248dd4615471866d2cb0c51b9ebd1bf5f8104b3dbef",
+   "devtools/client/definitions.js": "523c8ff369b87a99fc6486403552a08f75079c999fee49cd22d04fa753a9280b",
    "devtools/client/locales/en-US/aboutdebugging.ftl": "60f11a32f94bcb5b45c891fe4b6de254e9eafe8bf7aa08c3d50d7760c0b88111",
    "devtools/client/locales/en-US/application.ftl": "1b4b1ff54236787a3aac8d4a396faf562f4243860fcb6e5bc75b66b7409fbe64",
    "devtools/client/locales/en-US/jsonview.properties": "c4de794462ddc71fa83aab1d442849dcc78ea9f60ed96d8d7bf73dfeac7b8bb2",

@@ -111,21 +111,17 @@ try {
   check("sleeping tab: saved text with its age, tab not woken", slept?.pending && still?.pending && /saved text of view v\d+, \d+ s old/.test(asleep.text) && /Paragraph 3 of/.test(asleep.text), asleep.text.slice(0, 240));
   await h.call("tab_close", { tab: lTab });
   await h.call("tab_close", { tab: otherTab });
-  // The person's view, from the AI control menu.
+  // The person's view: AI view in the AI control menu opens the developer tools' AI view (change devtools).
   const pv = jp(await personSteps(h, "rig_person_view", { url: `${L}/portal`, ...(process.env.SHOT ? { shot: process.env.SHOT } : {}) }));
   const say = JSON.stringify(pv);
-  check("AI menu: How AI sees this page is there, and off where there is no web page", pv?.buttons?.["view-page"]?.label == "How AI sees this page" && pv.buttons["view-page"].off === false && pv.elsewhere?.["view-page"]?.off === true, say.slice(0, 600));
-  check("AI menu: it shows the page's text and closes the menu", /^about:aiview\?view=/.test(pv?.viewURL) && pv?.menuClosed && pv?.title == "How AI sees this page" && /Story number 3 headline/.test(pv?.text), say.slice(0, 900));
-  check("the view says what the AI gets (words, links)", /not a picture: [\d,]+ words, [\d,]+ links?/.test(pv?.facts ?? ""), pv?.facts);
+  check("AI menu: AI view is there with the developer tools' picture, on every page (the tool says itself what it cannot show)", pv?.buttons?.["view-page"]?.label == "AI view" && pv.buttons["view-page"].off === false && pv.elsewhere?.["view-page"]?.off === false && pv.icons?.includes("chrome://browser/content/aicontrol/devtools/tool-aiview.svg"), say.slice(0, 600));
+  check("AI menu: it opens the AI view of the developer tools for the same tab, shows the page's text and closes the menu", pv?.opened && pv.url == `${L}/portal` && pv.menuClosed && pv.title == "AI view" && /Story number 3 headline/.test(pv.text), say.slice(0, 900));
+  check("the view says what the AI gets (words, links) and its size", /not a picture: [\d,]+ words, [\d,]+ links?, .*; [\d.,]+ (bytes|kB) of text\./.test(pv?.facts ?? ""), pv?.facts);
   check("the view without JavaScript is asked from the site", /^AI search sites read the page without running its scripts/.test(pv?.searchFacts ?? "") && /They get/.test(pv?.searchFacts ?? "") && /\S/.test(pv?.searchText ?? ""), pv?.searchFacts);
   // change pagetidy
-  check("plain names: Apps on this computer, AI search sites; no token count", pv?.labels?.join() == "Apps on this computer,AI search sites" && !/token/i.test((pv?.facts ?? "") + (pv?.searchFacts ?? "")), say.slice(0, 600));
-  check("the right title from the start, nothing appears and disappears while it loads", pv?.load?.titles?.join() == "How AI sees this page" && pv.load.flashes.length == 0 && pv.load.moves.length == 0, JSON.stringify(pv?.load));
-  check("page language, main area and the shared page look", Array.isArray(pv?.style) && pv.style.length == 0, JSON.stringify(pv?.style));
-  check("after a reload the view is there again", pv?.reloaded === true, say.slice(-600));
-  check("a view no longer kept is made again while a tab shows the page", pv?.remade === true, say.slice(-600));
-  check("a view no longer kept, page not open: normal text, a way back, no error text", /no longer kept/.test(pv?.notKept?.state ?? "") && pv.notKept.stateTag == "p" && !/monospace/.test(pv.notKept.font) && !pv.notKept.view && !pv.notKept.person && pv.notKept.back && !/Error|error:|undefined/.test(pv.notKept.state), JSON.stringify(pv?.notKept));
-  check("Back to the page goes back", pv?.back == `${L}/portal`, pv?.back);
+  check("plain names: Apps on this computer, AI search sites; no token count", pv?.labels?.join() == "Apps on this computer,AI search sites (without scripts)" && !/token/i.test((pv?.facts ?? "") + (pv?.searchFacts ?? "")), say.slice(0, 600));
+  check("after a reload the view is made again, the apps' text first", pv?.reloaded === true, say.slice(-600));
+  check("a page that is not a web page: it says so plainly, no text, no switch", /^AI view works on web pages \(http and https\)\. This tab shows about:robots/.test(pv?.notWeb?.text ?? "") && !pv.notWeb.view && !pv.notWeb.buttons, JSON.stringify(pv?.notWeb));
   check("AI menu: AI settings opens the settings page", pv?.manage == "about:ai-control", pv?.manage);
   check("the old address bar button and main menu item are gone", pv?.oldPlaces?.length === 0, say.slice(-200));
   // Tool descriptions: the cheap tool for reading is named in both.

@@ -26,7 +26,7 @@ question were placed back where they were open.
 **1. Connect it with one click.** The AI control button lists the AI apps on your computer. It is off
 until you turn it on.
 
-![The AI control menu: a Connect button for each AI app, How AI sees this page, Check this site, AI settings](docs/images/ai-menu.png)
+![The AI control menu: a Connect button for each AI app, Site check, AI view, AI settings](docs/images/ai-menu.png)
 
 **2. It works in its own tab.** Here it filled in a checkout form. The purple frame and the bar at the
 top show that an AI is at work; **Stop** ends it at once. AI tabs have their own cookies, so
@@ -44,17 +44,19 @@ answered the question, so the payment was not done. What the AI typed is not sto
 
 ![The list What the AI did, with the payment marked Not done: no answer](docs/images/ai-activity.png)
 
-### See a page the way an AI sees it
+### See a page the way an AI sees it: AI view
 
-Text with links and buttons instead of a picture, and how long it is.
+Text with links and buttons instead of a picture, and how long it is. A tab of the developer tools
+(F12), next to Network.
 
-![How AI sees this page: a brewing guide as plain text, 122 words](docs/images/ai-view.png)
+![AI view in the developer tools: a shop page as plain text, 81 words, 564 bytes](docs/images/ai-view.png)
 
-### Check a site
+### Check a site: Site check
 
-What is broken, what to improve and how: search engines, AI search, accessibility, security and speed.
+What is broken, what to improve and how, by topic: search engines, AI answers, speed, accessibility,
+security and what the site is built with. Also a tab of the developer tools.
 
-![A site check report: 0 broken, 5 to improve, 8 good to know, 6 fine](docs/images/site-check.png)
+![Site check in the developer tools: 5 to improve, 8 good to know, 6 fine, grouped by topic](docs/images/site-check.png)
 
 ### Keep a whole page with a bookmark
 
@@ -330,24 +332,40 @@ finds words inside kept pages. Older bookmarks: **Keep page**; **Remove kept pag
 bookmark. Removing the bookmark removes the kept page. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
 of a very long page the picture has the first 40,000 pixels.
 
-## How AI sees a page
+## Site check and AI view (developer tools)
 
-AI control menu > **How AI sees this page** shows the page in front as **Apps on this computer** (AI
-apps you connect to Swiftlet) get it: text with links and the buttons they can press, not a picture,
-and how many words that is. **AI search sites** asks the site for the page once more, without your
+Both are tabs of the developer tools, right after **Network**, and work on the tab the tools belong
+to. Open them with F12 and the tab, or with the same two words in four places, which all open that
+tab for the page in front:
+
+- right-click on the page, after **Inspect**;
+- main menu > **More tools**, after **Web Developer Tools** (and the menu bar's **Tools > Browser Tools**);
+- the AI control menu, under **This page**.
+
+Nothing of them is loaded before one of the two tabs is opened. On a page that is not a web page
+(http or https) they say so. When the page changes, AI view is made again; Site check keeps its
+report, says the page changed and offers **Check again**. Both work with AI control turned off.
+
+### AI view
+
+**AI view** shows the page in front as **Apps on this computer** (AI apps you connect to Swiftlet)
+get it: text with links and the buttons they can press, not a picture, how many words that is and
+its size. **AI search sites (without scripts)** asks the site for the page once more, without your
 cookies, and shows what is left for AI search sites, which read the page without running its scripts.
-Both work with AI control turned off.
 
-## Check a site
+### Site check
 
-AI control menu > **Check this site** opens a short report about the page in front: what is broken, what
-to improve and how, and what the site is built with. It looks at:
+**Site check** checks the page in front: what is broken, what to improve and how, grouped by topic
+with a count per topic and problems first, and what the site is built with. **Copy report** copies it
+as text. It looks at:
 
-- search engines (title, description, headings, robots.txt, structured data) and AI search (is the
-  text there without JavaScript, may the AI search readers in);
-- accessibility, with axe-core, the checker Lighthouse uses too;
-- security headers, cookies (names only), certificate and unencrypted parts;
-- speed (largest part drawn, first answer, weight).
+- **Search engines (SEO)**: title, description, headings, robots.txt, structured data;
+- **AI answers (GEO, AEO)**: is the text there without JavaScript, may the AI search readers in;
+- **Speed**: largest part drawn, first answer, weight;
+- **Accessibility**, with axe-core, the checker Lighthouse uses too;
+- **Security (headers, known holes)**: security headers, cookies (names only), certificate and
+  unencrypted parts;
+- **Built with**: the technology and versions it found.
 
 An AI app has the same check as the tool `check_site`. Nothing of it is loaded before the first
 check. It asks only the site itself (the page again without your cookies, robots.txt, sitemap.xml,

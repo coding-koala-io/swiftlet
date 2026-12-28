@@ -178,6 +178,24 @@
         },
       });
     };
+    // The developer tools' tab a tool opened in, once it is ready (change devtools).
+    const toolTab = async (tab, id) => {
+      const wait = ms => new Promise(r => setTimeoutFn(r, ms));
+      const { require } = ChromeUtils.importESModule("resource://devtools/shared/loader/Loader.sys.mjs");
+      let tb = null;
+      for (let i = 0; i < 100; i++) {
+        if (Cu.isESModuleLoaded("resource://devtools/shared/loader/Loader.sys.mjs")) {
+          tb = require("devtools/client/framework/devtools").gDevTools.getToolboxForTab(tab);
+          if (tb?.currentToolId == id && tb.getPanel(id)) break;
+        }
+        await wait(100);
+      }
+      return tb?.getPanel(id) ? { toolbox: tb, doc: tb.getPanel(id).panelWin.document, win: tb.getPanel(id).panelWin } : null;
+    };
+    const closeTools = async tab => {
+      const { require } = ChromeUtils.importESModule("resource://devtools/shared/loader/Loader.sys.mjs");
+      await require("devtools/client/framework/devtools").gDevTools.closeToolboxForTab(tab);
+    };
     const personViewSteps = async ({ url, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
         const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
@@ -193,54 +211,38 @@
         await wait(300);
         menu = await aiMenu();
         out.buttons = menu.buttons;
-        const $ = id => b.contentDocument?.getElementById(id);
-        // change pagetidy: nothing appears and disappears while it loads, the right title from the start
-        out.load = await pageCheck.watch(() => menu.press("view-page"),
-          () => (b.currentURI.spec.startsWith("about:aiview") ? b.contentDocument : null), 2500);
-        await until(() => b.currentURI.spec.startsWith("about:aiview") && /\S/.test($("view")?.textContent ?? ""));
+        out.icons = [...menu.view.querySelectorAll('moz-button[data-action$="-page"]')].map(x => x.getAttribute("iconsrc"));
+        await menu.press("view-page");
+        const tool = await toolTab(t, "aiview");
         out.menuClosed = menu.panel.state != "open";
-        out.viewURL = b.currentURI.spec;
-        out.title = $("title")?.textContent;
+        out.opened = !!tool;
+        const $ = id => tool?.doc.getElementById(id);
+        await until(() => /\S/.test($("view")?.textContent ?? ""));
+        out.title = tool?.doc.title;
+        out.url = win.gBrowser.selectedBrowser.currentURI.spec;
         out.facts = $("facts")?.textContent;
         out.text = $("view")?.textContent.slice(0, 3000);
-        out.style = pageCheck.style(b.contentDocument);
         out.labels = ["app", "search"].map(id => $(id)?.textContent);
         if (shot) {
-          const el = b.contentDocument.documentElement;
-          const bmp = await b.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, el.clientWidth, Math.min(el.scrollHeight, 900)), 1, "white");
-          const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-          c.width = bmp.width; c.height = bmp.height;
-          c.getContext("2d").drawImage(bmp, 0, 0);
+          const el = tool.doc.documentElement;
+          const c = tool.doc.createElement("canvas");
+          c.width = el.clientWidth; c.height = el.clientHeight;
+          c.getContext("2d").drawWindow(tool.win, 0, 0, c.width, c.height, "white");
           await IOUtils.write(shot, Uint8Array.from(win.atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0)));
         }
         $("search").click();
         await until(() => /They get|did not answer/.test($("facts").textContent));
         out.searchFacts = $("facts").textContent;
         out.searchText = $("view").textContent.slice(0, 3000);
-        const viewURL = b.currentURI.spec;
-        $("back").click();
-        await until(() => b.currentURI.spec == url);
-        out.back = b.currentURI.spec;
-        // a reload shows the view again; a view no longer kept is made again from a tab
-        // that shows the page, else normal text and a way back to the page
-        b.fixupAndLoadURIString(viewURL, system);
-        await until(() => b.currentURI.spec == viewURL && /\S/.test($("view")?.textContent ?? ""));
+        // the page changes: the view is made again for it, the apps' text first
         b.reload();
         await wait(300);
-        await until(() => !b.webProgress.isLoadingDocument && /Story number 3 headline/.test($("view")?.textContent ?? ""));
+        await until(() => !b.webProgress.isLoadingDocument && $("app").getAttribute("aria-pressed") == "true" && /Story number 3 headline/.test($("view")?.textContent ?? ""));
         out.reloaded = /Story number 3 headline/.test($("view")?.textContent ?? "");
-        const other = win.gBrowser.addTab(url, system);
-        await until(() => other.linkedBrowser.currentURI.spec == url && !other.linkedBrowser.webProgress.isLoadingDocument);
-        const forgotten = viewURL.replace(/view=\d+/, "view=99999");
-        b.fixupAndLoadURIString(forgotten, system);
-        await until(() => b.currentURI.spec == forgotten && /Story number 3 headline/.test($("view")?.textContent ?? ""));
-        out.remade = /Story number 3 headline/.test($("view")?.textContent ?? "") && !$("person").hidden;
-        win.gBrowser.removeTab(other);
-        const gone = forgotten.replace(/url=[^&]*/, `url=${encodeURIComponent(url + "?closed")}`);
-        b.fixupAndLoadURIString(gone, system);
-        await until(() => b.currentURI.spec == gone && /\S/.test($("state")?.textContent ?? ""));
-        out.notKept = { state: $("state")?.textContent, font: b.contentWindow.getComputedStyle($("state")).fontFamily,
-          stateTag: $("state")?.localName, view: $("view")?.textContent, person: !$("person").hidden, back: !$("back").hidden };
+        b.fixupAndLoadURIString("about:robots", system);
+        await until(() => /works on web pages/.test($("empty")?.textContent ?? ""));
+        out.notWeb = { text: $("empty")?.textContent, view: $("view")?.textContent, buttons: !$("app").hidden };
+        await closeTools(t);
         menu = await aiMenu();
         await menu.press("manage");
         await until(() => win.gBrowser.selectedBrowser.currentURI.spec == "about:ai-control");
@@ -250,7 +252,7 @@
         out.oldPlaces = ["ai-view-button", "appMenu-check-site-button"].filter(id => win.document.getElementById(id));
         return JSON.stringify(out);
       } catch (e) { return JSON.stringify({ error: `${e} ${e.stack ?? ""}`.slice(0, 600) }); } };
-    personRig("rig_person_view", "Rig: open a normal tab at url, choose How AI sees this page in the AI menu, return both views, reload, make it again, go back.",
+    personRig("rig_person_view", "Rig: open a normal tab at url, choose AI view in the AI menu, return both views from the developer tools, reload, go to a page that is not a web page.",
       { type: "object", properties: { url: { type: "string" }, shot: { type: "string" } }, required: ["url"], additionalProperties: false }, personViewSteps);
     const checkModules = ["SiteCheck", "Rules", "Technology"].map(n => `moz-src:///browser/components/aicontrol/sitecheck/${n}.sys.mjs`);
     AIControl.tools.register({
@@ -259,13 +261,13 @@
       inputSchema: { type: "object", additionalProperties: false },
       handler: async () => checkModules.filter(m => Cu.isESModuleLoaded(m)).join() || "none",
     });
-    personRig("rig_sitecheck_person", "Rig: open url, choose Check this site in the AI menu, read the report, press the known-holes button.",
+    personRig("rig_sitecheck_person", "Rig: open url, choose Site check in the AI menu, read the report in the developer tools, press the known-holes button.",
       { type: "object", properties: { url: { type: "string" }, other: { type: "string" }, shot: { type: "string" } }, required: ["url", "other"], additionalProperties: false },
       async ({ url, other, shot }) => { try {
         const wait = ms => new Promise(r => setTimeoutFn(r, ms));
         const until = async test => { for (let i = 0; i < 100 && !test(); i++) await wait(100); return test(); };
         const out = { errors: [] };
-        const listener = { observe(m) { if (m instanceof Ci.nsIScriptError && !(m.flags & 1) && /sitecheck|SiteCheck/i.test(m.sourceName + m.errorMessage)) out.errors.push(m.errorMessage); } };
+        const listener = { observe(m) { if (m instanceof Ci.nsIScriptError && !(m.flags & 1) && /sitecheck|SiteCheck|aicontrol\/devtools/i.test(m.sourceName + m.errorMessage)) out.errors.push(m.errorMessage); } };
         Services.console.registerListener(listener);
         const system = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
         const t = win.gBrowser.addTab(other, system);
@@ -280,36 +282,37 @@
         menu = await aiMenu();
         out.item = menu.buttons["check-page"]?.label;
         out.off = menu.buttons["check-page"]?.off;
-        // change pagetidy: nothing appears and disappears while the report loads
-        out.load = await pageCheck.watch(() => menu.press("check-page"),
-          () => (win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck") ? win.gBrowser.selectedBrowser.contentDocument : null), 2500);
-        await until(() => win.gBrowser.selectedBrowser.currentURI.spec.startsWith("about:sitecheck"));
-        const report = win.gBrowser.selectedTab;
-        const doc = () => report.linkedBrowser.contentDocument;
-        await until(() => /\d+ broken|Nothing to fix|could not|no longer/.test(doc()?.getElementById("state")?.textContent ?? ""));
-        if (!doc()) {
-          const all = Services.console.getMessageArray().map(m => String(m.message ?? m)).filter(m => /check|Panel/i.test(m)).slice(-4);
-          return JSON.stringify({ ...out, errors: ["the report did not open", ...win.gBrowser.tabs.map(x => `${x.linkedBrowser.currentURI.spec} ${x.linkedBrowser.remoteType}`), ...all] });
+        const tabs = win.gBrowser.tabs.length;
+        await menu.press("check-page");
+        const tool = await toolTab(t, "sitecheck");
+        out.sameTabs = win.gBrowser.tabs.length == tabs && win.gBrowser.selectedTab == t;
+        if (!tool) {
+          return JSON.stringify({ ...out, errors: ["the Site check tab did not open", ...out.errors] });
         }
+        const doc = () => tool.doc;
+        await until(() => /\d+ (broken|to improve|good to know|fine)|could not|nothing found/.test(doc().getElementById("state")?.textContent + doc().getElementById("empty")?.textContent));
         out.state = doc().getElementById("state").textContent;
         out.text = doc().body.textContent.replace(/\s+/g, " ").slice(0, 6000);
-        out.headings = [...doc().querySelectorAll("#found h2, #found summary")].map(e => e.textContent);
+        out.topics = [...doc().querySelectorAll("#found .topic > summary")].map(s => [s.querySelector(".title").textContent, s.querySelector(".count").textContent, s.parentNode.open]);
+        out.levels = [...doc().querySelectorAll("#found .topic")].map(box => [...box.querySelectorAll(".finding")].map(f => f.dataset.level));
         out.examples = [...doc().querySelectorAll(".examples li")].map(li => ({ first: li.firstChild?.nodeType == 3 ? li.firstChild.data : "", code: li.querySelector(".code")?.textContent ?? "" }));
-        out.style = pageCheck.style(doc());
         const SC = ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs");
-        out.copied = SC.reportText(await SC.reportOf(/[?&]id=(\d+)/.exec(report.linkedBrowser.currentURI.spec)?.[1]));
+        out.copied = SC.reportText(tool.win.swiftletTool.report);
         doc().getElementById("lookup").click();
-        await until(() => /Asked about|did not answer/.test(doc().getElementById("lookupText").textContent));
-        out.afterLookup = doc().getElementById("found").textContent.replace(/\s+/g, " ").slice(0, 3000) + doc().getElementById("lookupText").textContent;
+        await until(() => /Asked about|did not answer/.test(doc().getElementById("lookupText")?.textContent ?? ""));
+        out.afterLookup = doc().getElementById("found").textContent.replace(/\s+/g, " ").slice(0, 3000);
+        // the page changes: the report says so and offers Check again
+        t.linkedBrowser.reload();
+        await until(() => !doc().getElementById("changed").hidden);
+        out.changed = !doc().getElementById("changed").hidden && doc().getElementById("changed").textContent.replace(/\s+/g, " ").trim();
         if (shot) {
           const el = doc().documentElement;
-          const bmp = await report.linkedBrowser.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, el.clientWidth, Math.min(el.scrollHeight, 2600)), 1, "white");
-          const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-          c.width = bmp.width; c.height = bmp.height;
-          c.getContext("2d").drawImage(bmp, 0, 0);
+          const c = doc().createElement("canvas");
+          c.width = el.clientWidth; c.height = el.clientHeight;
+          c.getContext("2d").drawWindow(tool.win, 0, 0, c.width, c.height, "white");
           await IOUtils.write(shot, Uint8Array.from(win.atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0)));
         }
-        win.gBrowser.removeTab(report);
+        await closeTools(t);
         win.gBrowser.removeTab(t);
         Services.console.unregisterListener(listener);
         return JSON.stringify(out);

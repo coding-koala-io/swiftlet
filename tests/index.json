@@ -1258,6 +1258,22 @@
    "provesLoss": "Build of this copy without the change (work/build, 28 Dec 2026): 60 of 182 fail, exit 1"
   },
   {
+   "id": "a.devtools.tools",
+   "kind": "a",
+   "achievement": "Site check and AI view as two tabs of the developer tools, light and dark, headless, local pages: nothing loaded at start or when F12 opens with the Console; both tabs right after Network with their own 16 px pictures; the same two words after Inspect in the right-click menu, in More tools, Browser Tools and the AI control menu, each opening the tab for the page's own tab; Site check by topic (SEO, AI answers, speed, accessibility, security, built with), problems first, a count per topic, says when the page changed and checks again; AI view shows the text and its size and is made again; plain sentence on pages that are not web pages; developer tools' colours, readable; old about:sitecheck gone, about:aiview?tab=N kept",
+   "change": "devtools",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/devtools/test_devtools.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ]
+  },
+  {
    "id": "a.pagesflat.look",
    "kind": "a",
    "achievement": "Flat built-in pages, windows and dialogs in light and dark: no corner over 4 px (site pictures and radio buttons aside), no multicoloured drawing, no promotion text, the current item not a solid accent fill, text at least 12 px with contrast at least 4.5:1, no link to a Mozilla page but the add-on store and Sync; Settings open on General, Account and sync not first",

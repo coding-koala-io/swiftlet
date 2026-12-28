@@ -1,0 +1,1586 @@
+diff --git a/browser/base/content/browser-context.js b/browser/base/content/browser-context.js
+index dd93a9b60ed750420e08152c66f40893b0a61c3f..84c314dc08e3204c62a4ef2baeba074dff441457 100644
+--- a/browser/base/content/browser-context.js
++++ b/browser/base/content/browser-context.js
+@@ -264,6 +264,13 @@ document.addEventListener(
+         case "context-inspect":
+           gContextMenu.inspectNode();
+           break;
++        case "context-sitecheck":
++          gContextMenu.openSwiftletTool("sitecheck");
++          break;
++        case "context-aiview":
++          gContextMenu.openSwiftletTool("aiview");
++          break;
++
+         case "context-media-eme-learnmore":
+           gContextMenu.drmLearnMore(event);
+           break;
+diff --git a/browser/base/content/nsContextMenu.sys.mjs b/browser/base/content/nsContextMenu.sys.mjs
+index 639b89bd80e0ebf7addce3c5973017785d13ae6b..ddd1224514f5b6d440477bd532ded6accdf4afda 100644
+--- a/browser/base/content/nsContextMenu.sys.mjs
++++ b/browser/base/content/nsContextMenu.sys.mjs
+@@ -896,6 +896,7 @@ export class nsContextMenu {
+     this.showItem("context-inspect", showInspect);
+ 
+     this.showItem("context-inspect-a11y", showInspectA11Y);
++    this.showSwiftletTools(showInspect);
+ 
+     // View video depends on not having a standalone video.
+     this.showItem(
+@@ -1514,6 +1515,39 @@ export class nsContextMenu {
+     );
+   }
+ 
++  /**
++   * Swiftlet: "Site check" and "AI view" right after Inspect, wherever Inspect
++   * is shown; each opens its tab of the developer tools for this page
++   * (browser/components/aicontrol/devtools). Made at the first right-click.
++   */
++  showSwiftletTools(show) {
++    let inspect = this.document.getElementById("context-inspect");
++    let after = inspect;
++    for (let [id, label] of [
++      ["context-sitecheck", "Site check"],
++      ["context-aiview", "AI view"],
++    ]) {
++      let item = this.document.getElementById(id);
++      if (!item) {
++        item = this.document.createXULElement("menuitem");
++        item.id = id;
++        item.setAttribute("label", label);
++        after.after(item);
++      }
++      after = item;
++      this.showItem(id, show);
++    }
++  }
++
++  openSwiftletTool(toolId) {
++    ChromeUtils.importESModule(
++      "moz-src:///browser/components/aicontrol/devtools/Panels.sys.mjs"
++    )
++      .openTool(this.window, toolId, "ContextMenu")
++      .catch(console.error);
++  }
++
++
+   _openLinkInParameters(extra) {
+     let params = {
+       charset: this.contentData.charSet,
+diff --git a/browser/components/aicontrol/devtools/Panels.sys.mjs b/browser/components/aicontrol/devtools/Panels.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f0d9aaeea0004d8c9b85b6b44b634b906e8dabe
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/Panels.sys.mjs
+@@ -0,0 +1,112 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * "Site check" and "AI view": two tabs of the developer tools (F12), registered
++ * in devtools/client/definitions.js like Firefox's own. Each works on the page
++ * of the toolbox's own tab. This module is loaded when one of the two is first
++ * opened (from its toolbox tab, the right-click menu, More tools, the menu bar
++ * or the AI control menu), never at start.
++ */
++
++const PROGRESS = Ci.nsIWebProgress;
++
++/**
++ * One toolbox tab: its document (setup/aboutSiteCheck.html or devtools/aiView.html) gets the page's
++ * browser and is told when the page changes and when the tab is shown again.
++ */
++export class SwiftletToolPanel {
++  #browser = null;
++  #changed = false;
++  #listener = null;
++
++  constructor(panelWin, toolbox, id) {
++    this.panelWin = panelWin;
++    this.toolbox = toolbox;
++    this.id = id;
++    this.onSelect = this.onSelect.bind(this);
++  }
++
++  async open() {
++    this.#browser = this.toolbox.commands.descriptorFront.localTab?.linkedBrowser ?? null;
++    const view = this.panelWin.swiftletTool;
++    if (this.#browser) {
++      // Only the top page of this tab, only while the tool is open.
++      this.#listener = {
++        QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
++        onLocationChange: (webProgress, request, location, flags) => {
++          if (webProgress?.isTopLevel && !(flags & PROGRESS.LOCATION_CHANGE_SAME_DOCUMENT)) {
++            this.#tell("left");
++          }
++        },
++        onStateChange: (webProgress, request, flags) => {
++          if (
++            webProgress?.isTopLevel &&
++            flags & Ci.nsIWebProgressListener.STATE_STOP &&
++            flags & Ci.nsIWebProgressListener.STATE_IS_WINDOW
++          ) {
++            this.#tell("loaded");
++          }
++        },
++        onProgressChange() {},
++        onStatusChange() {},
++        onSecurityChange() {},
++        onContentBlockingEvent() {},
++      };
++      this.#browser.addProgressListener(this.#listener, PROGRESS.NOTIFY_LOCATION | PROGRESS.NOTIFY_STATE_WINDOW);
++    }
++    this.toolbox.on("select", this.onSelect);
++    view.start({ browser: () => this.#browser, shown: () => this.toolbox.currentToolId == this.id });
++    return this;
++  }
++
++  /** The page changed: a shown tool hears it now, a hidden one when it is shown again. */
++  #tell(what) {
++    if (this.toolbox?.currentToolId == this.id) {
++      this.panelWin?.swiftletTool.pageChanged(what);
++    } else if (what == "loaded") {
++      this.#changed = true;
++    }
++  }
++
++  onSelect(id) {
++    if (id == this.id && this.#changed) {
++      this.#changed = false;
++      this.panelWin?.swiftletTool.pageChanged("loaded");
++    }
++  }
++
++  destroy() {
++    if (this.#listener) {
++      try {
++        this.#browser?.removeProgressListener(this.#listener);
++      } catch (e) {
++        // the tab is already gone
++      }
++    }
++    this.toolbox?.off("select", this.onSelect);
++    this.#listener = this.#browser = null;
++    this.panelWin = this.toolbox = null;
++    this.emit?.("destroyed");
++  }
++}
++
++/**
++ * Open one of the two tools on the page in front, in the developer tools
++ * (opened if needed): the one way from every menu.
++ *
++ * @param {Window} win A browser window.
++ * @param {string} toolId "sitecheck" or "aiview".
++ * @param {string} reason How it was opened, as the developer tools name it.
++ */
++export async function openTool(win, toolId, reason = "SystemMenu") {
++  const { DevToolsShim } = ChromeUtils.importESModule("chrome://devtools-startup/content/DevToolsShim.sys.mjs");
++  if (!DevToolsShim.isEnabled()) {
++    return;
++  }
++  DevToolsShim.initDevTools(reason);
++  const { require } = ChromeUtils.importESModule("resource://devtools/shared/loader/Loader.sys.mjs");
++  const { gDevTools } = require("devtools/client/framework/devtools");
++  await gDevTools.showToolboxForTab(win.gBrowser.selectedTab, { toolId });
++}
+diff --git a/browser/components/aicontrol/devtools/aiView.html b/browser/components/aicontrol/devtools/aiView.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..7214a7fdf012bdaf3eccec226ff968b2cc598eb9
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/aiView.html
+@@ -0,0 +1,40 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++
++<!doctype html>
++<html lang="en" dir="ltr">
++  <head>
++    <meta charset="utf-8" />
++    <meta
++      http-equiv="Content-Security-Policy"
++      content="default-src chrome: resource:; script-src chrome: resource:; style-src chrome: resource: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++    />
++    <title>AI view</title>
++    <link rel="stylesheet" href="chrome://browser/content/aicontrol/devtools/panel.css" />
++    <style>
++      #facts { padding: 6px 8px; border-bottom: 1px solid var(--theme-splitter-color); margin: 0; }
++      #facts:empty { display: none; }
++      pre {
++        margin: 0; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere;
++        font-family: var(--monospace-font-family, monospace); font-size: var(--theme-code-font-size, 11px); line-height: 1.6;
++      }
++      .ref { color: var(--theme-highlight-blue, var(--theme-link-color)); }
++      .h { font-weight: 600; color: var(--theme-highlight-purple, inherit); }
++    </style>
++    <script src="chrome://devtools/content/shared/theme-switching.js"></script>
++    <script type="module" src="chrome://browser/content/aicontrol/devtools/aiView.mjs"></script>
++  </head>
++  <body class="theme-body">
++    <div class="devtools-toolbar" role="toolbar" aria-label="Who reads the page">
++      <button id="app" class="devtools-button devtools-togglebutton" aria-pressed="true" hidden>Apps on this computer</button>
++      <button id="search" class="devtools-button devtools-togglebutton" aria-pressed="false" hidden>AI search sites (without scripts)</button>
++      <span id="state" class="status" role="status"></span>
++    </div>
++    <main>
++      <p id="empty" class="empty"></p>
++      <p id="facts" role="status"></p>
++      <pre id="view"></pre>
++    </main>
++  </body>
++</html>
+diff --git a/browser/components/aicontrol/devtools/aiView.mjs b/browser/components/aicontrol/devtools/aiView.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b82ca124605a142155a23fbd3a958eab1790b6c
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/aiView.mjs
+@@ -0,0 +1,119 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The developer tools' AI view: the text an AI app reads of the page of the
++ * toolbox's tab, its size, and what a reader without scripts gets (one
++ * request to the site, no cookies). Made again when the page changes.
++ * devtools/Panels.sys.mjs starts it.
++ */
++
++import { controlsOf, count, linksOf, showLines, size, wordsOf } from "chrome://browser/content/aicontrol/setup/textView.mjs";
++
++const { readPageText, viewWithoutScripts } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
++);
++
++const $ = id => document.getElementById(id);
++const SEARCH = "AI search sites read the page without running its scripts and without your sign-in.";
++let host = null;
++let view = null;
++let plain = null;
++let run = 0;
++
++function press(id) {
++  for (const button of ["app", "search"]) {
++    $(button).setAttribute("aria-pressed", button == id);
++  }
++}
++
++function nothing(text) {
++  view = plain = null;
++  $("app").hidden = $("search").hidden = true;
++  $("state").textContent = "";
++  $("facts").textContent = "";
++  $("view").textContent = "";
++  $("empty").textContent = text;
++}
++
++function showApp() {
++  press("app");
++  const { lines } = view;
++  $("facts").textContent =
++    `Apps on this computer that you connect to Swiftlet get this text, not a picture: ${count(wordsOf(lines), "word", "words")}, ${count(linksOf(lines), "link", "links")}, ${count(controlsOf(lines), "button or field", "buttons and fields")}; ${size(lines)} of text.`;
++  showLines($("view"), lines.join("\n") || "(no text)");
++}
++
++async function showSearch() {
++  press("search");
++  const mine = run;
++  $("view").textContent = "";
++  $("facts").textContent = `${SEARCH} Asking the site for the page in the same way…`;
++  try {
++    plain ??= await viewWithoutScripts(view.url);
++  } catch (e) {
++    if (mine == run) {
++      $("facts").textContent = `${SEARCH} The site did not answer such a reader, so they get nothing.`;
++    }
++    return;
++  }
++  if (mine != run || $("search").getAttribute("aria-pressed") != "true") {
++    return;
++  }
++  const got = plain.lines;
++  $("facts").textContent = got.length
++    ? `${SEARCH} They get ${count(wordsOf(got), "word", "words")} (${size(got)}); apps on this computer get ${wordsOf(view.lines).toLocaleString()}.`
++    : `${SEARCH} They get no text from this page.`;
++  showLines($("view"), got.join("\n") || "(no text)");
++}
++
++/** Read the page of the toolbox's tab again. */
++async function render() {
++  const mine = ++run;
++  const browser = host?.browser();
++  const uri = browser?.currentURI;
++  if (!browser || !["http", "https"].includes(uri?.scheme)) {
++    nothing(`AI view works on web pages (http and https). This tab shows ${uri?.spec || "no page"}, so there is no page text to show.`);
++    return;
++  }
++  if (browser.webProgress?.isLoadingDocument) {
++    nothing("Waiting for the page to finish loading…");
++    return;
++  }
++  try {
++    const { lines } = await readPageText(browser);
++    if (mine != run) {
++      return;
++    }
++    view = { url: uri.spec, lines };
++    plain = null;
++  } catch (e) {
++    if (mine == run) {
++      nothing("The page could not be read. It may still be loading.");
++    }
++    return;
++  }
++  $("empty").textContent = "";
++  $("state").textContent = uri.spec;
++  $("state").title = uri.spec;
++  $("app").hidden = $("search").hidden = false;
++  // Always the apps' text first: the site is asked again only on a click.
++  showApp();
++}
++
++$("app").addEventListener("click", () => view && showApp());
++$("search").addEventListener("click", () => view && showSearch());
++
++window.swiftletTool = {
++  start(h) {
++    host = h;
++    render();
++  },
++  /** The page changed: shown again once it has loaded. */
++  pageChanged(what) {
++    if (what == "loaded") {
++      render();
++    }
++  },
++};
+diff --git a/browser/components/aicontrol/devtools/panel.css b/browser/components/aicontrol/devtools/panel.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..d523f8b1eba323d1da393cc22e0afa60957e6f16
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/panel.css
+@@ -0,0 +1,93 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* Site check and AI view in the developer tools: one toolbar on top, the
++ * report below, in the developer tools' own colours, light and dark
++ * (theme-switching.js loads them). Flat: no corners, no shadows. */
++
++:root {
++  height: 100%;
++}
++
++body {
++  display: flex;
++  flex-direction: column;
++  height: 100%;
++  margin: 0;
++  background: var(--theme-body-background);
++  color: var(--theme-body-color);
++  font: message-box;
++  font-size: var(--theme-body-font-size);
++}
++
++.devtools-toolbar {
++  display: flex;
++  align-items: center;
++  gap: 2px;
++  flex: none;
++  background: var(--theme-toolbar-background);
++  border-color: var(--theme-splitter-color);
++}
++
++.devtools-toolbar .status {
++  flex: 1;
++  min-width: 0;
++  padding-inline: 6px;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.devtools-toolbar .address {
++  color: var(--theme-text-color-alt);
++}
++
++.devtools-separator {
++  align-self: stretch;
++  margin: 5px 2px;
++  border-inline-start: 1px solid var(--theme-splitter-color);
++}
++
++/* the page changed: one plain line with its next step */
++.changed {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  flex: none;
++  padding: 4px 8px;
++  background: var(--theme-warning-background);
++  color: var(--theme-warning-color);
++  border-bottom: 1px solid var(--theme-splitter-color);
++}
++
++.changed[hidden] {
++  display: none;
++}
++
++main {
++  flex: 1;
++  overflow: auto;
++  font-size: 12px;
++  line-height: 1.5;
++}
++
++/* why there is nothing to show, and short notes */
++.empty {
++  margin: 0;
++  padding: 16px 12px;
++  color: var(--theme-text-color-alt);
++}
++
++.empty:empty {
++  display: none;
++}
++
++button {
++  font: inherit;
++}
++
++a,
++.link {
++  color: var(--theme-link-color);
++}
+diff --git a/browser/components/aicontrol/devtools/tool-aiview.svg b/browser/components/aicontrol/devtools/tool-aiview.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..4479cc8f9ad249935c6ac155c32515e1ffedc222
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/tool-aiview.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill #0c0c0d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M.75 8S3.5 3.25 8 3.25 15.25 8 15.25 8 12.5 12.75 8 12.75.75 8 .75 8z"/>
++  <path d="M8 5.5 8.7 7.3 10.5 8 8.7 8.7 8 10.5 7.3 8.7 5.5 8 7.3 7.3z" fill="context-fill #0c0c0d" stroke-width="1"/>
++</svg>
+diff --git a/browser/components/aicontrol/devtools/tool-sitecheck.svg b/browser/components/aicontrol/devtools/tool-sitecheck.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1b2c6123b3a8376822ed757b21c719a14ac4c46
+--- /dev/null
++++ b/browser/components/aicontrol/devtools/tool-sitecheck.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill #0c0c0d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="7" cy="7" r="5.25"/>
++  <path d="m10.75 10.75 3.75 3.75M4.75 7.25l1.5 1.5 3-3"/>
++</svg>
+diff --git a/browser/components/aicontrol/jar.mn b/browser/components/aicontrol/jar.mn
+index 416ec7638a4fa27131325e4e0b81857fe0f8e385..f371cdc3c18964a4c2d1b12c92147057dfc00f3d 100644
+--- a/browser/components/aicontrol/jar.mn
++++ b/browser/components/aicontrol/jar.mn
+@@ -14,5 +14,11 @@ browser.jar:
+     content/browser/aicontrol/setup/aboutAIControl.css   (setup/aboutAIControl.css)
+     content/browser/aicontrol/setup/aboutAIView.html     (setup/aboutAIView.html)
+     content/browser/aicontrol/setup/aboutAIView.mjs      (setup/aboutAIView.mjs)
++    content/browser/aicontrol/setup/textView.mjs         (setup/textView.mjs)
++    content/browser/aicontrol/devtools/panel.css         (devtools/panel.css)
+     content/browser/aicontrol/setup/aboutSiteCheck.html  (setup/aboutSiteCheck.html)
+     content/browser/aicontrol/setup/aboutSiteCheck.mjs   (setup/aboutSiteCheck.mjs)
++    content/browser/aicontrol/devtools/aiView.html       (devtools/aiView.html)
++    content/browser/aicontrol/devtools/aiView.mjs        (devtools/aiView.mjs)
++    content/browser/aicontrol/devtools/tool-sitecheck.svg (devtools/tool-sitecheck.svg)
++    content/browser/aicontrol/devtools/tool-aiview.svg   (devtools/tool-aiview.svg)
+diff --git a/browser/components/aicontrol/moz.build b/browser/components/aicontrol/moz.build
+index 1fb48402dabc51a86eaf1231bda9cdfcdc93611b..d8ab47812d6d9ca88c6a225a82b0a4eb1ad5e20e 100644
+--- a/browser/components/aicontrol/moz.build
++++ b/browser/components/aicontrol/moz.build
+@@ -10,6 +10,7 @@ MOZ_SRC_FILES += [
+     "ApprovalPrompt.sys.mjs",
+     "Clients.sys.mjs",
+     "ConfirmPrompt.sys.mjs",
++    "devtools/Panels.sys.mjs",
+     "FileAccess.sys.mjs",
+     "Guard.sys.mjs",
+     "HttpGuard.sys.mjs",
+diff --git a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+index 368452125f2df2fc544a9458dc7ee06feb9cb897..2094e3001b6fdcd45583dd08844887de692fb6b6 100644
+--- a/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
++++ b/browser/components/aicontrol/setup/AboutAIControl.sys.mjs
+@@ -78,11 +78,10 @@ export function registerAboutAIControl() {
+   }
+   registrar.registerFactory(CLASS_ID, "about:ai-control", CONTRACT, Factory);
+   registerAboutAIView(registrar);
+-  registerAboutSiteCheck(registrar);
+   return true;
+ }
+ 
+-// about:aiview: the person's copy of the AI's text view of an AI tab
++// about:aiview?tab=N: the person's copy of the AI's text view of an AI tab
+ // (tools/pageview.sys.mjs), same flags as about:ai-control.
+ const VIEW_PAGE_URL = "chrome://browser/content/aicontrol/setup/aboutAIView.html";
+ const VIEW_CLASS_ID = Components.ID("{3c8b2f4e-7d1a-4f6b-9e2c-5a7d0b1c9e44}");
+@@ -106,27 +105,3 @@ function registerAboutAIView(registrar) {
+     createInstance: iid => AboutAIViewModule.QueryInterface(iid),
+   });
+ }
+-
+-// about:sitecheck: the report of "Check this site" (sitecheck/), same flags as
+-// about:ai-control.
+-const CHECK_PAGE_URL = "chrome://browser/content/aicontrol/setup/aboutSiteCheck.html";
+-const CHECK_CLASS_ID = Components.ID("{14767e7d-3185-43ce-a2f1-9430bcc611b1}");
+-const AboutSiteCheckModule = {
+-  ...AboutAIViewModule,
+-  getChromeURI: () => Services.io.newURI(CHECK_PAGE_URL),
+-  newChannel(uri, loadInfo) {
+-    const channel = Services.io.newChannelFromURIWithLoadInfo(Services.io.newURI(CHECK_PAGE_URL), loadInfo);
+-    channel.originalURI = uri;
+-    return channel;
+-  },
+-};
+-
+-function registerAboutSiteCheck(registrar) {
+-  if (registrar.isCIDRegistered(CHECK_CLASS_ID)) {
+-    return;
+-  }
+-  registrar.registerFactory(CHECK_CLASS_ID, "about:sitecheck", "@mozilla.org/network/protocol/about;1?what=sitecheck", {
+-    QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
+-    createInstance: iid => AboutSiteCheckModule.QueryInterface(iid),
+-  });
+-}
+diff --git a/browser/components/aicontrol/setup/aboutAIView.html b/browser/components/aicontrol/setup/aboutAIView.html
+index 7cbdb2eb340cea25899a1831c709f26c1b198e7e..e4074d59678e40f745a9d559e8d1ed212698e56c 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.html
++++ b/browser/components/aicontrol/setup/aboutAIView.html
+@@ -12,15 +12,10 @@
+     />
+     <meta name="color-scheme" content="light dark" />
+     <meta name="viewport" content="width=device-width" />
+-    <title>How AI sees this page</title>
++    <title>AI view: AI tabs</title>
+     <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+     <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
+     <style>
+-      #address { margin: 0.25rem 0 0; overflow-wrap: anywhere; }
+-      #back { margin-top: 1rem; }
+-      #state:empty { display: none; }
+-      #who { margin-top: 1.5rem; }
+-      #facts { margin: 0.75rem 0 1rem; }
+       pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9em; line-height: 1.5; margin: 0; }
+       .ref { background: color-mix(in srgb, AccentColor 18%, transparent); border-radius: 3px; }
+       .h { font-weight: 600; }
+@@ -31,17 +26,7 @@
+   </head>
+   <body>
+     <main>
+-      <h1 id="title">How AI sees this page</h1>
+-      <p id="address" class="quiet" hidden></p>
+-      <p id="state" role="status"></p>
+-      <button id="back" hidden>Back to the page</button>
+-      <div id="person" hidden>
+-        <div id="who" class="switch" role="group" aria-label="Who reads the page">
+-          <button id="app" aria-pressed="true">Apps on this computer</button>
+-          <button id="search" aria-pressed="false">AI search sites</button>
+-        </div>
+-        <p id="facts" role="status"></p>
+-      </div>
++      <h1 id="title">AI tabs</h1>
+       <div id="aitabs" hidden>
+         <p>The text an AI app gets for one of its tabs. [eN] are the element numbers it clicks and types with.</p>
+         <p class="row">
+diff --git a/browser/components/aicontrol/setup/aboutAIView.mjs b/browser/components/aicontrol/setup/aboutAIView.mjs
+index 4c7f9244deca1f75b2dbf5fc45536b9997c6a8e1..90017c63cdfdb23b520bf3c9ff3545569a0cc417 100644
+--- a/browser/components/aicontrol/setup/aboutAIView.mjs
++++ b/browser/components/aicontrol/setup/aboutAIView.mjs
+@@ -3,121 +3,24 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ /**
+- * about:aiview?view=N&url=U: how AI sees the person's page (the AI control
+- * menu, tools/pageview.sys.mjs). about:aiview?tab=t3: the AI's text view of
+- * an AI tab (viewText). Page text is put on screen with textContent only.
++ * about:aiview?tab=t3: the AI's text view of one of its own tabs, the same
++ * text the AI gets with page_view (tools/pageview.sys.mjs viewText). The
++ * person's own page is in the developer tools' AI view (devtools/aiView.mjs).
+  * Parts stay hidden until their data is there, so nothing flashes.
+  */
+ 
++import { showLines } from "chrome://browser/content/aicontrol/setup/textView.mjs";
++
+ const { AgentSession } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/tools/AgentSession.sys.mjs"
+ );
+-const { personView, remakePersonView, viewText, viewWithoutScripts } = ChromeUtils.importESModule(
++const { viewText } = ChromeUtils.importESModule(
+   "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
+ );
+ 
+ const $ = id => document.getElementById(id);
+ const params = new URLSearchParams(location.search);
+ 
+-function showLines(text) {
+-  const pre = $("view");
+-  pre.textContent = "";
+-  for (const line of text.split("\n")) {
+-    const row = document.createElement("div");
+-    if (/^#{1,6} /.test(line)) {
+-      row.className = "h";
+-    }
+-    for (const [i, part] of line.split(/(\[e\d+\])/).entries()) {
+-      if (i % 2) {
+-        const span = document.createElement("span");
+-        span.className = "ref";
+-        span.textContent = part;
+-        row.append(span);
+-      } else {
+-        row.append(part.replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
+-      }
+-    }
+-    pre.append(row);
+-  }
+-}
+-
+-/** Words of a text view, without link addresses and marks. */
+-const wordsOf = lines =>
+-  lines.join(" ").replace(/\]\([^)]*\)/g, "]").match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.length ?? 0;
+-const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|radio|searchbox|slider|spinbutton|switch|textbox) "/;
+-const count = (n, one, many) => `${n.toLocaleString()} ${n == 1 ? one : many}`;
+-const SEARCH = "AI search sites read the page without running its scripts and without your sign-in.";
+-
+-/** Back to the page: the tab's previous page, else the page's address. */
+-function backTo(url) {
+-  const browser = window.browsingContext.embedderElement;
+-  if (browser?.canGoBack) {
+-    history.back();
+-  } else if (/^https?:/.test(url ?? "")) {
+-    browser?.fixupAndLoadURIString(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+-  }
+-}
+-
+-/** The person's own page: how apps on this computer see it, and how AI search sites do. */
+-async function renderPersonView() {
+-  const url = params.get("url");
+-  let view = personView(params.get("view"));
+-  if (!view && url) {
+-    // not kept any more (a restart, or newer views): made again when a tab still shows the page
+-    view = personView(await remakePersonView(url));
+-  }
+-  $("back").addEventListener("click", () => backTo(view?.url ?? url));
+-  $("back").hidden = !window.browsingContext.embedderElement?.canGoBack && !/^https?:/.test(view?.url ?? url ?? "");
+-  if (!view) {
+-    $("address").textContent = url ?? "";
+-    $("address").hidden = !url;
+-    $("state").textContent =
+-      "This view was made earlier and is no longer kept. Go back to the page and choose “How AI sees this page” in the AI menu again.";
+-    return;
+-  }
+-  $("address").textContent = view.url;
+-  $("address").hidden = false;
+-  const words = wordsOf(view.lines);
+-  let plain = null;
+-
+-  function press(id) {
+-    for (const button of ["app", "search"]) {
+-      $(button).setAttribute("aria-pressed", button == id);
+-    }
+-  }
+-  function showApp() {
+-    press("app");
+-    const links = view.lines.reduce((n, line) => n + (line.match(/\]\([^)]+\)/g)?.length ?? 0), 0);
+-    const controls = view.lines.filter(line => CONTROL.test(line)).length;
+-    $("facts").textContent =
+-      `Apps on this computer that you connect to Swiftlet get this text, not a picture: ${count(words, "word", "words")}, ${count(links, "link", "links")}, ${count(controls, "button or field", "buttons and fields")}.`;
+-    showLines(view.lines.join("\n") || "(no text)");
+-  }
+-  async function showSearch() {
+-    press("search");
+-    $("view").textContent = "";
+-    $("facts").textContent = `${SEARCH} Asking the site for the page in the same way…`;
+-    try {
+-      plain ??= await viewWithoutScripts(view.url);
+-    } catch (e) {
+-      $("facts").textContent = `${SEARCH} The site did not answer such a reader, so they get nothing.`;
+-      return;
+-    }
+-    if ($("search").getAttribute("aria-pressed") != "true") {
+-      return;
+-    }
+-    const got = wordsOf(plain.lines);
+-    $("facts").textContent = plain.lines.length
+-      ? `${SEARCH} They get ${count(got, "word", "words")}; apps on this computer get ${words.toLocaleString()}.`
+-      : `${SEARCH} They get no text from this page.`;
+-    showLines(plain.lines.join("\n") || "(no text)");
+-  }
+-  $("app").addEventListener("click", showApp);
+-  $("search").addEventListener("click", showSearch);
+-  showApp();
+-  $("person").hidden = false;
+-}
+-
+ /** The AI's own tabs: the same text view the AI gets with page_view. */
+ async function renderAITabs() {
+   const session = AgentSession.current;
+@@ -149,17 +52,13 @@ async function renderAITabs() {
+       { human: true }
+     );
+     $("head").textContent = [entry.browser.currentURI?.spec, ...head].join("\n");
+-    showLines(body);
++    showLines($("view"), body);
+   } catch (e) {
+     $("head").textContent = "This tab could not be read. It may be closed or still loading: pick it again.";
+   }
+   $("aitabs").hidden = false;
+ }
+ 
+-if (params.has("view")) {
+-  renderPersonView();
+-} else {
+-  $("again").addEventListener("click", renderAITabs);
+-  $("all").addEventListener("change", renderAITabs);
+-  renderAITabs();
+-}
++$("again").addEventListener("click", renderAITabs);
++$("all").addEventListener("change", renderAITabs);
++renderAITabs();
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.html b/browser/components/aicontrol/setup/aboutSiteCheck.html
+index 581625526a5b4760ef50e507e19802b88c95cfe1..971165654075fa9a52a217c7b43669b06d13642c 100644
+--- a/browser/components/aicontrol/setup/aboutSiteCheck.html
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.html
+@@ -2,56 +2,74 @@
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ 
++<!-- The developer tools' Site check (devtools/Panels.sys.mjs). The file keeps
++   - the name of the about:sitecheck page it was before. -->
++
+ <!doctype html>
+-<html lang="en">
++<html lang="en" dir="ltr">
+   <head>
+     <meta charset="utf-8" />
+     <meta
+       http-equiv="Content-Security-Policy"
+-      content="default-src chrome:; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
++      content="default-src chrome: resource:; script-src chrome: resource:; style-src chrome: resource: 'unsafe-inline'; img-src chrome:; object-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+     />
+-    <meta name="color-scheme" content="light dark" />
+-    <meta name="viewport" content="width=device-width" />
+     <title>Site check</title>
+-    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+-    <link rel="stylesheet" href="chrome://browser/content/swiftletPage.css" />
++    <link rel="stylesheet" href="chrome://browser/content/aicontrol/devtools/panel.css" />
+     <style>
+-      /* one line kept for the address, so the status below does not jump when it arrives */
+-      #address { margin: 0.25rem 0 0; min-height: 1.5em; overflow-wrap: anywhere; }
+-      #state { margin: 1rem 0; }
+-      ul { list-style: none; margin: 0; padding: 0; }
+-      .finding { padding: 0.75rem 0; border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
++      .topic { border-bottom: 1px solid var(--theme-splitter-color); }
++      .topic > summary {
++        display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; cursor: default;
++        background: var(--theme-toolbar-background); font-weight: 600;
++      }
++      .topic > summary:hover { background: var(--theme-toolbar-hover); }
++      /* the developer tools' own twisty: right when closed, down when open */
++      .topic > summary::before {
++        content: ""; flex: none; align-self: center; width: 10px; height: 10px;
++        background: url("chrome://devtools/skin/images/arrow.svg") center / 10px no-repeat;
++        -moz-context-properties: fill; color: var(--theme-icon-dimmed-color); fill: currentColor;
++        transform: rotate(-90deg);
++      }
++      .topic > summary:dir(rtl)::before { transform: rotate(90deg); }
++      .topic[open] > summary::before { transform: none; }
++
++      .count { font-weight: normal; color: var(--theme-text-color-alt); }
++      .topic ul { list-style: none; margin: 0; padding: 0; }
++      .finding { display: grid; grid-template-columns: 6.5em 1fr; gap: 0 8px; padding: 4px 8px; border-top: 1px solid var(--theme-splitter-color); }
+       .finding p { margin: 0; }
+-      .name { font-weight: 600; }
+-      .examples { margin-top: 0.25rem; font-size: 0.9em; }
++      .finding > :not(.level) { grid-column: 2; }
++      .level { grid-row: 1; font-weight: 600; }
++      [data-level="broken"] > .level { color: var(--theme-error-color); }
++      [data-level="fix"] > .level { color: var(--theme-warning-color); }
++      [data-level="info"] > .level { color: var(--theme-text-color-alt); font-weight: normal; }
++      /* the developer tools' green is 4.47:1 on white: one step darker in light */
++      [data-level="fine"] > .level { color: light-dark(#047a00, var(--theme-highlight-green)); font-weight: normal; }
++
++      .examples { color: var(--theme-text-color-alt); }
+       .examples li { overflow-wrap: anywhere; }
+-      .code { display: block; font-family: monospace; font-size: 0.85em; }
+-      details { margin-top: 2rem; }
+-      summary { font-size: 1.125rem; font-weight: 600; cursor: pointer; padding-bottom: 0.5rem; }
+-      #built { margin-top: 0.5rem; }
+-      #lookupBox { margin-top: 1rem; }
++      .code { display: block; font-family: var(--monospace-font-family, monospace); font-size: 11px; }
++      .built li { padding: 2px 8px; border-top: 1px solid var(--theme-splitter-color); overflow-wrap: anywhere; }
++      .holes { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-top: 1px solid var(--theme-splitter-color); color: var(--theme-text-color-alt); }
++      .holes .devtools-button { flex: none; }
++      .note { margin: 0; padding: 6px 8px; border-bottom: 1px solid var(--theme-splitter-color); }
++      .note[hidden] { display: none; }
+     </style>
++    <script src="chrome://devtools/content/shared/theme-switching.js"></script>
+     <script type="module" src="chrome://browser/content/aicontrol/setup/aboutSiteCheck.mjs"></script>
+   </head>
+-  <body>
++  <body class="theme-body">
++    <div class="devtools-toolbar" role="toolbar">
++      <button id="again" class="devtools-button" hidden>Check again</button>
++      <button id="copy" class="devtools-button" hidden>Copy report</button>
++      <span id="state" class="status" role="status"></span>
++    </div>
++    <div id="changed" class="changed" hidden>
++      <span>The page changed since this check.</span>
++      <button id="changedAgain" class="devtools-button">Check again</button>
++    </div>
+     <main>
+-      <h1>Site check</h1>
+-      <p id="address" class="quiet"></p>
+-      <p id="state" role="status">Checking the page and its server…</p>
+-      <p id="note" hidden></p>
+-      <div id="actions" class="row" hidden>
+-        <button id="copy">Copy report</button>
+-        <button id="again">Check again</button>
+-      </div>
++      <p id="empty" class="empty"></p>
++      <p id="note" class="note" hidden></p>
+       <div id="found"></div>
+-      <section id="tech" hidden>
+-        <h2>Built with</h2>
+-        <p id="built"></p>
+-        <div id="lookupBox">
+-          <button id="lookup">Look up known security holes</button>
+-          <p id="lookupText" class="quiet">Sends only the library names and versions above to osv.dev, a public list run by Google.</p>
+-        </div>
+-      </section>
+     </main>
+   </body>
+ </html>
+diff --git a/browser/components/aicontrol/setup/aboutSiteCheck.mjs b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+index 239e6833eaaf0392713beda32d4d4b8de22b7245..426d048e7114bd13079a230deacd6273eb28fc6b 100644
+--- a/browser/components/aicontrol/setup/aboutSiteCheck.mjs
++++ b/browser/components/aicontrol/setup/aboutSiteCheck.mjs
+@@ -3,21 +3,20 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ /**
+- * about:sitecheck?id=N: the report of "Check this site" for a person. The
+- * report is kept in sitecheck/SiteCheck.sys.mjs; page text is put on screen
+- * with textContent only.
++ * The developer tools' Site check: the report of sitecheck/SiteCheck.sys.mjs
++ * for the page of the toolbox's tab, by topic, problems first. Page text is
++ * put on screen with textContent only. devtools/Panels.sys.mjs starts it.
++ * (The file keeps the name of the about:sitecheck page it was before.)
+  */
+ 
+-const { again, lookUpHoles, reportOf, reportText, LEVEL_NAMES, SiteCheckError } = ChromeUtils.importESModule(
+-  "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs"
+-);
+-const { AREAS } = ChromeUtils.importESModule(
+-  "moz-src:///browser/components/aicontrol/sitecheck/Rules.sys.mjs"
+-);
++const { BUILT_WITH, LEVEL_NAMES, SiteCheckError, TOPICS, builtWith, checkSite, lookUpHoles, reportText, topicFindings } =
++  ChromeUtils.importESModule("moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs");
+ 
+ const $ = id => document.getElementById(id);
+-const id = new URLSearchParams(location.search).get("id");
++let host = null;
+ let report = null;
++let run = 0;
++let waiting = false;
+ 
+ function element(tag, className, text) {
+   const el = document.createElement(tag);
+@@ -42,105 +41,172 @@ function example(e) {
+   return item;
+ }
+ 
+-function findingList(findings) {
+-  const list = element("ul");
+-  for (const f of findings) {
+-    const row = element("li", "finding");
+-    row.dataset.id = f.id;
+-    const head = element("p");
+-    head.append(element("span", "name", f.title), element("span", "quiet", ` · ${AREAS[f.area]}`));
+-    row.append(head);
+-    if (f.fix) {
+-      row.append(element("p", "", f.fix));
+-    }
+-    if (f.examples.length) {
+-      const examples = element("ul", "examples quiet");
+-      examples.append(...f.examples.map(example));
+-      row.append(examples);
+-    }
+-    list.append(row);
++function findingRow(f) {
++  const row = element("li", "finding");
++  row.dataset.id = f.id;
++  row.dataset.level = f.level;
++  row.append(element("span", "level", LEVEL_NAMES[f.level]), element("p", "name", f.title));
++  if (f.fix) {
++    row.append(element("p", "", f.fix));
+   }
+-  return list;
++  if (f.examples.length) {
++    const examples = element("ul", "examples");
++    examples.append(...f.examples.map(example));
++    row.append(examples);
++  }
++  return row;
++}
++
++/** "1 broken · 2 to improve · 4 fine": the levels a topic has, worst first. */
++function countsOf(list) {
++  return Object.entries(LEVEL_NAMES)
++    .map(([level, name]) => [list.filter(f => f.level == level).length, name.toLowerCase()])
++    .filter(([n]) => n)
++    .map(([n, name]) => `${n} ${name}`)
++    .join(" · ");
++}
++
++function topic(title, area, children, counts, open) {
++  const box = element("details", "topic");
++  box.dataset.area = area;
++  // Topics with something to repair are open; the rest are one click away.
++  box.open = open;
++  const summary = element("summary");
++  summary.append(element("span", "title", title), element("span", "count", counts));
++  box.append(summary, ...children);
++  return box;
++}
++
++function holesBox() {
++  const box = element("div", "holes");
++  const button = element("button", "devtools-button", "Look up known security holes");
++  button.id = "lookup";
++  const text = element("span", "", "Sends only the library names and versions to osv.dev, a public list run by Google.");
++  text.id = "lookupText";
++  if (report.holes) {
++    const { asked, failed, found } = report.holes;
++    text.textContent = failed == asked
++      ? "osv.dev did not answer. Try again later."
++      : `Asked about ${asked} librar${asked == 1 ? "y" : "ies"}: ${found ? `${found} with known holes, listed above` : "no known holes"}${failed ? `; ${failed} without an answer` : ""}.`;
++    button.disabled = !failed;
++  }
++  button.addEventListener("click", async () => {
++    button.disabled = true;
++    const mine = report;
++    await lookUpHoles(mine);
++    if (mine == report) {
++      show();
++    }
++  });
++  box.append(button, text);
++  return box;
+ }
+ 
+ function show() {
+-  const level = name => report.findings.filter(f => f.level == name);
+-  $("address").textContent = report.url;
+-  document.title = `Site check: ${new URL(report.url).host}`;
+-  const counts = Object.keys(LEVEL_NAMES).map(name => `${level(name).length} ${LEVEL_NAMES[name].toLowerCase()}`);
+-  $("state").textContent =
+-    `${counts.join(", ")}.` +
+-    (level("broken").length || level("fix").length ? "" : " Nothing to fix was found; that does not prove the site is safe.");
++  const bad = list => list.some(f => f.level == "broken" || f.level == "fix");
++  $("state").textContent = `${report.url} · ${countsOf(report.findings) || "nothing found"}`;
++  $("state").title = report.url;
+   $("note").textContent = report.note;
+   $("note").hidden = !report.note;
+-  $("actions").hidden = false;
++  $("empty").textContent = bad(report.findings) ? "" : "Nothing to repair was found; that does not prove the site is safe.";
++  $("again").hidden = $("copy").hidden = false;
+   const found = $("found");
+   found.textContent = "";
+-  for (const [name, title] of Object.entries(LEVEL_NAMES)) {
+-    const list = level(name);
+-    if (!list.length) {
+-      continue;
++  for (const { area, title } of TOPICS) {
++    const list = topicFindings(report, area);
++    const children = [];
++    if (list.length) {
++      const ul = element("ul");
++      ul.append(...list.map(findingRow));
++      children.push(ul);
++    }
++    if (area == "security" && report.technology.libraries.length) {
++      children.push(holesBox());
+     }
+-    const heading = `${title} (${list.length})`;
+-    if (name == "broken" || name == "fix") {
+-      found.append(element("h2", "", heading), findingList(list));
+-    } else {
+-      const box = element("details");
+-      box.append(element("summary", "", heading), findingList(list));
+-      found.append(box);
++    if (children.length) {
++      found.append(topic(title, area, children, countsOf(list) || "no findings", bad(list)));
+     }
+   }
+-  const { libraries, others } = report.technology;
+-  $("tech").hidden = !libraries.length && !others.length;
+-  $("built").textContent = [
+-    ...libraries.map(l => `${l.name} ${l.version}`),
+-    ...others.map(o => `${o.name}${o.version ? ` ${o.version}` : ""} (${o.kind})`),
+-  ].join(", ");
+-  $("lookupBox").hidden = !libraries.length;
++  const built = builtWith(report);
++  if (built.length) {
++    const ul = element("ul", "built");
++    ul.append(...built.map(b => element("li", "", b)));
++    found.append(topic(BUILT_WITH, "built", [ul], `${built.length} found`, false));
++  }
+ }
+ 
+-async function render() {
++function nothing(text) {
+   report = null;
+-  $("state").textContent = "Checking the page and its server…";
+-  const promise = reportOf(id);
+-  if (!promise) {
+-    $("state").textContent = "This report is no longer kept. Open the page and choose “Check this site” in the menu.";
++  $("found").textContent = "";
++  $("note").hidden = true;
++  $("again").hidden = $("copy").hidden = true;
++  $("state").textContent = "";
++  $("empty").textContent = text;
++}
++
++/** Check the page of the toolbox's tab. */
++async function check() {
++  const mine = ++run;
++  $("changed").hidden = true;
++  const browser = host?.browser();
++  const uri = browser?.currentURI;
++  if (!browser || !["http", "https"].includes(uri?.scheme)) {
++    waiting = true;
++    nothing(`Site check works on web pages (http and https). This tab shows ${uri?.spec || "no page"}, so there is nothing to check.`);
++    return;
++  }
++  if (browser.webProgress?.isLoadingDocument) {
++    waiting = true;
++    nothing("Waiting for the page to finish loading…");
+     return;
+   }
++  waiting = false;
++  $("copy").textContent = "Copy report";
++  $("again").hidden = $("copy").hidden = true;
++  $("state").textContent = `${uri.spec} · checking the page and its server…`;
++  $("empty").textContent = "";
+   try {
+-    report = await promise;
+-    show();
++    const result = await checkSite(browser);
++    if (mine == run) {
++      report = result;
++      show();
++    }
+   } catch (e) {
+-    $("state").textContent = e instanceof SiteCheckError
+-      ? `The page could not be checked: ${e.message}`
+-      : "The page could not be checked. Open it again and choose “Check this site” in the menu.";
++    if (mine == run) {
++      nothing(e instanceof SiteCheckError ? `The page could not be checked: ${e.message}` : "The page could not be checked. Try Check again.");
++      $("again").hidden = false;
++    }
+   }
+ }
+ 
++$("again").addEventListener("click", check);
++$("changedAgain").addEventListener("click", check);
+ $("copy").addEventListener("click", async () => {
+   await navigator.clipboard.writeText(reportText(report));
+   $("copy").textContent = "Copied";
+ });
+ 
+-$("again").addEventListener("click", () => {
+-  if (again(id)) {
+-    $("copy").textContent = "Copy report";
+-    $("lookup").disabled = false;
+-    render();
+-  } else {
+-    $("state").textContent = "The page is no longer open. This is the earlier report.";
+-  }
+-});
+-
+-$("lookup").addEventListener("click", async () => {
+-  $("lookup").disabled = true;
+-  await lookUpHoles(report);
+-  show();
+-  const { asked, failed, found } = report.holes;
+-  $("lookupText").textContent = failed == asked
+-    ? "osv.dev did not answer. Try again later."
+-    : `Asked about ${asked} librar${asked == 1 ? "y" : "ies"}: ${found ? `${found} with known holes, listed at the top` : "no known holes"}${failed ? `; ${failed} without an answer` : ""}.`;
+-  $("lookup").disabled = !failed;
+-});
+-
+-render();
++window.swiftletTool = {
++  start(h) {
++    host = h;
++    check();
++  },
++  /**
++   * The page left or finished loading. A report on screen says so and
++   * offers Check again; nothing is checked by itself, except a page that
++   * was not there yet (still loading, or not a web page before).
++   */
++  pageChanged(what) {
++    if (waiting) {
++      if (what == "loaded") {
++        check();
++      }
++      return;
++    }
++    $("changed").hidden = false;
++  },
++  /** The report on screen (for the copied report and tests). */
++  get report() {
++    return report;
++  },
++};
+diff --git a/browser/components/aicontrol/setup/textView.mjs b/browser/components/aicontrol/setup/textView.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e7eb5bade56f74fce9a010704920a37dd797846
+--- /dev/null
++++ b/browser/components/aicontrol/setup/textView.mjs
+@@ -0,0 +1,52 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The one text view of a page for the person: the AI's own tabs
++ * (about:aiview?tab=N) and the developer tools' AI view (devtools/aiView.mjs).
++ * Page text is put on screen with textContent only.
++ */
++
++/** Show a text view in a <pre>: headings bold, [eN] element numbers marked. */
++export function showLines(pre, text) {
++  const doc = pre.ownerDocument;
++  pre.textContent = "";
++  for (const line of text.split("\n")) {
++    const row = doc.createElement("div");
++    if (/^#{1,6} /.test(line)) {
++      row.className = "h";
++    }
++    for (const [i, part] of line.split(/(\[e\d+\])/).entries()) {
++      if (i % 2) {
++        const span = doc.createElement("span");
++        span.className = "ref";
++        span.textContent = part;
++        row.append(span);
++      } else {
++        row.append(part.replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
++      }
++    }
++    pre.append(row);
++  }
++}
++
++/** Words of a text view, without link addresses and marks. */
++export const wordsOf = lines =>
++  lines.join(" ").replace(/\]\([^)]*\)/g, "]").match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)?.length ?? 0;
++
++/** Links of a text view. */
++export const linksOf = lines => lines.reduce((n, line) => n + (line.match(/\]\([^)]+\)/g)?.length ?? 0), 0);
++
++const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|radio|searchbox|slider|spinbutton|switch|textbox) "/;
++/** Buttons and fields of a text view. */
++export const controlsOf = lines => lines.filter(line => CONTROL.test(line)).length;
++
++/** "1 word", "2,000 words". */
++export const count = (n, one, many) => `${n.toLocaleString()} ${n == 1 ? one : many}`;
++
++/** The size of a text, as a person reads it: "820 bytes", "12.4 kB". */
++export function size(lines) {
++  const bytes = new TextEncoder().encode(lines.join("\n")).length;
++  return bytes < 1000 ? `${bytes} bytes` : `${(bytes / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kB`;
++}
+diff --git a/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+index 6d706148075d31a57666e9aaac5f2116af548b5f..212b28915cdbcdb928ad69530b0aaa821d4316f0 100644
+--- a/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
++++ b/browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs
+@@ -3,8 +3,9 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ /**
+- * "Check this site": one look at the open page and its server, for a person
+- * (menu, about:sitecheck) and for an AI app (tools/checkSite.sys.mjs).
++ * "Site check": one look at the open page and its server, for a person (the
++ * developer tools' Site check, setup/aboutSiteCheck.mjs) and for an AI app
++ * (tools/checkSite.sys.mjs).
+  *
+  * - Loaded on the first check, never at start.
+  * - The page is read once by a small actor (SiteCheckPageChild).
+@@ -366,9 +367,32 @@ export async function lookUpHoles(report, { signal } = {}) {
+   return report;
+ }
+ 
+-/** The words of the four levels, for the report page and the copied report. */
++/** The words of the four levels, for the developer tools' Site check and the copied report. */
+ export const LEVEL_NAMES = { broken: "Broken", fix: "To improve", info: "Good to know", fine: "Fine" };
+ 
++/**
++ * The topics of the report, in the order people look for them, with the
++ * words they search for; each is one area of the rules. "Built with" (the
++ * technology and its versions) comes after them.
++ */
++export const TOPICS = [
++  { area: "search", title: "Search engines (SEO)" },
++  { area: "ai", title: "AI answers (GEO, AEO)" },
++  { area: "speed", title: "Speed" },
++  { area: "access", title: "Accessibility" },
++  { area: "security", title: "Security (headers, known holes)" },
++];
++export const BUILT_WITH = "Built with";
++
++/** The findings of one topic, problems first (the rules already sort them so). */
++export const topicFindings = (report, area) => report.findings.filter(f => f.area == area);
++
++/** What a site is built with, one line each: "jQuery 3.4.1", "Express (server)". */
++export const builtWith = report => [
++  ...report.technology.libraries.map(l => `${l.name} ${l.version}`),
++  ...report.technology.others.map(o => `${o.name}${o.version ? ` ${o.version}` : ""} (${o.kind})`),
++];
++
+ /** An example of a finding as one line: the visible text first, the code selector after it. */
+ const exampleLine = e =>
+   (typeof e == "string" ? e : [e.text, e.code && `(${e.code})`].filter(Boolean).join(" ")).replace(/\s+/g, " ");
+@@ -380,60 +404,15 @@ export function reportText(report) {
+   if (report.note) {
+     lines.push("", report.note);
+   }
+-  for (const [level, name] of Object.entries(LEVEL_NAMES)) {
+-    const list = report.findings.filter(f => f.level == level);
++  for (const { area, title } of TOPICS) {
++    const list = topicFindings(report, area);
+     if (list.length) {
+-      lines.push("", `## ${name} (${list.length})`, "", ...list.flatMap(f => [`- ${f.title}${f.fix ? `. ${f.fix}` : ""}`, ...f.examples.map(e => `  - ${exampleLine(e)}`)]));
++      lines.push("", `## ${title}`, "", ...list.flatMap(f => [`- ${LEVEL_NAMES[f.level]}: ${f.title}${f.fix ? `. ${f.fix}` : ""}`, ...f.examples.map(e => `  - ${exampleLine(e)}`)]));
+     }
+   }
+-  const { libraries, others } = report.technology;
+-  if (libraries.length || others.length) {
+-    lines.push("", "## Built with", "", ...libraries.map(l => `- ${l.name} ${l.version}`), ...others.map(o => `- ${o.name}${o.version ? ` ${o.version}` : ""} (${o.kind})`));
++  const built = builtWith(report);
++  if (built.length) {
++    lines.push("", `## ${BUILT_WITH}`, "", ...built.map(b => `- ${b}`));
+   }
+   return `${lines.join("\n")}\n`;
+ }
+-
+-// ------------------------------------------------ the person's side
+-
+-const gReports = new Map();
+-let gNext = 0;
+-
+-/** The menu item: check the page in front, the report opens in a new tab. */
+-export function checkFromMenu(win) {
+-  const browser = win.gBrowser.selectedBrowser;
+-  if (!["http", "https"].includes(browser.currentURI?.scheme)) {
+-    return;
+-  }
+-  const id = String(++gNext);
+-  const entry = { browser: Cu.getWeakReference(browser), promise: null };
+-  gReports.set(id, entry);
+-  again(id);
+-  for (const key of gReports.keys()) {
+-    if (gReports.size <= 5) {
+-      break;
+-    }
+-    gReports.delete(key);
+-  }
+-  win.gBrowser.selectedTab = win.gBrowser.addTab(`about:sitecheck?id=${id}`, {
+-    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+-    relatedToCurrent: true,
+-    userContextId: 0,
+-  });
+-}
+-
+-/** Start the check of a kept report (again). */
+-export function again(id) {
+-  const entry = gReports.get(String(id));
+-  const browser = entry?.browser.get();
+-  if (!entry || !browser?.isConnected) {
+-    return false;
+-  }
+-  entry.promise = checkSite(browser);
+-  entry.promise.catch(() => {});
+-  return true;
+-}
+-
+-/** The report of about:sitecheck?id=N, a promise, or null when not kept. */
+-export function reportOf(id) {
+-  return gReports.get(String(id))?.promise ?? null;
+-}
+diff --git a/browser/components/aicontrol/tools/pageview.sys.mjs b/browser/components/aicontrol/tools/pageview.sys.mjs
+index 3fe800aead4b5cab9fdcf5f5d92dfa4c6afd79b3..8652792f0cb5d386544293f935f3971eb2664f1e 100644
+--- a/browser/components/aicontrol/tools/pageview.sys.mjs
++++ b/browser/components/aicontrol/tools/pageview.sys.mjs
+@@ -28,7 +28,7 @@
+  *   Readability; only when that finds no article is the page opened in a
+  *   background tab with images, fonts, media, beacons and other sites'
+  *   frames blocked, read as soon as its text stops growing, and closed.
+- * - about:aiview?tab=t3 shows the person the same view (aboutAIView.mjs).
++ * - about:aiview?tab=t3 shows the person the same view of an AI tab (aboutAIView.mjs).
+  *
+  * Tokens are estimated as characters / 4.
+  */
+@@ -664,16 +664,13 @@ async function pageViewTool(args, call) {
+ // ------------------------------------------------ the person's side
+ 
+ /**
+- * "How AI sees this page" in the AI control menu (ui/AIControlUI.sys.mjs) shows
+- * the person the same short text of the page in their own tab: the page
+- * is read once (a small actor of its own, registered on the first click,
+- * not the AI's), kept here, and about:aiview?view=N shows it; Back returns
+- * to the page. Nothing runs before the first click.
++ * The developer tools' AI view (devtools/aiView.mjs) shows the person the
++ * short text of the page of its tab: the page is read by a small actor of
++ * its own, registered on the first use, not the AI's. Nothing runs before
++ * the AI view is opened.
+  */
+ export class AIViewPageParent extends JSWindowActorParent {}
+ let gViewActor = false;
+-const gPersonViews = new Map();
+-let gPersonNext = 0;
+ 
+ function ensureViewActor() {
+   if (gViewActor) {
+@@ -727,57 +724,6 @@ export async function readPageText(browser, scope = "auto") {
+   return { lines: plainLines(answer), short: !!answer?.short };
+ }
+ 
+-/** Read the page of a tab for the person and keep it: the number of the view, or null. */
+-async function keepPersonView(browser) {
+-  const spec = browser.currentURI?.spec ?? "";
+-  if (!browser.browsingContext?.currentWindowGlobal || !/^https?$/.test(browser.currentURI?.scheme)) {
+-    return null;
+-  }
+-  const { lines, short } = await readPageText(browser);
+-  const token = String(++gPersonNext);
+-  gPersonViews.set(token, { url: spec, title: browser.contentTitle, lines, at: Date.now(), short });
+-  for (const key of gPersonViews.keys()) {
+-    if (gPersonViews.size <= 5) {
+-      break;
+-    }
+-    gPersonViews.delete(key);
+-  }
+-  return token;
+-}
+-
+-/** The address of a kept view; it names the page, so that the view can be made again. */
+-const personViewAddress = (token, url) => `about:aiview?view=${token}&url=${encodeURIComponent(url)}`;
+-
+-/** Show how AI sees the page in front; Back returns to it. */
+-export async function showPersonView(win) {
+-  const browser = win.gBrowser.selectedBrowser;
+-  const token = await keepPersonView(browser);
+-  if (token) {
+-    browser.fixupAndLoadURIString(personViewAddress(token, gPersonViews.get(token).url), {
+-      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+-    });
+-  }
+-}
+-
+-/**
+- * The view of a page that is no longer kept (after a restart, or when more
+- * views were made since), made again from a tab that still shows the page:
+- * the number of the new view, or null when no tab shows it.
+- */
+-export async function remakePersonView(url) {
+-  for (const win of Services.wm.getEnumerator("navigator:browser")) {
+-    for (const browser of win.gBrowser?.browsers ?? []) {
+-      if (browser.currentURI?.spec == url) {
+-        const token = await keepPersonView(browser).catch(() => null);
+-        if (token) {
+-          return token;
+-        }
+-      }
+-    }
+-  }
+-  return null;
+-}
+-
+ /**
+  * What a reader without JavaScript and without the person's sign-in gets of
+  * an address, as many AI search services do: one request, no cookies.
+@@ -793,11 +739,6 @@ export async function viewWithoutScripts(url) {
+   return { status, lines: /html|xml/.test(type) ? htmlToMarkdown(text, at) : text.split("\n") };
+ }
+ 
+-/** A text view kept for about:aiview?view=N. */
+-export function personView(token) {
+-  return gPersonViews.get(String(token)) ?? null;
+-}
+-
+ // ------------------------------------------------------- reading only
+ 
+ /** A fetch with a time limit and no cookies. */
+diff --git a/browser/components/aicontrol/ui/AIControlUI.sys.mjs b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+index b90f1c7e58daf30364872dfa7c1a605071075f9c..403ee1375fe2dbf61de27ca21f11ea066f910bc5 100644
+--- a/browser/components/aicontrol/ui/AIControlUI.sys.mjs
++++ b/browser/components/aicontrol/ui/AIControlUI.sys.mjs
+@@ -852,15 +852,15 @@ class AIControlUIClass {
+           },
+         };
+       }),
++      // Every app only while none is connected (also when paused): else the
++      // others are behind AI settings.
+       setup:
+         blocked && state == UIState.OFF
+           ? null
+-          : this.#setupModel(!acting && state != UIState.CONNECTED),
+-      // The tools for the page in front work on web pages only; not shown
+-      // while an AI acts.
+-      page: acting
+-        ? null
+-        : /^https?$/.test(win.gBrowser?.selectedBrowser.currentURI?.scheme ?? ""),
++          : this.#setupModel(!acting && state != UIState.CONNECTED && !active.length),
++      // Site check and AI view open their tab of the developer tools, which
++      // says itself when a page cannot be checked; not shown while an AI acts.
++      page: !acting && !!win.gBrowser,
+     };
+   }
+ 
+@@ -1032,11 +1032,12 @@ class AIControlUIClass {
+     }
+ 
+     // For the person, whether AI control is on or off.
+-    if (model.page !== null) {
++    if (model.page) {
+       heading("page", "ai-control-panel-page-heading");
+-      for (const action of ["view-page", "check-page"]) {
++      for (const [action, tool] of [["check-page", "sitecheck"], ["view-page", "aiview"]]) {
+         const button = this.#button(doc, action, `ai-control-panel-${action}`);
+-        button.disabled = !model.page;
++        // the same picture as its tab in the developer tools
++        button.setAttribute("iconsrc", `chrome://browser/content/aicontrol/devtools/tool-${tool}.svg`);
+         parts.push(button);
+       }
+     }
+@@ -1120,19 +1121,19 @@ class AIControlUIClass {
+           this.#openSettings(button.documentGlobal);
+           break;
+         case "view-page":
++        case "check-page":
+           button.closest("panel")?.hidePopup();
+           ChromeUtils.importESModule(
+-            "moz-src:///browser/components/aicontrol/tools/pageview.sys.mjs"
++            "moz-src:///browser/components/aicontrol/devtools/Panels.sys.mjs"
+           )
+-            .showPersonView(button.documentGlobal)
++            .openTool(
++              button.documentGlobal,
++              button.dataset.action == "check-page" ? "sitecheck" : "aiview",
++              "SystemMenu"
++            )
+             .catch(console.error);
+           break;
+-        case "check-page":
+-          button.closest("panel")?.hidePopup();
+-          ChromeUtils.importESModule(
+-            "moz-src:///browser/components/aicontrol/sitecheck/SiteCheck.sys.mjs"
+-          ).checkFromMenu(button.documentGlobal);
+-          break;
++
+         case "show-tab":
+           button.closest("panel")?.hidePopup();
+           this.showAITab();
+diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
+index de098dc73571c38cacea28e7b1e3b744d3fcd7c7..5bce88b7a243a0530dbde520f0fef4ef6c2974f2 100644
+--- a/browser/locales-preview/aiControlUI.ftl
++++ b/browser/locales-preview/aiControlUI.ftl
+@@ -86,12 +86,14 @@ ai-control-panel-connect-failed = Not connected: { $reason }
+ ai-control-panel-connect-failed-no-helper = Not connected: the helper program is missing. Reinstall { -brand-short-name }, then try again.
+ ai-control-panel-connect-failed-not-found = Not connected: { $appName } was not found. Is it still installed?
+ ai-control-panel-connect-failed-bad-settings = Not connected: { $appName }’s settings file could not be read, so it was not changed. Set it up by hand in “AI settings”.
+-# For the person: the page in front, as an AI reads it, and a report about it.
++# For the person: two tabs of the developer tools for the page in front, a
++# report about the site and the text an AI reads of it.
+ ai-control-panel-page-heading = This page
+ ai-control-panel-view-page =
+-    .label = How AI sees this page
++    .label = AI view
+ ai-control-panel-check-page =
+-    .label = Check this site
++    .label = Site check
++
+ ai-control-panel-manage =
+     .label = AI settings
+ ai-control-panel-blocked-by-policy = Your organization has turned off AI control.
+diff --git a/devtools/client/definitions.js b/devtools/client/definitions.js
+index 87d1197c3885be0b30c9c5f4ff9448be8ddb7bb7..deac2232f9a0eafcc70b91c473894d0aea5f9a89 100644
+--- a/devtools/client/definitions.js
++++ b/devtools/client/definitions.js
+@@ -517,6 +517,50 @@ Tools.antitracking = {
+   },
+ };
+ 
++// Swiftlet: Site check and AI view, for the page of the toolbox's tab
++// (browser/components/aicontrol/devtools). Right after Network; their code is
++// loaded when one of them is first opened.
++const SWIFTLET_PANELS =
++  "moz-src:///browser/components/aicontrol/devtools/Panels.sys.mjs";
++function swiftletTool(id, ordinal, label, tooltip) {
++  return {
++    id,
++    ordinal,
++    visibilityswitch: `devtools.${id}.enabled`,
++    icon: `chrome://browser/content/aicontrol/devtools/tool-${id}.svg`,
++    url:
++      id == "sitecheck"
++        ? "chrome://browser/content/aicontrol/setup/aboutSiteCheck.html"
++        : "chrome://browser/content/aicontrol/devtools/aiView.html",
++
++    label,
++    panelLabel: label,
++    tooltip,
++    inMenu: true,
++
++    isToolSupported(toolbox) {
++      return toolbox.commands.descriptorFront.isLocalTab;
++    },
++
++    build(iframeWindow, toolbox) {
++      const { SwiftletToolPanel } = ChromeUtils.importESModule(SWIFTLET_PANELS);
++      return new SwiftletToolPanel(iframeWindow, toolbox, id);
++    },
++  };
++}
++Tools.siteCheck = swiftletTool(
++  "sitecheck",
++  4.1,
++  "Site check",
++  "Site check: search engines, AI answers, speed, accessibility, security and what the site is built with"
++);
++Tools.aiView = swiftletTool(
++  "aiview",
++  4.2,
++  "AI view",
++  "AI view: the text an AI app reads of this page"
++);
++
+ var defaultTools = [
+   Tools.options,
+   Tools.webConsole,
+@@ -525,7 +569,10 @@ var defaultTools = [
+   Tools.styleEditor,
+   Tools.performance,
+   Tools.netMonitor,
++  Tools.siteCheck,
++  Tools.aiView,
+   Tools.storage,
++
+   Tools.memory,
+   Tools.dom,
+   Tools.accessibility,
