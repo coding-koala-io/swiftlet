@@ -218,8 +218,10 @@ permissions, containers, add-ons, search engine choice, open tabs and your own s
    Copy from Firefox…**). The first choice is **Firefox: everything**. Click **Import**.
 2. A page, **Copy from Firefox**, lists your Firefox profiles with the day of last use. Click **Copy** (or **Copy all**),
    then **Open it**. Firefox may stay open.
-3. Later: main menu **Profiles** lists the first Swiftlet profile and every copy by name, the one
-   in use with a tick. One click opens a profile in its own window.
+3. Later: main menu **Profiles** lists the same profiles as Firefox's own profile menu, with their
+   names and pictures; the one you are in says **In use**. One click opens a profile in its own
+   window. **Show more** lists copies of profiles that Firefox itself hides (old ones, or ones kept
+   by another program); **Copy all** leaves those out.
 
 The same without Swiftlet open: Windows, double-click `Swiftlet move from Firefox.cmd` in
 `%LOCALAPPDATA%\Swiftlet`; Linux, run `~/.local/opt/swiftlet/move-from-firefox.sh`.
