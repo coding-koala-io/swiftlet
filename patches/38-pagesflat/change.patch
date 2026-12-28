@@ -691,10 +691,10 @@ index 49032189c6de84f6a5cdc059d986dfe03a924a17..357a903479e0d09f3db42a09719c6573
 +  color: inherit;
 +}
 diff --git a/browser/themes/shared/places/organizer-shared.css b/browser/themes/shared/places/organizer-shared.css
-index 08cdcc0295757819e77bd7aba36b562cc5092f58..8b1f1b9bfb24bf305b01778670c293107c6eacc0 100644
+index 08cdcc0295757819e77bd7aba36b562cc5092f58..dd4d9eff207afd6bf81a68f28d71d753d0ffacdf 100644
 --- a/browser/themes/shared/places/organizer-shared.css
 +++ b/browser/themes/shared/places/organizer-shared.css
-@@ -119,3 +119,49 @@
+@@ -119,3 +119,58 @@
  #maintenanceButton {
    --menuitem-icon: url("chrome://global/skin/icons/arrows-updown.svg");
  }
@@ -743,6 +743,15 @@ index 08cdcc0295757819e77bd7aba36b562cc5092f58..8b1f1b9bfb24bf305b01778670c29310
 +#places #detailsPane {
 +  background-color: var(--background-color-canvas);
 +  border-top: 1px solid var(--border-color);
++}
++
++/* Linux: the bar takes the window's own pair of colours. The desktop's title bar colours can be
++   white on white (also in official Firefox), so Organize, Views and Import could not be read. */
++@media (-moz-platform: linux) {
++  #placesToolbar {
++    background-color: -moz-Dialog;
++    color: -moz-DialogText;
++  }
 +}
 diff --git a/browser/themes/shared/preferences/preferences.css b/browser/themes/shared/preferences/preferences.css
 index 47ae0e36f3fdd7320caea0bfa9b0ec40e222a23e..3179ecc1d0a8eabdefd8422c4c936ae43d3e964e 100644

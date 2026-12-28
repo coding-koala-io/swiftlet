@@ -1273,7 +1273,7 @@
  {
   "name": "pagesflat",
   "dir": "patches/38-pagesflat",
-  "sha256": "3097e84261b0f2c564715ec398b30db0106b50f8979481462239853eab715381",
+  "sha256": "523daeda1fbb2bdb4f9467a886dfbddffaaf5a6e895f8db6003fefe37d64b675",
   "came_from": "work/new38 (git diff)",
   "group": "light",
   "purpose": "Built-in pages, windows and dialogs in one flat, slim family: Settings, add-ons, passwords, info pages, error pages, session restore, the About window, the Library and Page info",
@@ -1299,6 +1299,9 @@
    },
    {
     "refit": "2026-12-28 15:21"
+   },
+   {
+    "refit": "2026-12-28 16:22"
    }
   ]
  }

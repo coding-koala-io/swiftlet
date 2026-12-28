@@ -54,6 +54,8 @@ Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.2
 - The About window has a smaller logo, no "Submit Feedback" and readable small print.
 - The Library, Page info and the dialogs match the rest: tinted selection, text tabs, one heading size,
   readable descriptions when deleting browsing data.
+- Linux: Organize, Views and Import in the Library can be read with a light desktop theme (they were white
+  on white, as in official Firefox).
 - Settings, About Swiftlet shows Swiftlet's own version, a working "Get help" row and no greyed-out update
   button. The empty Extensions panel only says that none is installed.
 - The page of a new private window is plain: a heading, one sentence and the search field.
