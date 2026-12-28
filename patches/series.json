@@ -1204,7 +1204,7 @@
   "sha256": "5f7e6677578d864d3234dc10373b75a264fd4ccfee591e8067f4203e24cf497c",
   "came_from": "profiles (Profiles menu, 28 Dec 2026)",
   "group": "import",
-  "purpose": "Main menu > Profiles: the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named in the menu item (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox… opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the menu, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
+  "purpose": "Main menu > Profiles: the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named in the menu item (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox\u2026 opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the menu, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
   "achieves": "A person who copied Firefox profiles sees all of them in Swiftlet itself and switches with one click; the empty first profile no longer looks like lost passwords and history; nothing more is loaded at start.",
   "tests": [
    "a.profiles.menu",
@@ -1235,6 +1235,26 @@
    },
    {
     "refit": "2026-12-28 13:43"
+   }
+  ]
+ },
+ {
+  "name": "chromeflat",
+  "dir": "patches/37-chromeflat",
+  "sha256": "3ea6ca98f749b6ee0470bb2f798e9e60a79322f606e182e9344de761e12faa9c",
+  "came_from": "UI review of 28 Dec 2026, window part (groups A-J, O, N)",
+  "group": "light",
+  "purpose": "The window's own menus and panels as one calm family after the UI review of 28 Dec 2026: solid pop-ups (no see-through Windows 11 menus), 4 px corners, no shadows, 28 px rows, subviews at their own height, one outline icon family, no promotions or greyed-out rows, square toggles, a neutral dark private window marked Private.",
+  "achieves": "Main menu without the Sync sign-in row and Stay in sync boxes (one plain Sync row near Settings), Help as Get help / Troubleshooting / About, More Tools with four tools, Send to Mobile only when signed in, container rows only when containers are in use, plain http says it plainly, no drawings, no flexible spaces beside the address bar.",
+  "tests": [
+   "a.chromeflat.look"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-28 14:34"
+   },
+   {
+    "refit": "2026-12-28 14:34"
    }
   ]
  }

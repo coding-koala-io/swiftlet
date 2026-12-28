@@ -30,6 +30,18 @@
   menus and panels, the About and page-info windows, bookmarks and search engines; it fails on any
   "Mozilla" or "Firefox" outside a short list (licence page, Mozilla's crash program, importing from
   Firefox, Firefox for Android in remote debugging, web compatibility data).
+- Menus and panels look the same everywhere: solid, flat, 4 px corners, no shadows, the same row height and
+  the same colours in light and dark. Right-click menus are no longer see-through on Windows 11.
+- The main menu has no "Sign in" box at the top, only a plain "Sync" row near Settings. No "Stay in sync"
+  boxes in History and Bookmarks, no "Send to Mobile" while you are not signed in.
+- Container rows only show once you use containers. Greyed-out rows are left out of right-click menus.
+- Help has three rows: Get help, Troubleshooting, About. More Tools has four; the other developer tools are
+  inside the developer tools.
+- A plain http page says "This site doesn't use a secure connection" instead of "Be careful on this site".
+  Real warnings are unchanged.
+- One set of thin outline icons, square switches, no drawings in the menus or in Customize, no empty
+  space beside the address bar.
+- Private windows are dark grey instead of purple and say "Private".
 
 ## 0.2.1
 

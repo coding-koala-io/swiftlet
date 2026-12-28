@@ -296,7 +296,17 @@
    "toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs": "1e4b6c7434b14faac4056a8156568db14b68b5c79e59bdd7159c45e6c3f3e426",
    "toolkit/mozapps/handling/ContentDispatchChooser.sys.mjs": "a0d0c4790cf29ad20e7b8a8a8fbc5caffc0db8b12695b398a5a46532449a8c47",
    "toolkit/profile/ProfileMetrics.sys.mjs": "9fcfc3746b39ee03637448826e7a20d99b844bf12dd99b7e389254ee4c60241a",
-   "toolkit/themes/shared/design-system/dist/tokens-shared.css": "8c4c755fc563b8e9965bc49622b81e78cb20b22cb6b063fd64680cf9e0d982b9"
+   "toolkit/themes/shared/design-system/dist/tokens-shared.css": "8c4c755fc563b8e9965bc49622b81e78cb20b22cb6b063fd64680cf9e0d982b9",
+   "browser/base/content/browser-trustPanel.js": "c91f112c4f445771b8ecdf68f6bbacf5b9d321d5c113eb10b5538e5056dea7e1",
+   "browser/components/search/content/contentSearchHandoffUI.css": "4e39229e16063d1c3aedb37deb3394a6a7263e77f96a43b65b154cc1c5233a07",
+   "browser/locales/en-US/browser/appmenu.ftl": "f551a5e7cb5bcda06d8606372513b0229676298915de1bf467b1a9e06b9bf292",
+   "browser/locales/en-US/browser/browserContext.ftl": "6ee315837029d2dbaa52202f0398fb6e10759ab75da5612d0f6a1af44e9907f3",
+   "browser/locales/en-US/browser/menubar.ftl": "9508df5d62ab60ec40f8e09ce343c506730e16f27e162a6c0db7c22ab01c6859",
+   "browser/locales/en-US/browser/sidebar.ftl": "950f0aeb1f0abd617b3d7851c11951982ee39602690b64e6aeee6786da917d0e",
+   "browser/locales/en-US/browser/tabContextMenu.ftl": "15ebeaadb24544689a666744bec0b9faf8d1edb61b8716d60a54283174ea4f93",
+   "browser/themes/shared/places/tree-icons.css": "b4c9f278d50abcc97222616496eff445c87ba57a299d9924cf62a28a6976469c",
+   "toolkit/content/widgets/moz-toggle/moz-toggle.css": "ae5a76a75dbe305556bf0763ef6a1f58c02c57ade9af740ebaeffb2ed088cc5b",
+   "toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css": "3968e899ef8c1f431d00f28d77b69275610c63b0a87aedad9d35e5cda0691f8f"
   },
   "newInOurChanges": [
    "browser/base/content/leannewtab.css",

@@ -1,0 +1,1169 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index cd7ebd227d919b1d8f089934e25d2101521fb015..45fb8d89a681e7e27c9d2ced5206dc93dfade0cc 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4341,3 +4341,6 @@ pref("signon.firefoxRelay.terms_of_service_url", "");
+ // Swiftlet (names): Swiftlet's own version, shown in the About window; tools/ff.py writes the
+ // project's VERSION in place of the mark when it assembles the build.
+ pref("swiftlet.version", "@SWIFTLET_VERSION@");
++// Swiftlet (chromeflat): solid pop-ups. Windows 11 would otherwise draw right-click menus
++// see-through with its own round corners, unlike every other panel.
++pref("widget.windows.mica.popups", 0);
+diff --git a/browser/base/content/browser-context.js b/browser/base/content/browser-context.js
+index 0b7fd2629fc16044356458da6db5e9a54e7229f0..dd93a9b60ed750420e08152c66f40893b0a61c3f 100644
+--- a/browser/base/content/browser-context.js
++++ b/browser/base/content/browser-context.js
+@@ -350,6 +350,114 @@ document.addEventListener(
+     userContextPopup.addEventListener("command", event =>
+       gContextMenu.openLinkInTab(event)
+     );
++
++    // Swiftlet (chromeflat): container entries in menus only once containers
++    // are in use; checked when a menu opens, nothing runs before.
++    if (!IS_WEBEXT_PANELS) {
++      window.addEventListener(
++        "popupshowing",
++        () =>
++          document.documentElement.toggleAttribute(
++            "swiftletcontainersunused",
++            !swiftletContainersInUse()
++          ),
++        true
++      );
++    }
+   },
+   { once: true }
+ );
++
++/**
++ * Swiftlet (chromeflat): whether containers are in use: an add-on uses them, a
++ * container was added, renamed or changed, or a container tab is open. A new
++ * profile has the four built-in containers, untouched, and no container tab.
++ */
++function swiftletContainersInUse() {
++  if (!Services.prefs.getBoolPref("privacy.userContext.enabled", false)) {
++    return false;
++  }
++  if (Services.prefs.getStringPref("privacy.userContext.extension", "")) {
++    return true;
++  }
++  const builtIn = {
++    1: "fingerprint blue",
++    2: "briefcase orange",
++    3: "dollar green",
++    4: "cart pink",
++  };
++  const containers = ContextualIdentityService.getPublicIdentities();
++  if (
++    containers.length != 4 ||
++    containers.some(
++      c => c.name || builtIn[c.userContextId] != `${c.icon} ${c.color}`
++    )
++  ) {
++    return true;
++  }
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    if (win.gBrowser?.tabs.some(tab => tab.userContextId)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/**
++ * Swiftlet (chromeflat): a right-click menu shows what can be done, without
++ * greyed-out rows: disabled rows are hidden while it is open, then doubled,
++ * leading and trailing separators. swiftletRestoreRows (called before the menu
++ * sets up its rows) brings them back the next time it opens. Rows that are
++ * enabled a moment later (copy link to highlight) stay.
++ */
++function swiftletRestoreRows(popup) {
++  for (const item of popup.querySelectorAll(":scope > [swiftlet-hidden]")) {
++    item.hidden = false;
++    item.removeAttribute("swiftlet-hidden");
++  }
++}
++
++function swiftletHideDisabledRows(popup, keep = []) {
++  // The edit rows (Cut, Copy, Paste...) take their state from their commands;
++  // bring those up to date now, as Firefox does a moment later anyway.
++  if (popup.querySelector(":scope > menuitem[command^='cmd_']")) {
++    goUpdateGlobalEditMenuItems(true);
++  }
++  const off = item =>
++    item.disabled ||
++    document
++      .getElementById(item.getAttribute("command") || "-")
++      ?.hasAttribute("disabled");
++  for (const item of popup.children) {
++    if (
++      ["menuitem", "menu"].includes(item.localName) &&
++      !item.hidden &&
++      off(item) &&
++      !keep.includes(item.id)
++    ) {
++      item.hidden = true;
++      item.setAttribute("swiftlet-hidden", "true");
++    }
++  }
++  let last = null;
++  let count = 0;
++  for (const item of popup.children) {
++    if (item.localName == "menuseparator") {
++      if (!item.hidden && !count) {
++        item.hidden = true;
++        item.setAttribute("swiftlet-hidden", "true");
++      } else if (!item.hidden) {
++        last = item;
++      }
++      if (!item.hidden) {
++        count = 0;
++      }
++    } else if (!item.hidden && item.localName != "html:link") {
++      count++;
++    }
++  }
++  if (!count && last) {
++    last.hidden = true;
++    last.setAttribute("swiftlet-hidden", "true");
++  }
++}
+diff --git a/browser/base/content/browser-sync.js b/browser/base/content/browser-sync.js
+index 3f47ac57f0135ef5fb8e2d9991e92d479b728e86..2f1eef1ffb6ce354463d2256f5551d1f251e1357 100644
+--- a/browser/base/content/browser-sync.js
++++ b/browser/base/content/browser-sync.js
+@@ -1318,7 +1318,12 @@ var gSync = {
+   },
+ 
+   shouldHideSendContextMenuItems(enabled) {
+-    return !enabled || !this.FXA_ENABLED;
++    // Swiftlet (chromeflat): "Send to Mobile" only once someone is signed in
++    return (
++      !enabled ||
++      !this.FXA_ENABLED ||
++      UIState.get().status != UIState.STATUS_SIGNED_IN
++    );
+   },
+ 
+   getSendTabTargets() {
+@@ -1494,6 +1499,8 @@ var gSync = {
+       );
+     }
+ 
++    this._addSyncRow();
++
+     for (let topic of this._obs) {
+       Services.obs.addObserver(this, topic, true);
+     }
+@@ -2100,6 +2107,51 @@ var gSync = {
+     }
+   },
+ 
++  /**
++   * Swiftlet (chromeflat): one plain "Sync" row after Settings in the main menu
++   * (the account promotion at its top is hidden): it opens the sign-in page,
++   * or the account panel once someone is signed in. A command element carries
++   * the action, so that the menu's markup copy keeps it.
++   */
++  _addSyncRow() {
++    const settings = PanelMultiView.getViewNode(
++      document,
++      "appMenu-settings-button"
++    );
++    const commands = document.getElementById("mainCommandSet");
++    if (
++      !settings ||
++      !commands ||
++      PanelMultiView.getViewNode(document, "appMenu-swiftlet-sync-button")
++    ) {
++      return;
++    }
++    const command = document.createXULElement("command");
++    command.id = "cmd_swiftletSync";
++    command.addEventListener("command", event => {
++      const anchor = PanelMultiView.getViewNode(
++        document,
++        "appMenu-swiftlet-sync-button"
++      );
++      const state = UIState.get();
++      if (state.status == UIState.STATUS_NOT_CONFIGURED) {
++        this.openFxAEmailFirstPageFromFxaMenu(anchor);
++        PanelUI.hide();
++        return;
++      }
++      this.updateFxAPanel(state);
++      PanelUI.showSubView("PanelUI-fxa", anchor, event);
++    });
++    commands.append(command);
++    const row = document.createXULElement("toolbarbutton");
++    row.id = "appMenu-swiftlet-sync-button";
++    row.className = "subviewbutton";
++    row.setAttribute("command", "cmd_swiftletSync");
++    row.setAttribute("closemenu", "none");
++    row.setAttribute("data-l10n-id", "appmenuitem-swiftlet-sync");
++    settings.after(row);
++  },
++
+   async toggleAccountPanel(anchor = null, aEvent) {
+     // Don't show the panel if the window is in customization mode.
+     if (document.documentElement.hasAttribute("customizing")) {
+diff --git a/browser/base/content/browser-trustPanel.js b/browser/base/content/browser-trustPanel.js
+index 3c81888025c96f342b241dc84daf113a7884166b..9cf74950ba9b4ff40cafa463710cb4acb0c0ac62 100644
+--- a/browser/base/content/browser-trustPanel.js
++++ b/browser/base/content/browser-trustPanel.js
+@@ -819,6 +819,31 @@ class TrustPanel {
+ 
+   async #updatePopup() {
+     this.#popup.setAttribute("connection", this.#connectionState());
++    // Swiftlet (chromeflat): a plain http page (not a blocked page, not a
++    // secure page with insecure parts) says so in one plain statement instead
++    // of "Be careful on this site"; every other warning is unchanged.
++    const plainHttp =
++      this.#connectionState() == "not-secure" &&
++      !this.#isAboutBlockedPage &&
++      !this.#isBrokenConnection;
++    this.#popup.toggleAttribute("plainhttp", plainHttp);
++    const [header, description] = this.#popup.querySelectorAll(
++      "#trustpanel-insecure-section > label"
++    );
++    if (header && description) {
++      document.l10n.setAttributes(
++        header,
++        plainHttp
++          ? "trustpanel-plainhttp-header"
++          : "trustpanel-insecure-section-header"
++      );
++      document.l10n.setAttributes(
++        description,
++        plainHttp
++          ? "trustpanel-plainhttp-description"
++          : "trustpanel-insecure-description"
++      );
++    }
+     this.#popup.toggleAttribute("customroot", this.#hasCustomRoot());
+     this.#popup.toggleAttribute("tlskeylogging", this.#tlsKeyLoggingEnabled());
+     this.#popup.setAttribute(
+diff --git a/browser/base/content/leannewtab.css b/browser/base/content/leannewtab.css
+index 7c42ab07eb978fe6ebfb468bf7fad7be76f23712..45c18a938b8488b24c0fd7d2f0ad880c7baccef7 100644
+--- a/browser/base/content/leannewtab.css
++++ b/browser/base/content/leannewtab.css
+@@ -43,7 +43,7 @@ main {
+   display: block;
+   margin: 0 auto 8px;
+   border-radius: 4px;
+-  background: color-mix(in srgb, CanvasText 10%, transparent);
++  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+   font-size: 1.1em;
+ }
+ #sites span {
+@@ -51,7 +51,6 @@ main {
+   overflow: hidden;
+   white-space: nowrap;
+   text-overflow: ellipsis;
+-  font-size: 0.9em;
+ }
+ #profiles {
+   margin: 0 0 24px;
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index a51687504d3b1f8acda930236568a970fe93ef8a..6f85bf068e022b311f57e34ea208511142b0efce 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -84,3 +84,288 @@
+   padding: var(--space-xsmall) var(--space-small);
+   white-space: normal;
+ }
++
++/* ---- One calm family for every menu and panel (change "chromeflat") ----
++   Rows 28 px, corners 4 px, no shadows, solid pop-ups (see-through Windows
++   pop-ups are off by pref), no promotion, no drawings, no badges. */
++
++menupopup,
++panel {
++  --panel-box-shadow: none;
++  --panel-box-shadow-margin: 0px;
++  --menuitem-border-radius: var(--border-radius-small);
++}
++menupopup {
++  --panel-border-radius: var(--border-radius-small);
++}
++/* Pop-ups in the toolbar's own colour (dark: not the violet near-black) */
++:root:not([lwtheme]),
++:root[theme-effective-id="default-theme@mozilla.org"] {
++  --panel-background-color: light-dark(#ffffff, #27282b);
++}
++/* Customize: no drawing; the footer keeps the title bar and toolbars
++   choices (density is in Settings, themes in Add-ons). Palette: no Email
++   link (File menu) or Repair text encoding (View menu); the sync buttons
++   only once someone is signed in. */
++#widget-overflow-fixed-list::before,
++#customization-uidensity-link,
++#customization-lwtheme-link,
++#customization-palette > :is(#wrapper-email-link-button, #wrapper-characterencoding-button),
++:root:not([fxastatus="signedin"]) #customization-palette > :is(#wrapper-sync-button, #wrapper-send-tab-button) {
++  display: none !important;
++}
++/* One icon family: outline drawings instead of Mozilla's filled ones */
++#print-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/print.svg");
++}
++#cut-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/cut.svg");
++}
++#copy-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/copy.svg");
++}
++#paste-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/paste.svg");
++}
++#panic-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/forget.svg");
++}
++#privatebrowsing-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/private.svg");
++}
++#bookmarks-menu-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/bookmarks-menu.svg");
++}
++#developer-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/developer.svg");
++}
++/* The pop-up bar's sign in the text colour, not orange */
++notification-message[value="popup-blocked"] {
++  --message-bar-icon-color: currentColor;
++}
++/* Tab group label: 4px corners on its hover ring too */
++.tab-group-label-hover-highlight {
++  border-radius: var(--border-radius-small) !important;
++}
++/* Address bar: no flexible spaces beside it (the default ones; outside
++   Customize only, so they can still be moved or removed there) */
++#nav-bar-customization-target > toolbarspring:is(:has(+ #urlbar-container), :has(+ #vertical-spacer + #urlbar-container)),
++#nav-bar-customization-target > #urlbar-container + toolbarspring {
++  display: none;
++}
++#appMenu-zoom-controls {
++  min-height: 28px;
++  padding-block: 0 !important;
++
++  > .subviewbutton,
++  > .subviewbutton > .toolbarbutton-icon {
++    border-radius: var(--border-radius-small) !important;
++  }
++}
++/* A row's chevron always at the right edge */
++.subviewbutton-nav::after {
++  margin-inline-start: auto !important;
++  padding-inline-start: var(--space-medium);
++}
++/* Right-click and bar menus in the same colours as the panels (not the
++   system menu colours) */
++:root:is(:not([lwtheme]), [theme-effective-id="default-theme@mozilla.org"]) menupopup:not([type="arrow"]) {
++  --panel-background-color: light-dark(#ffffff, #27282b);
++  --panel-text-color: light-dark(#15141a, #f2f3f5);
++  --panel-border-color: light-dark(#d5d8dc, #44474c);
++}
++/* Help: one line before "About" only */
++#PanelUI-helpItems > toolbarseparator:has(~ toolbarseparator) {
++  display: none;
++}
++:is(menupopup, panel) :is(menu, menuitem) {
++  min-height: 28px;
++  padding-block: 0;
++}
++.subviewbutton,
++.subview-subheader,
++panelview .toolbarbutton-1,
++.widget-overflow-list .toolbarbutton-1 {
++  min-height: 28px;
++  padding-block: 0;
++}
++.subview-subheader {
++  min-height: 24px;
++  font-size: inherit;
++}
++/* the remaining small text in the frame is at least 12 px */
++:is(menupopup, panel) :is(.panel-subview-footer-button, .subviewbutton) :is(label, description, .toolbarbutton-text) {
++  font-size: max(1em, 12px);
++}
++/* "New" and "Beta" boxes in menus */
++menuitem[badge]::after {
++  display: none;
++}
++
++/* Subviews of the main menu take their own height (no empty space below). */
++.panel-viewcontainer,
++.panel-viewstack {
++  min-height: 0 !important;
++}
++#appMenu-popup panelview:not([mainview]) {
++  min-height: 0 !important;
++  max-height: none !important;
++}
++
++/* Main menu: no account promotion at the top; one plain "Sync" row after
++   Settings opens the sign-in or, when signed in, the account panel. */
++#appMenu-fxa-status2,
++#appMenu-fxa-sign-in-promo,
++#appMenu-mainView > .panel-subview-body:not(:has(> #appMenu-swiftlet-profiles-button, > #appMenu-profiles-button:not([hidden]), > #appMenu-create-profile-button:not([hidden]))) > #appMenu-fxa-separator,
++#PanelUI-history-sync-promo,
++#PanelUI-bookmarks-sync-promo,
++/* Save page stays in the File menu, the page's right-click menu and Ctrl+S */
++#appMenu-save-file-button2,
++/* Help: Troubleshoot Mode is a button on the troubleshooting page */
++#appMenu_helpSafeMode[data-l10n-id="appmenu-help-enter-troubleshoot-mode2"],
++#appMenu_feedbackPage,
++/* More tools: the developer tools themselves offer these (menu bar Tools >
++   Browser tools keeps the whole list); a PDF is edited by opening it */
++#appmenu-edit-pdf-button,
++:is(#appmenu-developer-tools-view, #PanelUI-developer-tools-view) > toolbarbutton:is(
++  [menuid="menu_devtools_remotedebugging"], [menuid="menu_browserConsole"],
++  [menuid="menu_responsiveUI"], [menuid="menu_eyedropper"],
++  [menuid="extensionsForDevelopers"]) {
++  display: none !important;
++}
++/* Containers: the menu entries show once containers are in use (a container
++   tab is open, a container was added or changed, or an add-on uses them). */
++:root[swiftletcontainersunused] :is(#context-openlinkinusercontext-menu,
++  #context_reopenInContainer, #menu_newUserContext,
++  #allTabsMenu-containerTabsButton, [hide-if-usercontext-disabled]) {
++  display: none !important;
++}
++
++/* Site information panel: words, no shield drawing, no box inside the panel.
++   A plain http site says so in one statement (cert errors keep their warning). */
++#trustpanel-graphic-image,
++#trustpanel-graphic-image-legacy,
++#trustpanel-popup[plainhttp] .trustpanel-card-main {
++  display: none !important;
++}
++#trustpanel-graphic-section {
++  border: none !important;
++  background: none !important;
++  padding-block-start: 0 !important;
++}
++#trustpanel-popup[plainhttp] #trustpanel-insecure-section {
++  border-top: none;
++}
++
++/* Bookmark panel: one folder chooser (the list has "Choose..."). */
++#editBMPanel_foldersExpander {
++  display: none;
++}
++
++/* Find bar: a quiet tint instead of the yellow flash. */
++.findbar-textbox[flash="true"] {
++  background-color: color-mix(in srgb, var(--color-accent-primary) 14%, transparent) !important;
++}
++
++/* Tabs: a short line between two tabs that are not selected; tab group
++   labels with the 4 px corner. */
++#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [multiselected], :hover, [pinned])
++  + .tabbrowser-tab:not([selected], [multiselected], :hover) > .tab-stack > .tab-background {
++  background-image: linear-gradient(var(--chrome-content-separator-color), var(--chrome-content-separator-color));
++  background-repeat: no-repeat;
++  background-position: left center;
++  background-size: 1px 16px;
++}
++.tab-group-label {
++  border-radius: var(--border-radius-small) !important;
++}
++
++/* Customize: no drawing under "Overflow menu". */
++#customization-panelHolder .panel-mainview::before,
++#customization-panel-container {
++  background-image: none !important;
++}
++
++/* Private windows: neutral dark instead of Mozilla's purple (purple means an AI
++   is at work), marked by the word "Private" with the mask. Only the built-in
++   private-window look is changed; an installed theme stays as it is. */
++:root[theme-effective-id="firefox-privatewindow@mozilla.org"] {
++  --lwt-accent-color: #202124 !important;
++  --lwt-accent-color-inactive: #28292c !important;
++  --lwt-text-color: #f2f3f5 !important;
++  --toolbar-background-color: #2e2f33 !important;
++  --toolbar-text-color: #f2f3f5 !important;
++  --tab-background-color-selected: #2e2f33 !important;
++  --tab-text-color-selected: #f2f3f5 !important;
++  --tab-border-color-selected-trailing: #4a4c52 !important;
++  --lwt-background-tab-separator-color: #4a4c52 !important;
++  --tabs-navbar-separator-color: #3c3e43 !important;
++  --chrome-content-separator-color: #3c3e43 !important;
++  --toolbarseparator-color: #4a4c52 !important;
++  --panel-background-color: #2e2f33 !important;
++  --panel-text-color: #f2f3f5 !important;
++  --panel-border-color: #4a4c52 !important;
++  --toolbar-field-background-color: #202124 !important;
++  --toolbar-field-background-color-focus: #202124 !important;
++  --toolbar-field-text-color: #f2f3f5 !important;
++  --toolbar-field-text-color-focus: #f2f3f5 !important;
++  --toolbar-field-border-color: #4a4c52 !important;
++  --toolbar-field-border-color-focus: var(--focus-outline-color) !important;
++  --lwt-toolbar-field-highlight: color-mix(in srgb, #f2f3f5 30%, transparent) !important;
++  --lwt-toolbar-field-highlight-text: #ffffff !important;
++  --toolbarbutton-icon-fill: #e3e5e8 !important;
++  --toolbarbutton-icon-fill-attention: #e3e5e8 !important;
++  --tab-icon-fill-loading: #e3e5e8 !important;
++  --toolbarbutton-background-color-hover: color-mix(in srgb, currentColor 12%, transparent) !important;
++  --toolbarbutton-background-color-active: color-mix(in srgb, currentColor 20%, transparent) !important;
++  --urlbarview-background-color-selected: color-mix(in srgb, currentColor 16%, transparent) !important;
++  --urlbarview-text-color-selected: inherit !important;
++  --sidebar-background-color: #2e2f33 !important;
++  --sidebar-text-color: #f2f3f5 !important;
++  --sidebar-border-color: #3c3e43 !important;
++  --tabpanel-background-color: #202124 !important;
++  --newtab-background-color: #202124 !important;
++}
++.private-browsing-indicator-button {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/private.svg") !important;
++  /* one outlined box around the mask and the word, not two */
++  --toolbarbutton-outline: none !important;
++  --toolbarbutton-hover-background: transparent;
++  outline: var(--border-width) solid color-mix(in srgb, currentColor 35%, transparent);
++  outline-offset: calc(-1 * var(--toolbarbutton-outer-padding, 2px) - 2px);
++  border-radius: var(--border-radius-small) !important;
++
++  > .toolbarbutton-icon {
++    fill: currentColor !important;
++    stroke: none !important;
++    padding-inline-end: 2px !important;
++  }
++
++  > .toolbarbutton-text {
++    display: flex !important;
++    align-items: center;
++    padding-inline: 0 var(--space-small) !important;
++    background: none !important;
++    outline: none !important;
++  }
++}
++
++/* Site information: the statement starts where the other rows start (no box around it now). */
++#trustpanel-popup .trustpanel-graphic-inner {
++  margin: 0 !important;
++  padding-inline: 0 !important;
++}
++
++/* Bookmark panel and bookmark menus: the same outline pictures as the bookmark lists. */
++#editBMPanel_folderMenuList[selectedGuid="toolbar_____"] {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/bookmarks-toolbar.svg") !important;
++}
++#editBMPanel_folderMenuList[selectedGuid="menu________"] {
++  list-style-image: url("chrome://browser/content/swiftlet-icons/bookmarks-menu.svg") !important;
++}
++#editBMPanel_toolbarFolderItem {
++  --menuitem-icon: url("chrome://browser/content/swiftlet-icons/bookmarks-toolbar.svg") !important;
++}
++#editBMPanel_bmRootItem {
++  --menuitem-icon: url("chrome://browser/content/swiftlet-icons/bookmarks-menu.svg") !important;
++}
+diff --git a/browser/base/content/nsContextMenu.sys.mjs b/browser/base/content/nsContextMenu.sys.mjs
+index a0164da1c2cc590a07473532dedba068ad14025f..639b89bd80e0ebf7addce3c5973017785d13ae6b 100644
+--- a/browser/base/content/nsContextMenu.sys.mjs
++++ b/browser/base/content/nsContextMenu.sys.mjs
+@@ -391,6 +391,8 @@ export class nsContextMenu {
+   }
+ 
+   initItems(aXulMenu) {
++    // Swiftlet (chromeflat): rows hidden last time because they were disabled
++    this.window.swiftletRestoreRows?.(aXulMenu);
+     this.initOpenItems();
+     this.initNavigationItems();
+     this.initViewItems();
+@@ -408,6 +410,12 @@ export class nsContextMenu {
+     this.initPasswordControlItems();
+     this.initTextFragmentItems();
+     this.pdfjsContextMenu.initItems();
++    // Swiftlet (chromeflat): no greyed-out rows; the two "link to highlight"
++    // rows are enabled a moment later and stay.
++    this.window.swiftletHideDisabledRows?.(aXulMenu, [
++      "context-copy-link-to-highlight",
++      "context-copy-clean-link-to-highlight",
++    ]);
+ 
+     this.showHideSeparators(aXulMenu);
+     if (!aXulMenu.showHideSeparators) {
+diff --git a/browser/base/content/swiftlet-icons/bookmarks-menu.svg b/browser/base/content/swiftlet-icons/bookmarks-menu.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..65b10930d23f5acb8c7c39bd32433d8441a6238a
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/bookmarks-menu.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M5.5 4h8.5M5.5 8h8.5M5.5 12h8.5"/>
++  <path d="M2 4h.01M2 8h.01M2 12h.01"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/bookmarks-toolbar.svg b/browser/base/content/swiftlet-icons/bookmarks-toolbar.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6375738056d18a1568654ec7a882e671e1e16b2
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/bookmarks-toolbar.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="1.25" y="3.25" width="13.5" height="9.5" rx="1"/>
++  <path d="M1.25 6.25h13.5"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/copy.svg b/browser/base/content/swiftlet-icons/copy.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4feae0587c28f85c7d7672fb53feb01e1f2a860
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/copy.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="5.25" y="5.25" width="9" height="9" rx="1"/>
++  <path d="M2.75 10.75h-.25a1 1 0 0 1-1-1v-7.25a1 1 0 0 1 1-1h7.25a1 1 0 0 1 1 1v.25"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/cut.svg b/browser/base/content/swiftlet-icons/cut.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..c51f8479878aafabbad5af63fc9a630b17dcb267
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/cut.svg
+@@ -0,0 +1,8 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="4.25" cy="11.75" r="2.25"/>
++  <circle cx="11.75" cy="11.75" r="2.25"/>
++  <path d="M5.9 10.2 12 1.75M10.1 10.2 4 1.75"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/developer.svg b/browser/base/content/swiftlet-icons/developer.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..e41e2af70f206d8fe5b0b067c6c5c5eafcf76242
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/developer.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M5.5 4.25 1.75 8l3.75 3.75M10.5 4.25 14.25 8l-3.75 3.75"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/forget.svg b/browser/base/content/swiftlet-icons/forget.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..c86435ec91472f923be93af061ec67fe2811e910
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/forget.svg
+@@ -0,0 +1,8 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M2.2 6.1A6.25 6.25 0 1 1 1.75 8.6"/>
++  <path d="M1.75 2.75v3.5h3.5"/>
++  <path d="M8 4.75v3.5l2.25 1.5"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/paste.svg b/browser/base/content/swiftlet-icons/paste.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..fae5b6d601ead0a18b56b5f4d8538e9262c7047d
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/paste.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M5.5 2.75h-2a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-10a1 1 0 0 0-1-1h-2"/>
++  <rect x="5.5" y="1.25" width="5" height="3" rx="1"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/print.svg b/browser/base/content/swiftlet-icons/print.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..3c972bd4942842d636b10f79a6dca44344bfd1b6
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/print.svg
+@@ -0,0 +1,8 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M4.5 5.5v-3.5h7v3.5"/>
++  <path d="M4.5 11.5h-2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-2"/>
++  <path d="M4.5 9.5h7v5h-7z"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/private.svg b/browser/base/content/swiftlet-icons/private.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..415fbd6da569fd6c4bd329f7a55c01480f52f161
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/private.svg
+@@ -0,0 +1,7 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M1.5 5.5c2.2-1.6 4.6-1.4 6.5.2 1.9-1.6 4.3-1.8 6.5-.2 0 3.6-1.3 5.8-3.6 5.8-1.3 0-2.1-.9-2.9-1.9-.9 1-1.7 1.9-3 1.9C2.8 11.3 1.5 9.1 1.5 5.5z"/>
++  <path d="M4 7.4c.6-.5 1.5-.5 2 0M10 7.4c.6-.5 1.5-.5 2 0"/>
++</svg>
+diff --git a/browser/base/content/swiftlet-icons/warning.svg b/browser/base/content/swiftlet-icons/warning.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..829fbcb6d249e98674f92a6ba46cc49643d7f36c
+--- /dev/null
++++ b/browser/base/content/swiftlet-icons/warning.svg
+@@ -0,0 +1,8 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M8 1.75 14.75 13.75h-13.5z"/>
++  <path d="M8 6.25v3.25"/>
++  <path d="M8 11.75v.01"/>
++</svg>
+diff --git a/browser/base/jar.mn b/browser/base/jar.mn
+index df1077e427fc16929e75b87e2447038114c64c7a..10596b902f94221897f278c973267e6c9343b19a 100644
+--- a/browser/base/jar.mn
++++ b/browser/base/jar.mn
+@@ -40,6 +40,16 @@ browser.jar:
+         content/browser/swiftletPage.css              (content/swiftletPage.css)
+         content/browser/swiftletPage.mjs              (content/swiftletPage.mjs)
+         content/browser/light.css                     (content/light.css)
++        content/browser/swiftlet-icons/bookmarks-menu.svg        (content/swiftlet-icons/bookmarks-menu.svg)
++        content/browser/swiftlet-icons/bookmarks-toolbar.svg     (content/swiftlet-icons/bookmarks-toolbar.svg)
++        content/browser/swiftlet-icons/copy.svg                  (content/swiftlet-icons/copy.svg)
++        content/browser/swiftlet-icons/cut.svg                   (content/swiftlet-icons/cut.svg)
++        content/browser/swiftlet-icons/developer.svg             (content/swiftlet-icons/developer.svg)
++        content/browser/swiftlet-icons/forget.svg                (content/swiftlet-icons/forget.svg)
++        content/browser/swiftlet-icons/paste.svg                 (content/swiftlet-icons/paste.svg)
++        content/browser/swiftlet-icons/print.svg                 (content/swiftlet-icons/print.svg)
++        content/browser/swiftlet-icons/private.svg               (content/swiftlet-icons/private.svg)
++        content/browser/swiftlet-icons/warning.svg               (content/swiftlet-icons/warning.svg)
+         content/browser/browser.js                    (content/browser.js)
+ *       content/browser/browser.xhtml                 (content/browser.xhtml)
+         content/browser/browser-a11yUtils.js          (content/browser-a11yUtils.js)
+diff --git a/browser/components/aicontrol/ui/ai-control-active.svg b/browser/components/aicontrol/ui/ai-control-active.svg
+index 4aebef885ad4df3772740457f57c95bf0411f8c5..adb6988cdbc1e5d29d3a13cf1607de8adac91a3f 100644
+--- a/browser/components/aicontrol/ui/ai-control-active.svg
++++ b/browser/components/aicontrol/ui/ai-control-active.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="context-fill" fill-opacity="context-fill-opacity">
+-  <path d="M7 .8l1.55 3.9L12.4 6.2 8.55 7.7 7 11.6 5.45 7.7 1.6 6.2l3.85-1.5z"/>
+-  <circle cx="12.5" cy="12.5" r="2.6"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z" fill="context-fill"/>
++  <circle cx="12.5" cy="12.5" r="2" fill="context-fill" stroke="none"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-off.svg b/browser/components/aicontrol/ui/ai-control-off.svg
+index 69f6a4353868ad410ab5fb71f51e57614a57e4ab..f4141e56bee6deb625ad8d7ac03ade5ae7dbaec1 100644
+--- a/browser/components/aicontrol/ui/ai-control-off.svg
++++ b/browser/components/aicontrol/ui/ai-control-off.svg
+@@ -1,6 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="context-fill" fill-opacity="context-fill-opacity">
+-  <path fill="none" stroke="context-fill" stroke-width="1.2" stroke-linejoin="round" d="M7 .8l1.55 3.9L12.4 6.2 8.55 7.7 7 11.6 5.45 7.7 1.6 6.2l3.85-1.5z"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M8 1.25 9.6 6.4 14.75 8 9.6 9.6 8 14.75 6.4 9.6 1.25 8 6.4 6.4z"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-on.svg b/browser/components/aicontrol/ui/ai-control-on.svg
+index c966196f6a1fd33866f0ea6c97fa4e39c325e8d1..362c8980bb4e22b6e9c2429f1857a0545443a8ee 100644
+--- a/browser/components/aicontrol/ui/ai-control-on.svg
++++ b/browser/components/aicontrol/ui/ai-control-on.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="context-fill" fill-opacity="context-fill-opacity">
+-  <path d="M7 .8l1.55 3.9L12.4 6.2 8.55 7.7 7 11.6 5.45 7.7 1.6 6.2l3.85-1.5z"/>
+-  <circle cx="12.5" cy="12.5" r="1.6" fill="none" stroke="context-fill" stroke-width="1.2"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z"/>
++  <circle cx="12.5" cy="12.5" r="1.75" fill="context-fill" stroke="none"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-paused.svg b/browser/components/aicontrol/ui/ai-control-paused.svg
+index 9f04875a1db956b1cb804f0f5e0e97d06c43f5a4..d852b7914cc8e4d2c60b4d5ca9af20bcb28e2b8f 100644
+--- a/browser/components/aicontrol/ui/ai-control-paused.svg
++++ b/browser/components/aicontrol/ui/ai-control-paused.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="context-fill" fill-opacity="context-fill-opacity">
+-  <path d="M7 .8l1.55 3.9L12.4 6.2 8.55 7.7 7 11.6 5.45 7.7 1.6 6.2l3.85-1.5z"/>
+-  <path d="M10.4 10h1.4v5h-1.4zM13.2 10h1.4v5h-1.4z"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z"/>
++  <path d="M11 10.75v3.5M14 10.75v3.5"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-tab.svg b/browser/components/aicontrol/ui/ai-control-tab.svg
+index 5b9020865e7bce630fd15a4f98770ff92ceba08e..753896370babca0a36aabb046c9bce1e74041e5c 100644
+--- a/browser/components/aicontrol/ui/ai-control-tab.svg
++++ b/browser/components/aicontrol/ui/ai-control-tab.svg
+@@ -2,5 +2,5 @@
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" fill="context-fill">
+-  <path d="M5 .3l1.1 2.75L8.85 4.15 6.1 5.25 5 8 3.9 5.25 1.15 4.15 3.9 3.05z"/>
++  <path d="M5 .5 6.05 3.95 9.5 5 6.05 6.05 5 9.5 3.95 6.05.5 5 3.95 3.95z"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/aicontrol-ui.css b/browser/components/aicontrol/ui/aicontrol-ui.css
+index 44844efc5bb2a2b35d157e512aee91fea8f55f78..5a6cb5b99e15b75ef985e522203efcf48bd81a33 100644
+--- a/browser/components/aicontrol/ui/aicontrol-ui.css
++++ b/browser/components/aicontrol/ui/aicontrol-ui.css
+@@ -104,7 +104,28 @@
+ .aicontrol-panel-empty,
+ .aicontrol-panel-item-detail {
+   color: var(--text-color-deemphasized, GrayText);
+-  font-size: var(--font-size-small, 0.9em);
++  font-size: max(var(--font-size-small, 0.9em), 12px);
++}
++
++/* "How AI sees this page", "Check this site" and "AI settings" are menu
++   rows like in every other menu, not form buttons. */
++.aicontrol-panel-body moz-button:is([data-action="view-page"], [data-action="check-page"], [data-action="manage"]) {
++  margin-inline: calc(-1 * var(--space-small, 6px));
++  width: calc(100% + 2 * var(--space-small, 6px));
++
++  &::part(button) {
++    justify-content: flex-start;
++    min-height: 28px;
++    padding-block: 0;
++    padding-inline: var(--space-small, 6px);
++    font-weight: var(--font-weight, normal);
++    border-color: transparent;
++    background-color: transparent;
++  }
++
++  &:not([disabled]):hover::part(button) {
++    background-color: var(--panel-item-hover-bgcolor, color-mix(in srgb, currentColor 10%, transparent));
++  }
+ }
+ 
+ .aicontrol-panel-list {
+diff --git a/browser/components/customizableui/CustomizableUI.sys.mjs b/browser/components/customizableui/CustomizableUI.sys.mjs
+index 51d479ddf399c2e3390fc779849d1551353df1e9..76efb09fc920ef839af3ceea5a5b19d139cc961c 100644
+--- a/browser/components/customizableui/CustomizableUI.sys.mjs
++++ b/browser/components/customizableui/CustomizableUI.sys.mjs
+@@ -7037,6 +7037,10 @@ export var CustomizableUI = {
+       } else if (menuChild.localName == "menuitem") {
+         subviewItem = doc.createXULElement("toolbarbutton");
+         CustomizableUI.addShortcut(menuChild, subviewItem);
++        // Swiftlet (chromeflat): which menu item a panel row copies, for styling
++        if (menuChild.id) {
++          subviewItem.setAttribute("menuid", menuChild.id);
++        }
+ 
+         let item = menuChild;
+         if (!item.hasAttribute("onclick")) {
+diff --git a/browser/components/search/content/contentSearchHandoffUI.css b/browser/components/search/content/contentSearchHandoffUI.css
+index 1f671119b09504a19ab3170addecfc66e4cec168..30d6d123d8a7cf19fecd18c45f055dff33c51d0a 100644
+--- a/browser/components/search/content/contentSearchHandoffUI.css
++++ b/browser/components/search/content/contentSearchHandoffUI.css
+@@ -10,7 +10,8 @@
+   --content-search-handoff-ui-fill: FieldText;
+   --content-search-handoff-ui-caret-color: FieldText;
+   --content-search-handoff-ui-border-width: 1px;
+-  --content-search-handoff-ui-border-radius: var(--border-radius-circle);
++  /* Swiftlet: 4px corners, like every other field */
++  --content-search-handoff-ui-border-radius: var(--border-radius-small);
+   --content-search-handoff-ui-engine-icon: var(--newtab-search-icon);
+   --content-search-handoff-ui-unfocused-border-color: transparent;
+   --content-search-handoff-ui-fakefocus-border-color: SelectedItem;
+diff --git a/browser/components/tabbrowser/content/tab-context-menu.js b/browser/components/tabbrowser/content/tab-context-menu.js
+index aa3dc7da8f8f95e6c5b8f9294634230971d46bb1..12f1769b14c52f8a2eead903d727a2f26dfb5ecc 100644
+--- a/browser/components/tabbrowser/content/tab-context-menu.js
++++ b/browser/components/tabbrowser/content/tab-context-menu.js
+@@ -524,6 +524,8 @@ var TabContextMenu = {
+   // eslint-disable-next-line complexity
+   updateContextMenu(aPopupMenu) {
+     this._ensureMenuArranged(aPopupMenu);
++    // Swiftlet (chromeflat): rows hidden last time because they were disabled
++    swiftletRestoreRows(aPopupMenu);
+ 
+     let triggerTab =
+       aPopupMenu.triggerNode &&
+@@ -1163,6 +1165,8 @@ var TabContextMenu = {
+           : "context_moveTabOptions"
+       )
+     );
++    // Swiftlet (chromeflat): no greyed-out rows in the tab menu
++    swiftletHideDisabledRows(aPopupMenu);
+   },
+ 
+   _populateAddToGroupMenu(openGroups, savedGroups) {
+diff --git a/browser/locales-preview/aiControlUI.ftl b/browser/locales-preview/aiControlUI.ftl
+index 5d03a6e4f09b78a6da7fa25a297528d43130c608..de098dc73571c38cacea28e7b1e3b744d3fcd7c7 100644
+--- a/browser/locales-preview/aiControlUI.ftl
++++ b/browser/locales-preview/aiControlUI.ftl
+@@ -80,7 +80,7 @@ ai-control-panel-connect-here =
+ ai-control-panel-connecting = Connecting…
+ ai-control-panel-connect-done = Done. Restart { $appName }, or start a new session in it.
+ ai-control-panel-app-ready = Ready to use
+-ai-control-panel-app-elsewhere = Set up for another { -brand-short-name } profile
++ai-control-panel-app-elsewhere = Linked to another profile
+ # $reason (String) - an error message, in English.
+ ai-control-panel-connect-failed = Not connected: { $reason }
+ ai-control-panel-connect-failed-no-helper = Not connected: the helper program is missing. Reinstall { -brand-short-name }, then try again.
+diff --git a/browser/locales/en-US/browser/appmenu.ftl b/browser/locales/en-US/browser/appmenu.ftl
+index 89a89afc7d1e56f918df1910782df285fa19c59f..419bef9aa51ee26cb5b01b6855d67c12b7426185 100644
+--- a/browser/locales/en-US/browser/appmenu.ftl
++++ b/browser/locales/en-US/browser/appmenu.ftl
+@@ -64,7 +64,7 @@ appmenuitem-more-tools =
+     .label = More Tools
+ # Menu combining the previous "Help" menu and report broken site
+ appmenuitem-help-and-report =
+-    .label = Help and Report
++    .label = Help
+ appmenuitem-exit2 =
+     .label =
+         { PLATFORM() ->
+@@ -365,7 +365,7 @@ appmenu-search-history =
+ 
+ # Menu header for combination of "Help" menu and report broken site
+ appmenu-help-and-report-header =
+-    .title = Help and Report
++    .title = Help
+ appmenu-about =
+     .label = About { -brand-shorter-name }
+     .accesskey = A
+@@ -378,7 +378,7 @@ appmenu-get-help =
+     .label = Get Help
+     .accesskey = h
+ appmenu-help-more-troubleshooting-info =
+-    .label = More Troubleshooting Information
++    .label = Troubleshooting
+     .accesskey = t
+ appmenu-help-share-ideas =
+     .label = Share Ideas and Feedback…
+diff --git a/browser/locales/en-US/browser/browser.ftl b/browser/locales/en-US/browser/browser.ftl
+index a5bdf049c55269a73a77b3aa7021ecf86e5baa95..2c9732789acecad6c7112a74a5de86b901f3562e 100644
+--- a/browser/locales/en-US/browser/browser.ftl
++++ b/browser/locales/en-US/browser/browser.ftl
+@@ -630,7 +630,7 @@ urlbar-placeholder-search-mode-other-actions =
+ # Variables
+ #  $name (String): the name of the user's default search engine
+ urlbar-placeholder-with-name =
+-  .placeholder = Search with { $name } or enter address
++  .placeholder = Search or enter address
+ 
+ # Variables
+ #  $component (String): the name of the component which forces remote control.
+@@ -1495,6 +1495,7 @@ private-browsing-indicator-tooltip =
+ 
+ # Tooltip for the private browsing indicator button that opens the info panel.
+ private-browsing-indicator-button =
++    .label = Private
+     .tooltiptext = Private browsing info
+ 
+ # Title shown in the private browsing info panel.
+@@ -1749,8 +1750,8 @@ urlbar-trust-icon-trackers-blocked-longform-label = { $count ->
+   *[other] { $count } trackers blocked
+ }
+ 
+-trustpanel-etp-label-enabled = Enhanced Tracking Protection is on
+-trustpanel-etp-label-disabled = Enhanced Tracking Protection is off
++trustpanel-etp-label-enabled = Tracking protection is on
++trustpanel-etp-label-disabled = Tracking protection is off
+ 
+ # Variables
+ #  $host (String): the hostname of the site that is being displayed.
+@@ -1761,7 +1762,7 @@ trustpanel-etp-toggle-on =
+ trustpanel-etp-toggle-off =
+   .aria-label = Enhanced Tracking Protection: Off for { $host }
+ 
+-trustpanel-etp-description-enabled = If something looks broken on this site, try turning off protections.
++trustpanel-etp-description-enabled = Turn it off if the site looks broken.
+ trustpanel-etp-description-disabled = { -brand-product-name } thinks companies should follow you less. We block as many trackers as we can when you turn on protections.
+ 
+ trustpanel-trackercount-label = Show trackers blocked in address bar
+@@ -1898,3 +1899,9 @@ reduced-protection-infobar-reload-button = Reload
+   .accesskey = R
+ reduced-protection-infobar-never-show-button = Don’t show again
+   .accesskey = D
++
++appmenuitem-swiftlet-sync =
++    .label = Sync
++
++trustpanel-plainhttp-header = This site doesn’t use a secure connection
++trustpanel-plainhttp-description = What you send and see here is not encrypted, so others on the network could read or change it.
+diff --git a/browser/locales/en-US/browser/browserContext.ftl b/browser/locales/en-US/browser/browserContext.ftl
+index 4f065ffbaf812c27acef16735974cd3b0348917f..c8d7c4fb06fc41e25dfcf6fe7b958679da4eb187 100644
+--- a/browser/locales/en-US/browser/browserContext.ftl
++++ b/browser/locales/en-US/browser/browserContext.ftl
+@@ -139,7 +139,7 @@ main-context-menu-open-link-new-tab =
+ 
+ main-context-menu-open-link-split-view =
+     .label = Open Link in Split View
+-    .accesskey = M
++    .accesskey = V
+ 
+ main-context-menu-open-link-container-tab =
+     .label = Open Link in New Container Tab
+@@ -181,14 +181,14 @@ main-context-menu-copy-phone =
+ 
+ main-context-menu-preview-link =
+     .label = Preview Link
+-    .accesskey = J
++    .accesskey = r
+ 
+ # "Copy Clean Link" means that Firefox will remove things from the link you
+ # copied, like items that identify you for advertising purposes, and other items
+ # sites add into URLs to help them deliver a certain browsing experience.
+ main-context-menu-copy-clean-link =
+     .label = Copy Clean Link
+-    .accesskey = u
++    .accesskey = a
+ 
+ ## Media (video/audio) controls
+ ##
+@@ -467,7 +467,7 @@ main-context-menu-bidi-switch-page =
+ 
+ main-context-menu-inspect =
+     .label = Inspect
+-    .accesskey = Q
++    .accesskey = n
+ 
+ # This item only shows for DevTools users, so its access key may be the same
+ # as another item's, such as "Copy Image".
+diff --git a/browser/locales/en-US/browser/menubar.ftl b/browser/locales/en-US/browser/menubar.ftl
+index 9d5df931a99476c957e88a297f5412920ed915a2..65b6d88642267ff198c79bc5a383ad901a1d112a 100644
+--- a/browser/locales/en-US/browser/menubar.ftl
++++ b/browser/locales/en-US/browser/menubar.ftl
+@@ -363,7 +363,7 @@ menu-get-help =
+     .label = Get Help
+     .accesskey = H
+ menu-help-more-troubleshooting-info =
+-    .label = More Troubleshooting Information
++    .label = Troubleshooting
+     .accesskey = T
+ menu-help-share-ideas =
+     .label = Share Ideas and Feedback…
+diff --git a/browser/locales/en-US/browser/sidebar.ftl b/browser/locales/en-US/browser/sidebar.ftl
+index 1b45f67478ba609b54790b765f30e61f8b068294..8659fcaa4117fcc6298e7e30f68dd8a33083f88a 100644
+--- a/browser/locales/en-US/browser/sidebar.ftl
++++ b/browser/locales/en-US/browser/sidebar.ftl
+@@ -29,9 +29,9 @@ sidebar-resize-splitter =
+ # Variables:
+ #   $date (string) - Date to be formatted based on locale
+ sidebar-history-date-today =
+-  .heading = Today - { DATETIME($date, dateStyle: "full") }
++  .heading = Today
+ sidebar-history-date-yesterday =
+-  .heading = Yesterday - { DATETIME($date, dateStyle: "full") }
++  .heading = Yesterday
+ sidebar-history-date-this-month =
+   .heading = { DATETIME($date, dateStyle: "full") }
+ sidebar-history-date-prev-month =
+diff --git a/browser/locales/en-US/browser/tabContextMenu.ftl b/browser/locales/en-US/browser/tabContextMenu.ftl
+index 52ed445679e38371751781bf5546771b674693b5..fb7492dbbe58a9ad403216c0b774a9b86dab1f62 100644
+--- a/browser/locales/en-US/browser/tabContextMenu.ftl
++++ b/browser/locales/en-US/browser/tabContextMenu.ftl
+@@ -61,7 +61,7 @@ close-tabs-to-the-start-vertical =
+ # The following string is displayed on a menuitem ("Close Multiple") in vertical layout that closes the tabs from the currently targeted tab to the top of the tabstrip.
+ close-tabs-to-the-start-vertical-alt =
+     .label = Tabs Above
+-    .accesskey = l
++    .accesskey = A
+ # The following string is displayed on a menuitem that will close the tabs from the end of the tabstrip to the currently targeted tab (excluding the currently targeted and any other selected tabs).
+ # In left-to-right languages this should use "Right" and in right-to-left languages this should use "Left".
+ close-tabs-to-the-end =
+@@ -74,11 +74,11 @@ close-tabs-to-the-end-alt =
+     .accesskey = i
+ close-tabs-to-the-end-vertical =
+     .label = Close Tabs Below
+-    .accesskey = i
++    .accesskey = B
+ # The following string is displayed on a menuitem ("Close Multiple") in vertical layout that closes the tabs from the currently targeted tab to the bottom of the tabstrip.
+ close-tabs-to-the-end-vertical-alt =
+     .label = Tabs Below
+-    .accesskey = i
++    .accesskey = B
+ close-other-tabs =
+     .label = Close Other Tabs
+     .accesskey = o
+@@ -173,11 +173,11 @@ tab-context-close-multiple-tabs2 =
+     .accesskey = M
+ tab-context-close-duplicate-tabs =
+     .label = Close Duplicate Tabs
+-    .accesskey = x
++    .accesskey = D
+ # The following string is displayed on a menuitem "Close Multiple", this closes all duplicate tabs of the selected tab in the tabstrip.
+ tab-context-close-duplicate-tabs-alt =
+     .label = Duplicate Tabs
+-    .accesskey = x
++    .accesskey = D
+ tab-context-share-url =
+     .label = Share
+     .accesskey = h
+diff --git a/browser/themes/shared/places/tree-icons.css b/browser/themes/shared/places/tree-icons.css
+index 38df3ea4d164e4f346e6edf1aa405d0b7ff6505d..ac3b246281711cdff7cb2583fdb8f4a9333a1a41 100644
+--- a/browser/themes/shared/places/tree-icons.css
++++ b/browser/themes/shared/places/tree-icons.css
+@@ -28,11 +28,11 @@ treechildren::-moz-tree-image(title, separator) {
+ }
+ 
+ treechildren::-moz-tree-image(container, queryFolder_toolbar_____) {
+-  list-style-image: url("chrome://browser/skin/places/bookmarksToolbar.svg");
++  list-style-image: url("chrome://browser/content/swiftlet-icons/bookmarks-toolbar.svg");
+ }
+ 
+ treechildren::-moz-tree-image(container, queryFolder_menu________) {
+-  list-style-image: url("chrome://browser/skin/places/bookmarksMenu.svg");
++  list-style-image: url("chrome://browser/content/swiftlet-icons/bookmarks-menu.svg");
+ }
+ 
+ /* query-nodes should be styled even if they're not expandable */
+diff --git a/toolkit/content/widgets/moz-toggle/moz-toggle.css b/toolkit/content/widgets/moz-toggle/moz-toggle.css
+index 90004971e62c6408bfea691478d85779ea1c1394..ec9c856730a6dc42938cadc6ee263bc2602471c0 100644
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.css
+@@ -40,7 +40,8 @@
+     height: var(--toggle-dot-height);
+     width: var(--toggle-dot-width);
+     margin: var(--toggle-dot-margin);
+-    border-radius: var(--toggle-border-radius);
++    /* Swiftlet (chromeflat): a square knob with half the track's corner */
++    border-radius: calc(var(--toggle-border-radius) / 2);
+     translate: 0;
+   }
+ 
+diff --git a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+index 996eea6848a2ceec8f597130e83e15b7346b0d1d..518b35f0a9435bb19215600d82e5f7a860fc6619 100644
+--- a/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
++++ b/toolkit/content/widgets/moz-toggle/moz-toggle.tokens.css
+@@ -19,7 +19,7 @@
+     --toggle-border-color: light-dark(var(--color-gray-70), var(--border-color-interactive));
+     --toggle-border-color-hover: var(--toggle-border-color);
+     --toggle-border-color-active: var(--toggle-border-color);
+-    --toggle-border-radius: var(--border-radius-circle);
++    --toggle-border-radius: var(--border-radius-small);
+     --toggle-border-width: var(--border-width);
+     --toggle-dot-background-color: var(--toggle-border-color);
+     --toggle-dot-background-color-hover: var(--toggle-dot-background-color);
+diff --git a/toolkit/themes/shared/design-system/dist/tokens-shared.css b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+index f8351b8e8b9c01c4070686b0fdd9b146821481f6..fa7479fa453f4fa2fcbb8641459ac71fabbd59e3 100644
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -817,9 +817,10 @@
+       --button-background-color-muted-active: light-dark(var(--color-gray-40), var(--color-gray-35));
+       --button-background-color-muted-disabled: var(--button-background-color-muted);
+       --button-background-color-muted-selected: var(--button-background-color-muted-active);
+-      --button-background-color-primary: var(--color-accent-primary);
+-      --button-background-color-primary-hover: var(--color-accent-primary-hover);
+-      --button-background-color-primary-active: var(--color-accent-primary-active);
++      /* Swiftlet: in dark a filled button is deep teal with white text, not a bright cyan fill */
++      --button-background-color-primary: light-dark(var(--color-accent-primary), #0a7a83);
++      --button-background-color-primary-hover: light-dark(var(--color-accent-primary-hover), #0c6c74);
++      --button-background-color-primary-active: light-dark(var(--color-accent-primary-active), #0b5d64);
+       --button-background-color-primary-disabled: light-dark(var(--color-violet-desaturated-50), var(--color-violet-desaturated-40));
+       --button-background-color-selected: var(--button-background-color-active);
+       --button-border-color: var(--color-accent-primary);
+@@ -860,7 +861,7 @@
+       --button-text-color-muted-active: var(--button-text-color-muted);
+       --button-text-color-muted-disabled: var(--button-text-color-muted);
+       --button-text-color-muted-selected: var(--button-text-color-muted-active);
+-      --button-text-color-primary: light-dark(var(--color-white), var(--color-gray-70));
++      --button-text-color-primary: var(--color-white);
+       --button-text-color-primary-active: var(--button-text-color-primary);
+       --button-text-color-selected: var(--button-text-color);
+ 

@@ -1239,6 +1239,23 @@
     }
    ],
    "provesLoss": "build before change 36 (28 Dec 2026): exit 1; localisation 115 texts not allowed; the main window (VPN, Relay, Profiler), the About window (Based on line, trademark sentence, Firefox version, Mozilla links), about:buildconfig, about:logging, about:mozilla and about:third-party fail"
+  },
+  {
+   "id": "a.chromeflat.look",
+   "kind": "a",
+   "achievement": "One calm family for the window's menus and panels, light and dark, headless: main menu and its subviews, page, link, field, tab, toolbar and File menus, site information, AI menu, extensions panel and Customize with no corner over 4 px (site pictures aside), no multicoloured picture, no shadow, rows of 28 px, subviews without empty space over 24 px, no promotion (Sync sign-in, Stay in sync boxes, Send to Mobile while signed out, unused container rows, Mozilla feedback), no greyed-out rows in right-click menus, text contrast at least 4.5:1; one plain Sync row; plain http said plainly; square toggles; container rows back when a container tab is open; no flexible spaces beside the address bar; a private window neutral and labelled Private",
+   "change": "chromeflat",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/chromeflat/test_chromeflat.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "Build of this copy without the change (work/build, 28 Dec 2026): 60 of 182 fail, exit 1"
   }
  ]
 }
