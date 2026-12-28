@@ -1171,6 +1171,40 @@
     }
    ],
    "provesLoss": "Build before the change (next/work/build, 28 Dec 2026): 21 of 25 fail, exit 1"
+  },
+  {
+   "id": "a.faststart.startfile",
+   "kind": "a",
+   "achievement": "The start command does no needless work: on Windows a normal start of Swiftlet.cmd runs no program but cmd itself (no icacls on every start, no findstr) and leaves the folder's permissions alone, while a cut-off install or update (write-open.txt) still has write access closed at the next start; the version message, -profile, main.txt and arguments still work; on Linux the start command opens the main copy with no other program (12 checks on Windows, 2 on Linux; no browser start)",
+   "change": "start commands (tools/pack/win, tools/pack/linux)",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/faststart/test_startfile.py"
+     ]
+    }
+   ],
+   "provesLoss": "the start files before 28 Dec 2026: 7 of 12 fail on Windows (9 processes in a normal start, write access closed on every start, no write-open.txt), exit 7",
+   "browser": false
+  },
+  {
+   "id": "a.faststart.reopen",
+   "kind": "a",
+   "achievement": "Close, then open again at once: the closing browser refuses the new start's command line from the moment quitting is granted (a running one still takes it), and a start made at once after quitting comes up with the same profile every time instead of handing its command line to the closing browser and ending",
+   "change": "faststart",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/faststart/test_reopen.py",
+      "{firefox}"
+     ]
+    }
+   ],
+   "provesLoss": "build before the change (28 Dec 2026): check 2 fails (the closing browser still takes the command line), exit 1. Check 3 passes there too when headless (Marionette's quit returns late); with real windows closed by their close button and started again at once, the build before opened 3 of 5 (official 162.0.2: 1 of 2), the build with the change 5 of 5"
   }
  ]
 }

@@ -1,5 +1,15 @@
 # Changes
 
+## Next
+
+- Swiftlet opens about half a second sooner on Windows. Its start file no longer resets the
+  folder's permissions at every start (that took about 0.5 s on an installed copy); it does so only
+  after an install or update that was cut off. It also reads the Firefox version itself instead of
+  starting two small programs for it.
+- Closing Swiftlet and clicking its icon again right away now always opens a window. Before, the click
+  was sometimes handed to the closing browser and nothing opened (official Firefox does the same).
+- Linux: the start command opens the main copy without starting any other program.
+
 ## 0.2.1
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.2.0.

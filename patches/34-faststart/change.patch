@@ -1,0 +1,45 @@
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index e408fea..d6595ac 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -7,6 +7,22 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
+ 
+ const lazy = {};
+ 
++/**
++ * faststart: once quitting is granted this browser only closes, so it stops taking
++ * the command lines of new starts (Mozilla stops at quit-application, later, and
++ * drops what comes in between). A start made right after closing then waits for
++ * this browser to end and opens its own window.
++ */
++function stopTakingNewStarts() {
++  try {
++    Cc["@mozilla.org/remote;1"]
++      .getService(Ci.nsIObserver)
++      .observe(null, "quit-application", null);
++  } catch (e) {
++    console.error(e);
++  }
++}
++
+ ChromeUtils.defineESModuleGetters(lazy, {
+   AboutHomeStartupCache: "resource:///modules/AboutHomeStartupCache.sys.mjs",
+   AWToolbarButton: "resource:///modules/aboutwelcome/AWToolbarUtils.sys.mjs",
+@@ -275,6 +291,9 @@ BrowserGlue.prototype = {
+         Services.obs.removeObserver(this, "browser-delayed-startup-finished");
+         break;
+       case "sessionstore-windows-restored":
++        // faststart: observers of a topic are told newest first, and some of the
++        // earlier ones (session saving) wait for other work: this one goes first.
++        Services.obs.addObserver(stopTakingNewStarts, "quit-application-granted");
+         this._onWindowsRestored();
+         break;
+       case "browser:purge-session-history":
+@@ -289,6 +308,7 @@ BrowserGlue.prototype = {
+         this._onQuitRequest(subject, data);
+         break;
+       case "quit-application-granted":
++        stopTakingNewStarts();
+         this._onQuitApplicationGranted();
+         break;
+       case "browser-lastwindow-close-requested":

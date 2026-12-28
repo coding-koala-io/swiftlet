@@ -1185,5 +1185,17 @@
     "refit": "2026-12-28 11:36"
    }
   ]
+ },
+ {
+  "name": "faststart",
+  "dir": "patches/34-faststart",
+  "sha256": "163e9815d6806d87006aa0760a5bf1e3a659002bdb163d519ece389b227e58fb",
+  "came_from": "D:\\claude-temp\\fs\\change.patch",
+  "group": "speed",
+  "purpose": "A start made while Swiftlet is closing waits for it and opens its own window: from the moment quitting is granted, the closing browser no longer takes the command lines of new starts (Mozilla stops taking them later, at quit-application).",
+  "achieves": "Close and open again at once opens a window every time (before: the click was sometimes lost, on official Firefox too).",
+  "tests": [
+   "a.faststart.reopen"
+  ]
  }
 ]
