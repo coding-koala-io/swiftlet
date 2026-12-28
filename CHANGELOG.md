@@ -42,6 +42,16 @@
 - One set of thin outline icons, square switches, no drawings in the menus or in Customize, no empty
   space beside the address bar.
 - Private windows are dark grey instead of purple and say "Private".
+- Settings open on General (it was called Home and startup). Account and sync is still there, lower
+  down, and asks you to sign in only once, in the Account box.
+- No promotions in Settings, Add-ons and Passwords: no "Good choice", no shield drawing, no "creepy ads",
+  no "sign in to sync" boxes, no "few extensions go a long way". The add-on store is one plain link.
+- The page you are on is shown with a light tint, not a loud solid colour. Links are easier to read.
+- Plain words in sentence case on error pages, the restore page and in Add-ons. Error pages no longer
+  link to Mozilla's help site.
+- The About window has a smaller logo, no "Submit Feedback" and readable small print.
+- The Library, Page info and the dialogs match the rest: tinted selection, text tabs, one heading size,
+  readable descriptions when deleting browsing data.
 
 ## 0.2.1
 

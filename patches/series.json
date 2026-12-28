@@ -1263,5 +1263,22 @@
     "refit": "2026-12-28 14:39"
    }
   ]
+ },
+ {
+  "name": "pagesflat",
+  "dir": "patches/38-pagesflat",
+  "sha256": "40bf82119fa97b952253da2a34057bf5f6421e30416adcc9ecf63a5da360c0b6",
+  "came_from": "work/new38 (git diff)",
+  "group": "light",
+  "purpose": "Built-in pages, windows and dialogs in one flat, slim family: Settings, add-ons, passwords, info pages, error pages, session restore, the About window, the Library and Page info",
+  "achieves": "No promotion boxes, drawings or feedback requests; the current item a light tint, not a solid fill; plain sentence-case words; readable links; Settings open on General and Account and sync is no longer first",
+  "tests": [
+   "a.pagesflat.look"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-28 14:45"
+   }
+  ]
  }
 ]

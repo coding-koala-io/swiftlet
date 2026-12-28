@@ -1,0 +1,1111 @@
+diff --git a/browser/base/content/aboutDialog.css b/browser/base/content/aboutDialog.css
+index 017125bc2510e5f5e317a5e78c40d6aa9ded76ca..4781e65d0e7f5406521a692c7b2d2c4462e599ed 100644
+--- a/browser/base/content/aboutDialog.css
++++ b/browser/base/content/aboutDialog.css
+@@ -178,3 +178,22 @@
+     content: url("chrome://global/skin/icons/loading.svg");
+   }
+ }
++
++/* Swiftlet: a 96 px logo, readable footer text, no feedback request (the project page,
++   linked above, takes ideas and reports). What's new opens Swiftlet's own releases page. */
++#aboutDialogContainer #leftBox {
++  background-size: 96px auto;
++  background-position: center 24px;
++  min-width: 120px;
++  min-height: 144px;
++}
++
++#aboutDialogContainer #submit-feedback {
++  display: none;
++}
++
++#aboutDialogContainer #trademark {
++  font-size: 12px;
++  color: inherit;
++  opacity: 0.85;
++}
+diff --git a/browser/components/aboutlogins/content/aboutLogins.html b/browser/components/aboutlogins/content/aboutLogins.html
+index e9b494ed7e0a1595e59a5e33e5b8bc976cb32819..bd0e4a7f8128024e8abc3790ad1872bcb3d50d26 100644
+--- a/browser/components/aboutlogins/content/aboutLogins.html
++++ b/browser/components/aboutlogins/content/aboutLogins.html
+@@ -236,17 +236,10 @@
+       <link rel="stylesheet" href="chrome://browser/content/aboutlogins/common.css">
+       <link rel="stylesheet" href="chrome://browser/content/aboutlogins/components/login-intro.css">
+ 
+-      <img class="illustration" src="chrome://global/content/megalist/icons/cpm-fox-illustration.svg" alt=""/>
++      <!-- Swiftlet: what to do, in two lines; no drawing and no request to sign in to sync -->
+       <h1 class="heading" data-l10n-id="about-logins-login-intro-heading-message"></h1>
+       <section>
+         <p class="description" data-l10n-id="login-intro-description2"></p>
+-        <ul>
+-          <li data-l10n-id="login-intro-instructions-fxa2"></li>
+-          <li data-l10n-id="login-intro-instructions-fxa-settings"></li>
+-          <li data-l10n-id="login-intro-instructions-fxa-passwords-help">
+-            <a data-l10n-name="passwords-help-link" class="intro-help-link" target="_blank" rel="noreferrer"></a>
+-          </li>
+-        </ul>
+         <p class="description intro-import-text file-import" hidden data-l10n-id="about-logins-intro-import3">
+           <a data-l10n-name="import-browser-link" href="#"></a>
+           <a data-l10n-name="import-file-link" href="#"></a>
+diff --git a/browser/components/aboutlogins/content/components/fxaccounts-button.css b/browser/components/aboutlogins/content/components/fxaccounts-button.css
+index a2f5e846160906969d2c3b6baed88735fbe82af6..9a5f194ce6468b7433dfdd19f8de4db230f5e3f2 100644
+--- a/browser/components/aboutlogins/content/components/fxaccounts-button.css
++++ b/browser/components/aboutlogins/content/components/fxaccounts-button.css
+@@ -71,3 +71,9 @@
+     text-decoration: underline;
+   }
+ }
++
++/* Swiftlet: no sign-in request on the passwords page (Settings, Account and sync, has
++   Sign in); signed in, the account button stays */
++.logged-out-view {
++  display: none;
++}
+diff --git a/browser/components/aboutlogins/content/components/login-intro.css b/browser/components/aboutlogins/content/components/login-intro.css
+index a9d8f77d4d26d762b23fcb2af78a221badd58c01..be0c0703536b398f3d537c256d4475f12f4f0717 100644
+--- a/browser/components/aboutlogins/content/components/login-intro.css
++++ b/browser/components/aboutlogins/content/components/login-intro.css
+@@ -26,3 +26,8 @@ section {
+ .illustration.logged-in {
+   opacity: 0.5;
+ }
++
++/* Swiftlet: plain text, left as the rest of the page */
++.description {
++  font-weight: var(--font-weight);
++}
+diff --git a/browser/components/aboutlogins/content/components/login-intro.mjs b/browser/components/aboutlogins/content/components/login-intro.mjs
+index bebc7eadffdf782ed53dc24abf2368908edac13a..ed4cd7a178ba8e4fb852bacee607bb255556fdad 100644
+--- a/browser/components/aboutlogins/content/components/login-intro.mjs
++++ b/browser/components/aboutlogins/content/components/login-intro.mjs
+@@ -15,8 +15,8 @@ export default class LoginIntro extends HTMLElement {
+   }
+ 
+   focus() {
+-    let helpLink = this.shadowRoot.querySelector(".intro-help-link");
+-    helpLink.focus();
++    // Swiftlet: the first link of the page (import), there is no help link
++    this.shadowRoot.querySelector(".intro-import-text:not([hidden]) a")?.focus();
+   }
+ 
+   handleEvent(event) {
+@@ -44,16 +44,6 @@ export default class LoginIntro extends HTMLElement {
+       l10nId
+     );
+ 
+-    this.shadowRoot
+-      .querySelector(".illustration")
+-      .classList.toggle("logged-in", syncState.loggedIn);
+-    let supportURL =
+-      window.AboutLoginsUtils.supportBaseURL +
+-      "password-manager-remember-delete-edit-logins";
+-    this.shadowRoot
+-      .querySelector(".intro-help-link")
+-      .setAttribute("href", supportURL);
+-
+     let importText = this.shadowRoot.querySelector(
+       ".intro-import-text.file-import"
+     );
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.css b/browser/components/aicontrol/setup/aboutAIControl.css
+index c5512c9bd6b8c577b4e8ce4129c1d2ae66c1af04..36e26df02f3c747e4c832007ea11f9d905589566 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.css
++++ b/browser/components/aicontrol/setup/aboutAIControl.css
+@@ -319,3 +319,32 @@ td.result-error {
+     font-weight: var(--font-weight-bold);
+   }
+ }
++
++/* Swiftlet: a chevron for the hand setup, like the rest of the pages, not the text triangle */
++#manual-setup > summary {
++  list-style: none;
++  display: flex;
++  align-items: center;
++  gap: var(--space-small);
++}
++
++#manual-setup > summary::-webkit-details-marker {
++  display: none;
++}
++
++#manual-setup > summary::before {
++  content: "";
++  width: 12px;
++  height: 12px;
++  background: url("chrome://global/skin/icons/arrow-right-12.svg") center / 12px no-repeat;
++  -moz-context-properties: fill;
++  fill: currentColor;
++}
++
++#manual-setup[open] > summary::before {
++  background-image: url("chrome://global/skin/icons/arrow-down-12.svg");
++}
++
++#manual-setup:not([open]) > summary:dir(rtl)::before {
++  transform: scaleX(-1);
++}
+diff --git a/browser/components/firefoximport/firefoxImport.mjs b/browser/components/firefoximport/firefoxImport.mjs
+index dfdde6482f67beca7f87f523811cb34152f3f07c..b6a91f3ca76b4e8fc08695ce13dec1c848dbea64 100644
+--- a/browser/components/firefoximport/firefoxImport.mjs
++++ b/browser/components/firefoximport/firefoxImport.mjs
+@@ -82,7 +82,8 @@ function row(p, index) {
+     if (p.current) {
+       act.append(element("span", "quiet", "(in use now)"));
+     } else {
+-      act.append(button(`open-${index}`, "Open it", () => openOne(index), true));
++      // Swiftlet: one primary button per screen; "Open it" on each row is an ordinary one
++      act.append(button(`open-${index}`, "Open it", () => openOne(index)));
+     }
+     if (!p.main && p.plain) {
+       act.append(button(`main-${index}`, "Use it as my main Swiftlet", () => makeMain(index)));
+diff --git a/browser/components/preferences/config/about-firefox.mjs b/browser/components/preferences/config/about-firefox.mjs
+index 0c879851d46196abe535703d116948ed3011cb96..69331e7421f19021e4cad7f46510488ea13df409 100644
+--- a/browser/components/preferences/config/about-firefox.mjs
++++ b/browser/components/preferences/config/about-firefox.mjs
+@@ -472,6 +472,8 @@ Preferences.addSetting({
+ });
+ Preferences.addSetting({
+   id: "supportShareIdeas",
++  // Swiftlet: no feedback request in Settings; the project page (About Swiftlet) has it.
++  visible: () => false,
+ });
+ 
+ // Firefox newsletter settings
+diff --git a/browser/components/preferences/config/account-sync.mjs b/browser/components/preferences/config/account-sync.mjs
+index 95f4fc4cab96e15c48835bdf2bcdb81514480442..b827cdedeb4c5c6a0b790fae7c6f697a3df852ab 100644
+--- a/browser/components/preferences/config/account-sync.mjs
++++ b/browser/components/preferences/config/account-sync.mjs
+@@ -485,8 +485,10 @@ Preferences.addSetting({
+ Preferences.addSetting({
+   id: "syncNoFxaSignIn",
+   deps: ["uiStateUpdate"],
++  // Swiftlet: signed out, the Account box above has the one Sign in; no second sign-in
++  // request under Sync (the Sync box shows once signed in).
+   visible() {
+-    return SyncHelpers.uiStateStatus === window.UIState.STATUS_NOT_CONFIGURED;
++    return false;
+   },
+   onUserClick: () => {
+     SyncHelpers.signIn();
+diff --git a/browser/components/preferences/config/default-browser.mjs b/browser/components/preferences/config/default-browser.mjs
+index a5888fa0655fe7e144205c9a4b34fdb3d55310f6..a1994f7cb87ceff0d42ca567838a3a248783765a 100644
+--- a/browser/components/preferences/config/default-browser.mjs
++++ b/browser/components/preferences/config/default-browser.mjs
+@@ -74,20 +74,17 @@ export function createDefaultBrowserConfig({
+   includeIsDefaultPane = true,
+   hiddenFromSearch = false,
+ } = {}) {
++  // Swiftlet: one plain row with the button at its end, no promotion box or picture
+   const isDefaultPane = {
+     id: "isDefaultPane",
+     l10nId: "is-default-browser-2",
+-    control: "moz-promo",
+-    controlAttrs: {
+-      imagesrc: "chrome://global/skin/illustrations/kit-happy.svg",
+-      imagedisplay: "cover",
+-    },
++    control: "moz-box-item",
+   };
+ 
+   const isNotDefaultPane = {
+     id: "isNotDefaultPane",
+     l10nId: "is-not-default-browser-2",
+-    control: "moz-promo",
++    control: "moz-box-item",
+     options: [
+       {
+         control: "moz-button",
+diff --git a/browser/components/preferences/config/search.mjs b/browser/components/preferences/config/search.mjs
+index 06ca30f807e854b311ae4bd6d7340bdbe2520f24..d0eb2e9cf3a09e5af6f98c9c91e8adf01bf59d91 100644
+--- a/browser/components/preferences/config/search.mjs
++++ b/browser/components/preferences/config/search.mjs
+@@ -1018,6 +1018,8 @@ Preferences.addSetting(
+               control: "moz-button",
+               iconSrc: "chrome://global/skin/icons/edit-outline.svg",
+               slot: "actions",
++              // Swiftlet: a plain icon, no box (preferences.css shows it on the row in use)
++              controlAttrs: { type: "icon ghost" },
+             },
+           ],
+         };
+diff --git a/browser/components/preferences/preferences.js b/browser/components/preferences/preferences.js
+index bc62eacd4bb06a7c810a2db95518352e2888ce29..cee160b7a61aa50703c4fd50b7716d87849425b6 100644
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -448,8 +448,8 @@ const CONFIG_PANES = Object.freeze({
+   sync: {
+     l10nId: "account-sync-section",
+     iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg",
++    // Swiftlet: the default-browser choice is on General only
+     groupIds: [
+-      "defaultBrowserSync",
+       "accountDisabled",
+       "account",
+       "sync",
+@@ -706,10 +706,11 @@ async function gotoPref(
+ ) {
+   let redesignEnabled = srdSectionPrefs.all;
+   let categories = document.getElementById("categories");
++  // Swiftlet: Settings open on General (Home and startup), not on the account page.
+   const kDefaultCategoryInternalName = redesignEnabled
+-    ? "paneSync"
++    ? "paneHome"
+     : "paneGeneral";
+-  const kDefaultCategory = redesignEnabled ? "sync" : "general";
++  const kDefaultCategory = redesignEnabled ? "home" : "general";
+   let hash = document.location.hash;
+   let category = aCategory || hash.substring(1) || kDefaultCategoryInternalName;
+ 
+@@ -870,6 +871,7 @@ async function gotoPref(
+   }
+ 
+   categories.currentView = currentView;
++  showPoliciesNoticeOn(currentView);
+ 
+   /**
+    * Record the current and previous category on the history entry. The
+@@ -1152,11 +1154,19 @@ function appendSearchKeywords(aId, keywords) {
+ }
+ 
+ function maybeDisplayPoliciesNotice() {
+-  if (Services.policies.status == Services.policies.ACTIVE) {
+-    document
+-      .getElementById("policies-container-content")
+-      .removeAttribute("hidden");
+-  }
++  showPoliciesNoticeOn(gLastCategory.category);
++}
++
++// Swiftlet: the note that some settings are fixed shows only on About, the page of the
++// setting that is fixed (updates); search results keep it, they can show any setting.
++function showPoliciesNoticeOn(category) {
++  document
++    .getElementById("policies-container-content")
++    .toggleAttribute(
++      "hidden",
++      Services.policies.status != Services.policies.ACTIVE ||
++        !["paneAbout", "paneSearchResults"].includes(category)
++    );
+ }
+ 
+ function maybeDisplayTLSKeyLoggingNotice() {
+diff --git a/browser/components/preferences/preferences.xhtml b/browser/components/preferences/preferences.xhtml
+index 981ba1075751627481fa181416a21f90bbabba28..038e2c56babae7e941e29cee7600652290f7acf4 100644
+--- a/browser/components/preferences/preferences.xhtml
++++ b/browser/components/preferences/preferences.xhtml
+@@ -111,11 +111,6 @@
+         iconsrc="chrome://browser/skin/preferences/category-general.svg"
+         data-l10n-id="pane-general-title">
+       </html:moz-page-nav-button>
+-      <html:moz-page-nav-button id="category-sync"
+-        view="paneSync"
+-        iconsrc="chrome://browser/skin/fxa/avatar-empty.svg"
+-        data-l10n-id="pane-account-sync-title2">
+-      </html:moz-page-nav-button>
+       <html:moz-page-nav-button id="category-home"
+         view="paneHome"
+         iconsrc="chrome://browser/skin/home.svg"
+@@ -178,6 +173,12 @@
+         iconsrc="chrome://browser/skin/labs-16.svg"
+         data-l10n-id="settings-pane-labs-title2">
+       </html:moz-page-nav-button>
++      <!-- Swiftlet: Account and sync stays, but not as the first page -->
++      <html:moz-page-nav-button id="category-sync"
++        view="paneSync"
++        iconsrc="chrome://browser/skin/fxa/avatar-empty.svg"
++        data-l10n-id="pane-account-sync-title2">
++      </html:moz-page-nav-button>
+       <html:moz-page-nav-button id="category-about-firefox"
+         view="paneAbout"
+         iconsrc="chrome://browser/skin/sidebar/firefox.svg"
+diff --git a/browser/components/preferences/widgets/security-privacy/security-privacy-card/security-privacy-card.css b/browser/components/preferences/widgets/security-privacy/security-privacy-card/security-privacy-card.css
+index 89d9775ab021a1b380e085637c6125f06e916546..4fdc5ba03ea33e421c6965b8be1570684424f333 100644
+--- a/browser/components/preferences/widgets/security-privacy/security-privacy-card/security-privacy-card.css
++++ b/browser/components/preferences/widgets/security-privacy/security-privacy-card/security-privacy-card.css
+@@ -81,3 +81,8 @@ h3 {
+   max-width: 100px;
+   object-fit: contain;
+ }
++
++/* Swiftlet: the status in words and its small icons only, no shield drawing */
++.status-image {
++  display: none;
++}
+diff --git a/browser/locales/en-US/browser/aboutLogins.ftl b/browser/locales/en-US/browser/aboutLogins.ftl
+index 511ade9d460b337860c1f3be523377518ddda487..ad2c2c125528904756b8963924fcb104e5422ebf 100644
+--- a/browser/locales/en-US/browser/aboutLogins.ftl
++++ b/browser/locales/en-US/browser/aboutLogins.ftl
+@@ -86,12 +86,12 @@ about-logins-list-section-week = Last 7 days
+ 
+ ## Introduction screen
+ 
+-about-logins-login-intro-heading-message = Save your passwords to a safe spot
+-login-intro-description2 = All passwords you save to { -brand-product-name } are encrypted. Plus, we watch out for breaches and alert you if you’re affected.
++about-logins-login-intro-heading-message = Add a password
++login-intro-description2 = { -brand-product-name } offers to save a password when you sign in to a site.
+ login-intro-instructions-fxa2 = Create or sign in to your account on the device where your logins are saved.
+ login-intro-instructions-fxa-settings = Go to Settings > Sync > Turn on syncing… Select the Logins and passwords checkbox.
+ login-intro-instructions-fxa-passwords-help = Visit <a data-l10n-name="passwords-help-link">passwords support</a> for more help.
+-about-logins-intro-import3 = Select the plus sign button above to add a password now. You can also <a data-l10n-name="import-browser-link">import passwords from another browser</a> or <a data-l10n-name="import-file-link">from a file</a>.
++about-logins-intro-import3 = Select the + button above to add one now. You can also <a data-l10n-name="import-browser-link">import passwords from another browser</a> or <a data-l10n-name="import-file-link">from a file</a>.
+ 
+ ## Login
+ 
+diff --git a/browser/locales/en-US/browser/aboutSessionRestore.ftl b/browser/locales/en-US/browser/aboutSessionRestore.ftl
+index ddb7f962384211764e53341fdc4ee79206d0e05a..8563eed0b5d9cfd8de336ec011296904d9517286 100644
+--- a/browser/locales/en-US/browser/aboutSessionRestore.ftl
++++ b/browser/locales/en-US/browser/aboutSessionRestore.ftl
+@@ -2,16 +2,14 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-restore-page-tab-title = Restore Session
++restore-page-tab-title = Restore tabs
+ 
+-# The title is intended to be apologetic and disarming, expressing dismay
+-# and regret that we are unable to restore the session for the user
+-restore-page-error-title = Sorry. We’re having trouble getting your pages back.
+-restore-page-problem-desc = We are having trouble restoring your last browsing session. Select Restore Session to try again.
+-restore-page-try-this = Still not able to restore your session? Sometimes a tab is causing the issue. View previous tabs, remove the checkmark from the tabs you don’t need to recover, and then restore.
++restore-page-error-title = Couldn’t restore your tabs
++restore-page-problem-desc = { -brand-short-name } could not open the tabs of your last session. Select Restore to try again.
++restore-page-try-this = If that fails, one tab may be the cause: view the tabs, untick the ones you don’t need, then restore.
+ 
+-restore-page-hide-tabs = Hide Previous Tabs
+-restore-page-show-tabs = View Previous Tabs
++restore-page-hide-tabs = Hide tabs
++restore-page-show-tabs = View tabs
+ 
+ # When tabs are distributed across multiple windows, this message is used as a
+ # header above the group of tabs for each window.
+@@ -24,15 +22,15 @@ restore-page-restore-header =
+     .label = Restore
+ 
+ restore-page-list-header =
+-    .label = Windows and Tabs
++    .label = Windows and tabs
+ 
+ restore-page-try-again-button =
+-    .label = Restore Session
++    .label = Restore
+     .accesskey = R
+ 
+ restore-page-close-button =
+-    .label = Start New Session
+-    .accesskey = N
++    .label = Start fresh
++    .accesskey = S
+ 
+ ## The following strings are used in about:welcomeback
+ 
+diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
+index 0c9b77ea1420e9350ec9bcd19d65c83e11e70644..714c82886f5932b3b5f59d642366f0b9f3773cce 100644
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -53,8 +53,8 @@ category-list =
+ 
+ pane-general-title = General
+ 
+-pane-home-startup-title2 = Home and startup
+-  .title = Home and startup
++pane-home-startup-title2 = General
++  .title = General
+ 
+ pane-search-title2 = Search
+   .title = Search
+@@ -888,7 +888,7 @@ network-proxy-connection-settings2 =
+ ## Home Section
+ 
+ home-section =
+-    .heading = Home and startup
++    .heading = General
+ 
+ ## Home Section - Default Browser
+ 
+@@ -896,10 +896,10 @@ home-default-browser-title =
+     .label = Default browser
+ 
+ is-default-browser-2 =
+-    .message = { -brand-short-name } is your default browser. Good choice.
++    .label = { -brand-short-name } is your default browser.
+ 
+ is-not-default-browser-2 =
+-    .message = { -brand-short-name } is not your default browser.
++    .label = { -brand-short-name } is not your default browser.
+ 
+ set-as-my-default-browser-2 =
+     .label = Make default
+@@ -1192,8 +1192,7 @@ account-disabled-group =
+     .description = Account settings are unavailable.
+ 
+ account-placeholder2 =
+-    .label = You’re not signed in
+-    .description = Sign in and keep your data private, encrypted, and instantly accessible everywhere you use { -brand-short-name }.
++    .label = Not signed in
+ 
+ ## Firefox account - Signed out. Note that "Sync" and "Firefox account" are now
+ ## more discrete ("signed in" no longer means "and sync is connected").
+@@ -2309,12 +2308,12 @@ preferences-ai-controls-block-confirmation-confirm =
+ 
+ ## Privacy and security status card
+ 
+-security-privacy-status-ok-header = { -brand-short-name } is on guard
++security-privacy-status-ok-header = No problems found
+ 
+ # This is the header above a section telling the user about problems in their settings
+-security-privacy-status-problem-header = { -brand-short-name } recommends some security improvements
+-security-privacy-status-ok-label = Enhanced Tracking Protection is on
+-security-privacy-status-problem-label = We found settings affecting your protection
++security-privacy-status-problem-header = Some settings lower your protection
++security-privacy-status-ok-label = Tracking protection is on
++security-privacy-status-problem-label = They are listed under Security warnings
+ security-privacy-status-problem-helper-label = View issues
+ security-privacy-status-pending-trackers-label = Looking up how many trackers { -brand-short-name } blocked over the last month
+ 
+@@ -2353,11 +2352,11 @@ issue-card-dismiss-button =
+ ## Enhanced Tracking Protection (ETP) status section
+ 
+ preferences-etp-status-header =
+-    .label = Enhanced Tracking Protection
+-    .description = Sites use trackers to follow you online and show creepy ads. { -brand-short-name } shields you as you browse, blocking trackers automatically so you’re in control of your digital trail.
++    .label = Tracking protection
++    .description = Blocks trackers that follow you across sites.
+ 
+ preferences-etp-level-radio-group =
+-    .aria-label = Enhanced Tracking Protection
++    .aria-label = Tracking protection
+ 
+ preferences-etp-level-standard =
+     .label = Standard (default)
+@@ -2378,15 +2377,15 @@ preferences-etp-tracker-count-enabled =
+     .label = Show trackers blocked in address bar
+ 
+ preferences-etp-status-protections-dashboard-link =
+-        .label = View your personalized protections dashboard
+-        .description = See how many sneaky trackers { -brand-short-name } has blocked for you, including social media trackers, fingerprinters, and cryptominers.
++        .label = Protections dashboard
++        .description = Which trackers { -brand-short-name } blocked: social media trackers, fingerprinters and cryptominers.
+ 
+ preferences-etp-header =
+-    .heading = Enhanced Tracking Protection
++    .heading = Tracking protection
+ 
+ preferences-etp-advanced-settings-group =
+     .label = Advanced settings
+-    .description = Sites use trackers to follow you online and show creepy ads. { -brand-short-name } shields you as you browse, blocking most trackers automatically so you’re in control of your digital trail.
++    .description = Blocks most trackers that follow you across sites.
+ 
+ preferences-etp-customize-button =
+     .label = Customize tracking protection
+@@ -2400,12 +2399,12 @@ preferences-etp-rfp-warning-message =
+     .message = You’re using Resist Fingerprinting (RFP), which replaces some of { -brand-short-name }’s fingerprinting protection settings. This might cause some sites to break.
+ 
+ preferences-etp-level-warning-message =
+-    .heading = Heads up! Some sites may not work as expected.
++    .heading = Some sites may not work as expected.
+     .message = Some sites build trackers into their features or content. When { -brand-short-name } blocks them, the site looks broken. Try using “Fix site issue” or turning off tracking protection on that site.
+ 
+ preferences-etp-manage-exceptions-button =
+     .label = Manage exceptions
+-    .description = Manage websites where Enhanced Tracking Protection is disabled.
++    .description = Sites where tracking protection is off.
+ 
+ preferences-etp-customize-header =
+     .heading = Customize tracking protection
+diff --git a/browser/themes/shared/pageInfo.css b/browser/themes/shared/pageInfo.css
+index 49032189c6de84f6a5cdc059d986dfe03a924a17..357a903479e0d09f3db42a09719c657363c53cda 100644
+--- a/browser/themes/shared/pageInfo.css
++++ b/browser/themes/shared/pageInfo.css
+@@ -255,3 +255,55 @@ treechildren::-moz-tree-cell-text(broken) {
+ #securityPanel table {
+   margin-bottom: 1em;
+ }
++
++/* Swiftlet: the four views are plain text tabs: no coloured pictures, the current view
++   underlined in the accent; no Help buttons (they open Mozilla's help site). Windows and
++   Linux alike. */
++@media not (-moz-platform: macos) {
++  #topBar {
++    background-color: transparent;
++    color: inherit;
++    border-bottom: 1px solid var(--border-color, ThreeDShadow);
++  }
++
++  #viewGroup .radio-icon {
++    display: none;
++  }
++
++  #viewGroup > radio,
++  #viewGroup > radio:hover,
++  #viewGroup > radio[selected] {
++    background-color: transparent;
++    color: inherit;
++    padding: 8px 4px;
++    border-bottom: 2px solid transparent;
++    border-radius: 0;
++  }
++
++  #viewGroup > radio:hover {
++    border-bottom-color: var(--border-color, ThreeDShadow);
++  }
++
++  #viewGroup > radio[selected] {
++    border-bottom-color: var(--color-accent-primary, SelectedItem);
++    font-weight: 600;
++  }
++}
++
++.help-button {
++  display: none;
++}
++
++/* Swiftlet: the selected row of a list is a light accent tint with normal text */
++treechildren::-moz-tree-row(selected) {
++  background-color: color-mix(in srgb, var(--color-accent-primary, SelectedItem) 10%, transparent);
++}
++
++treechildren::-moz-tree-row(selected, focus) {
++  background-color: color-mix(in srgb, var(--color-accent-primary, SelectedItem) 16%, transparent);
++}
++
++treechildren::-moz-tree-cell-text(selected),
++treechildren::-moz-tree-cell-text(selected, focus) {
++  color: inherit;
++}
+diff --git a/browser/themes/shared/places/organizer-shared.css b/browser/themes/shared/places/organizer-shared.css
+index 08cdcc0295757819e77bd7aba36b562cc5092f58..8b1f1b9bfb24bf305b01778670c293107c6eacc0 100644
+--- a/browser/themes/shared/places/organizer-shared.css
++++ b/browser/themes/shared/places/organizer-shared.css
+@@ -119,3 +119,49 @@
+ #maintenanceButton {
+   --menuitem-icon: url("chrome://global/skin/icons/arrows-updown.svg");
+ }
++
++/* Swiftlet: the Library in the family of the other pages (Windows and Linux): 28 px rows,
++   the selected row a light accent tint with normal text, one solid accent line around the
++   row that has the keyboard focus (no dotted ring), plain folder icons for the three
++   bookmark folders, the details pane on the page colour. */
++#places treechildren::-moz-tree-row {
++  min-height: 28px;
++}
++
++#places treechildren::-moz-tree-row(selected) {
++  background-color: color-mix(in srgb, var(--color-accent-primary) 10%, transparent);
++}
++
++#places treechildren::-moz-tree-row(selected, focus) {
++  background-color: color-mix(in srgb, var(--color-accent-primary) 16%, transparent);
++}
++
++#places treechildren::-moz-tree-row(current, focus),
++#places treechildren::-moz-tree-row(selected, current, focus) {
++  outline: 1px solid var(--color-accent-primary);
++  outline-offset: -1px;
++}
++
++#places treechildren::-moz-tree-image(selected),
++#places treechildren::-moz-tree-twisty(selected),
++#places treechildren::-moz-tree-cell-text(selected),
++#places treechildren::-moz-tree-image(selected, focus),
++#places treechildren::-moz-tree-twisty(selected, focus),
++#places treechildren::-moz-tree-cell-text(selected, focus) {
++  color: inherit;
++}
++
++#places treechildren::-moz-tree-separator(selected),
++#places treechildren::-moz-tree-separator(selected, focus) {
++  border-color: var(--color-accent-primary);
++}
++
++#places treechildren::-moz-tree-image(container, queryFolder_toolbar_____),
++#places treechildren::-moz-tree-image(container, queryFolder_menu________) {
++  list-style-image: url("chrome://global/skin/icons/folder.svg");
++}
++
++#places #detailsPane {
++  background-color: var(--background-color-canvas);
++  border-top: 1px solid var(--border-color);
++}
+diff --git a/browser/themes/shared/preferences/preferences.css b/browser/themes/shared/preferences/preferences.css
+index 47ae0e36f3fdd7320caea0bfa9b0ec40e222a23e..3179ecc1d0a8eabdefd8422c4c936ae43d3e964e 100644
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1158,3 +1158,11 @@ setting-pane[onsearchpane] {
+     grid-template-columns: 1fr;
+   }
+ }
++
++/* Swiftlet: in the search engine list the pencil is a plain icon that shows on the row under
++   the pointer or with the keyboard focus (with a mouse; on touch it always shows) */
++@media (hover: hover) {
++  moz-box-item:not(:hover, :focus-within) moz-button[id^="editEngine-"] {
++    opacity: 0;
++  }
++}
+diff --git a/browser/themes/shared/sanitizeDialog_v2.css b/browser/themes/shared/sanitizeDialog_v2.css
+index 07153c2d19685f1f8a5da94ae817402aeda47b1a..8630c843f0b209f2de59c8a9d10c28650a268782 100644
+--- a/browser/themes/shared/sanitizeDialog_v2.css
++++ b/browser/themes/shared/sanitizeDialog_v2.css
+@@ -181,3 +181,57 @@ dialog[inbrowserwindow] groupbox:last-child {
+     transform: rotate(360deg);
+   }
+ }
++
++/* Swiftlet: readable descriptions (12 px at least) and the time menu as a flat field that
++   follows light and dark */
++.sanitizeCheckboxDescription.text-deemphasized,
++.data-size-label {
++  font-size: max(12px, 0.9em);
++}
++
++#sanitizeDurationChoice {
++  appearance: none;
++  background-color: var(--background-color-box, Field);
++  color: var(--text-color, FieldText);
++  border: 1px solid var(--border-color-interactive, ThreeDShadow);
++  border-radius: var(--border-radius-small, 4px);
++  padding: var(--space-xsmall) var(--space-small);
++  min-height: 28px;
++}
++
++#sanitizeDurationChoice::part(dropmarker) {
++  appearance: none;
++  list-style-image: url("chrome://global/skin/icons/arrow-down-12.svg");
++  -moz-context-properties: fill;
++  fill: currentColor;
++  margin-inline-start: var(--space-small);
++}
++
++/* Swiftlet: the heading as in every other dialog (15 px semibold, left; Cancel and Esc close
++   it, so no second close button), the "When" label above its menu */
++dialog[inbrowserwindow]:not([inClearOnShutdown]) #titleRow > #titleText {
++  grid-column: 1 / -1;
++  font-size: 15px;
++  font-weight: var(--font-weight-semibold);
++  text-align: start;
++}
++
++dialog[inbrowserwindow]:not([inClearOnShutdown]) #titleRow > #sanitizeDialogClose {
++  display: none;
++}
++
++#SanitizeDurationBox {
++  flex-direction: column;
++  gap: var(--space-xsmall);
++}
++
++/* (the box's align="center" comes from xul.css and cannot be overridden on the box) */
++#SanitizeDurationBox > #sanitizeDurationLabel {
++  align-self: flex-start;
++  margin-inline: 0;
++}
++
++#SanitizeDurationBox > #sanitizeDurationChoice {
++  align-self: stretch;
++  margin-inline: 0;
++}
+diff --git a/toolkit/components/aboutprocesses/content/aboutProcesses.css b/toolkit/components/aboutprocesses/content/aboutProcesses.css
+index 90dbebea0524ea6567db0132e7e7e1fa6653ace9..8184dd69372cba8be8ca5730ff4dc90f4a3291a6 100644
+--- a/toolkit/components/aboutprocesses/content/aboutProcesses.css
++++ b/toolkit/components/aboutprocesses/content/aboutProcesses.css
+@@ -683,3 +683,12 @@ tr.separate-from-previous-process-group {
+ .site-header-row > .cpu {
+   background-image: none;
+ }
++
++/* Swiftlet: the CPU bar in a light tint of the accent, solid lines between process groups */
++.cpu {
++  --bar-color: color-mix(in srgb, var(--color-accent-primary) 30%, transparent);
++}
++
++tr.separate-from-previous-process-group {
++  border-top-style: solid;
++}
+diff --git a/toolkit/components/certviewer/content/components/list-item.css b/toolkit/components/certviewer/content/components/list-item.css
+index 0668e8f7b69f1b66f4d4b796a64b5564cd7eae32..5b371750d714d72cfe933526a34a19fed3732f8f 100644
+--- a/toolkit/components/certviewer/content/components/list-item.css
++++ b/toolkit/components/certviewer/content/components/list-item.css
+@@ -44,3 +44,25 @@ a {
+ .export a {
+   position: relative;
+ }
++
++/* Swiftlet: Export as an ordinary small outline button (it was an unstyled native one) */
++.export {
++  appearance: none;
++  min-height: 28px;
++  padding: 0 var(--space-medium);
++  background-color: var(--button-background-color);
++  color: var(--button-text-color);
++  border: 1px solid var(--button-border-color);
++  border-radius: var(--border-radius-small);
++  font: inherit;
++}
++
++.export:hover {
++  background-color: var(--button-background-color-hover);
++  color: var(--button-text-color-hover);
++}
++
++.export:focus-visible {
++  outline: var(--focus-outline);
++  outline-offset: var(--focus-outline-offset);
++}
+diff --git a/toolkit/components/prompts/content/commonDialog.css b/toolkit/components/prompts/content/commonDialog.css
+index 826499a3be908b3ba44cc1b3494d6569d8703b71..c4810926bae1d2fe91b089f4fe4bc46c1f84f912 100644
+--- a/toolkit/components/prompts/content/commonDialog.css
++++ b/toolkit/components/prompts/content/commonDialog.css
+@@ -130,3 +130,8 @@ dialog[insecureauth] {
+     display: none;
+   }
+ }
++
++/* Swiftlet: one dialog heading for every dialog: 15 px semibold, left */
++#titleText {
++  font-size: 15px;
++}
+diff --git a/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css b/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
+index b341f57e4dcce50fe9c87e347023a4774ef7ac36..d443dd0ff15bee1ec5fd80ed6cad9d83034d4cb4 100644
+--- a/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
++++ b/toolkit/content/widgets/moz-page-nav/moz-page-nav.tokens.css
+@@ -42,7 +42,8 @@
+     @layer tokens-foundation-nova {
+       --page-nav-button-background-color-hover: var(--button-background-color-hover);
+       --page-nav-button-background-color-active: var(--button-background-color-active);
+-      --page-nav-button-background-color-selected: var(--button-background-color-primary);
++      /* Swiftlet: the current page is a light tint with accent text, not a solid fill */
++      --page-nav-button-background-color-selected: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+       --page-nav-button-border-color: var(--border-color-transparent);
+       --page-nav-button-border-radius: var(--border-radius-small);
+       --page-nav-button-border-radius-focused: var(--border-radius-small);
+@@ -50,7 +51,7 @@
+       --page-nav-button-indicator-width: 0;
+       --page-nav-button-padding: var(--space-medium);
+       --page-nav-button-padding-small: var(--space-medium);
+-      --page-nav-button-text-color-selected: var(--button-text-color-primary);
++      --page-nav-button-text-color-selected: var(--link-color);
+       --page-nav-focus-outline-offset: var(--focus-outline-offset);
+       --page-nav-focus-padding: calc(var(--focus-outline-offset) + var(--focus-outline-width));
+       --page-nav-hr-background-color: var(--border-color-deemphasized);
+diff --git a/toolkit/content/widgets/moz-segmented-control/moz-segmented-control.tokens.css b/toolkit/content/widgets/moz-segmented-control/moz-segmented-control.tokens.css
+index c477a13de313d3197b617c8aa12a1d875d5ca400..755bb6f1b9f388e3071de5f326ff071fce9d171f 100644
+--- a/toolkit/content/widgets/moz-segmented-control/moz-segmented-control.tokens.css
++++ b/toolkit/content/widgets/moz-segmented-control/moz-segmented-control.tokens.css
+@@ -12,7 +12,8 @@
+   @layer tokens-foundation {
+     --segmented-control-border: var(--border-width) solid var(--segmented-control-border-color);
+     --segmented-control-border-color: var(--border-color-interactive);
+-    --segmented-control-border-radius: calc(var(--button-border-radius) + var(--focus-outline-width) + var(--focus-outline-offset) + var(--border-width));
++    /* Swiftlet: one small corner, as every other box */
++    --segmented-control-border-radius: var(--border-radius-small);
+     --segmented-control-padding: var(--space-xsmall);
+   }
+ }
+diff --git a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+index cadd3ec0c7cadbb2f17bf0e85e9fce9c59d320e5..66084d4df98a14444ed9c34211126a43cc17e58d 100644
+--- a/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
++++ b/toolkit/locales/en-US/toolkit/about/aboutAddons.ftl
+@@ -12,7 +12,7 @@ search-header =
+ ##   $domain - Domain name where add-ons are available (e.g. addons.mozilla.org)
+ 
+ list-empty-get-extensions-message =
+-    Get extensions and themes on <a data-l10n-name="get-extensions">{ $domain }</a>
++    No extensions installed. <a data-l10n-name="get-extensions">Find extensions</a>
+ 
+ list-empty-get-dictionaries-message =
+     Get dictionaries on <a data-l10n-name="get-extensions">{ $domain }</a>
+@@ -32,7 +32,7 @@ list-empty-recent-updates =
+     .value = You haven’t recently updated any add-ons
+ 
+ list-empty-find-updates =
+-    .label = Check For Updates
++    .label = Check for updates
+ 
+ list-empty-button =
+     .label = Learn more about add-ons
+@@ -226,15 +226,15 @@ extensions-warning-imported-addons-button = Install Extensions
+ 
+ ## Strings connected to add-on updates
+ 
+-addon-updates-check-for-updates = Check for Updates
++addon-updates-check-for-updates = Check for updates
+     .accesskey = C
+-addon-updates-view-updates = View Recent Updates
++addon-updates-view-updates = View recent updates
+     .accesskey = V
+ 
+ # This menu item is a checkbox that toggles the default global behavior for
+ # add-on update checking.
+ 
+-addon-updates-update-addons-automatically = Update Add-ons Automatically
++addon-updates-update-addons-automatically = Update add-ons automatically
+     .accesskey = A
+ 
+ ## Specific add-ons can have custom update checking behaviors ("Manually",
+@@ -243,9 +243,9 @@ addon-updates-update-addons-automatically = Update Add-ons Automatically
+ ## (which itself is either "Automatically" or "Manually", controlled by the
+ ## extensions-updates-update-addons-automatically.label menu item).
+ 
+-addon-updates-reset-updates-to-automatic = Reset All Add-ons to Update Automatically
++addon-updates-reset-updates-to-automatic = Reset all add-ons to update automatically
+     .accesskey = R
+-addon-updates-reset-updates-to-manual = Reset All Add-ons to Update Manually
++addon-updates-reset-updates-to-manual = Reset all add-ons to update manually
+     .accesskey = R
+ 
+ ## Status messages displayed when updating add-ons
+@@ -253,25 +253,25 @@ addon-updates-reset-updates-to-manual = Reset All Add-ons to Update Manually
+ addon-updates-updating = Updating add-ons
+ addon-updates-installed = Your add-ons have been updated.
+ addon-updates-none-found = No updates found
+-addon-updates-manual-updates-found = View Available Updates
++addon-updates-manual-updates-found = View available updates
+ 
+ ## Add-on install/debug strings for page options menu
+ 
+-addon-install-from-file = Install Add-on From File…
++addon-install-from-file = Install add-on from file…
+     .accesskey = I
+ # Like `addon-install-from-file` but used when the `extensions.webextensions.prefer-update-over-install-for-existing-addon`
+ # pref is set.
+-addon-install-or-update-from-file = Install or Update Add-on From File…
++addon-install-or-update-from-file = Install or update add-on from file…
+     .accesskey = I
+ addon-install-from-file-dialog-title = Select add-on to install
+ addon-install-from-file-filter-name = Add-ons
+-addon-open-about-debugging = Debug Add-ons
++addon-open-about-debugging = Debug add-ons
+     .accesskey = b
+ 
+ ## Extension shortcut management
+ 
+ # This is displayed in the page options menu
+-addon-manage-extensions-shortcuts = Manage Extension Shortcuts
++addon-manage-extensions-shortcuts = Manage extension shortcuts
+     .accesskey = S
+ 
+ shortcuts-no-addons = You don’t have any extensions enabled.
+@@ -539,15 +539,15 @@ recommended-theme-1 = Feeling creative? <a data-l10n-name="link">Build your own
+ 
+ ## Page headings
+ 
+-extension-heading = Manage Your Extensions
+-theme-heading = Manage Your Themes
+-plugin-heading = Manage Your Plugins
+-dictionary-heading = Manage Your Dictionaries
+-locale-heading = Manage Your Languages
+-updates-heading = Manage Your Updates
+-sitepermission-heading = Manage Your Site Permissions
+-discover-heading = Personalize Your { -brand-short-name }
+-shortcuts-heading = Manage Extension Shortcuts
++extension-heading = Extensions
++theme-heading = Themes
++plugin-heading = Plugins
++dictionary-heading = Dictionaries
++locale-heading = Languages
++updates-heading = Updates
++sitepermission-heading = Site permissions
++discover-heading = Recommendations
++shortcuts-heading = Extension shortcuts
+ 
+ default-heading-search-label = Find more add-ons
+ addons-heading-search-input =
+diff --git a/toolkit/locales/en-US/toolkit/neterror/netError.ftl b/toolkit/locales/en-US/toolkit/neterror/netError.ftl
+index f46a4156e3bac1f8dc1dff2717803bba8e6f43f7..eeb6be5bdd83b6860d99ac9e935471937d3f62c3 100644
+--- a/toolkit/locales/en-US/toolkit/neterror/netError.ftl
++++ b/toolkit/locales/en-US/toolkit/neterror/netError.ftl
+@@ -5,11 +5,11 @@
+ ## Error page titles
+ 
+ neterror-page-title = Problem loading page
+-certerror-page-title = Warning: Potential Security Risk Ahead
+-certerror-sts-page-title = Did Not Connect: Potential Security Issue
+-neterror-blocked-by-policy-page-title = Blocked Page
++certerror-page-title = Warning: potential security risk ahead
++certerror-sts-page-title = Did not connect: potential security issue
++neterror-blocked-by-policy-page-title = Blocked page
+ neterror-captive-portal-page-title = Log in to network
+-neterror-dns-not-found-title = Server Not Found
++neterror-dns-not-found-title = Server not found
+ neterror-malformed-uri-page-title = Invalid URL
+ general-body-title = Be careful. Something doesn’t look right.
+ problem-with-this-site-title = Looks like there’s a problem with this site
+@@ -19,16 +19,16 @@ problem-with-this-site-title = Looks like there’s a problem with this site
+ neterror-advanced-button = Advanced…
+ neterror-copy-to-clipboard-button = Copy text to clipboard
+ neterror-learn-more-link = Learn more…
+-neterror-open-portal-login-page-button = Open Network Login Page
+-neterror-override-exception-button = Accept the Risk and Continue
++neterror-open-portal-login-page-button = Open network login page
++neterror-override-exception-button = Accept the risk and continue
+ neterror-pref-reset-button = Restore default settings
+-neterror-return-to-previous-page-button = Go Back
+-neterror-return-to-previous-page-recommended-button = Go Back (Recommended)
+-neterror-try-again-button-2 = Try Again
++neterror-return-to-previous-page-button = Go back
++neterror-return-to-previous-page-recommended-button = Go back (recommended)
++neterror-try-again-button-2 = Try again
+     .accesskey = T
+ neterror-add-exception-button = Always continue for this site
+ neterror-settings-button = Change DNS settings
+-neterror-view-certificate-link = View Certificate
++neterror-view-certificate-link = View certificate
+ 
+ ## Search call-to-action shown on the online dnsNotFound error page when
+ ## browser.netError.searchCTA.enabled is true. Offers a one-click web search
+@@ -165,9 +165,9 @@ neterror-unknown-socket-type-client-config = This might be due to a configuratio
+ 
+ neterror-not-cached-intro = The requested document is not available in { -brand-short-name }’s cache.
+ neterror-not-cached-sensitive = As a security precaution, { -brand-short-name } does not automatically re-request sensitive documents.
+-neterror-not-cached-try-again = Click Try Again to re-request the document from the website.
++neterror-not-cached-try-again = Click Try again to re-request the document from the website.
+ 
+-neterror-net-offline = Press “Try Again” to switch to online mode and reload the page.
++neterror-net-offline = Press “Try again” to switch to online mode and reload the page.
+ 
+ neterror-proxy-resolve-failure-settings = Check the proxy settings to make sure that they are correct.
+ neterror-proxy-resolve-failure-connection = Check to make sure your computer has a working network connection.
+diff --git a/toolkit/mozapps/extensions/content/aboutaddons.css b/toolkit/mozapps/extensions/content/aboutaddons.css
+index 1e1eef0ce3b483c933cfd84687f4314d617a8a14..931fea981a2dcabc6aadb51b7972af6639ebb4d9 100644
+--- a/toolkit/mozapps/extensions/content/aboutaddons.css
++++ b/toolkit/mozapps/extensions/content/aboutaddons.css
+@@ -921,3 +921,25 @@ recommended-themes-section > moz-card {
+     --addons-promo-text-padding-inline: 0;
+   }
+ }
++
++/* Swiftlet: no promotion boxes or drawings; the plain line that leads to the add-on store
++   and the "Find more add-ons" button stay (the search field above leads there too). */
++@media -moz-pref("browser.nova.enabled") {
++  #empty-addons-promo,
++  [is="recommended-footer"] > addons-promo,
++  [is="recommended-extensions-footer"] > addons-promo,
++  [is="recommended-themes-footer"] > addons-promo {
++    display: none;
++  }
++
++  addon-list[type="extension"] #empty-addons-message,
++  [is="recommended-footer"] > .amo-link-container,
++  [is="recommended-extensions-footer"] > .amo-link-container,
++  [is="recommended-themes-footer"] > .amo-link-container {
++    display: revert;
++  }
++
++  section:not(:empty) ~ #empty-addons-message {
++    display: none;
++  }
++}
+diff --git a/toolkit/themes/shared/aboutLicense.css b/toolkit/themes/shared/aboutLicense.css
+index 02f2fe4bba569f52d68d85d2d8c24a11c29a9e18..2f32ae50c110c1eedb15b2e039a8ec35ba711bcc 100644
+--- a/toolkit/themes/shared/aboutLicense.css
++++ b/toolkit/themes/shared/aboutLicense.css
+@@ -90,3 +90,12 @@
+     }
+   }
+ }
++
++/* Swiftlet: no drawing beside the heading */
++.license-header {
++  @media (width > 45em) {
++    background-image: none;
++    min-height: 0;
++    padding-inline-end: 0;
++  }
++}
+diff --git a/toolkit/themes/shared/aboutNetError.css b/toolkit/themes/shared/aboutNetError.css
+index f4626af44e299c8942527d743f073fbdc81dbab9..c46224c0c7464958ce53259182363774fccfd9ee 100644
+--- a/toolkit/themes/shared/aboutNetError.css
++++ b/toolkit/themes/shared/aboutNetError.css
+@@ -346,3 +346,11 @@ button:disabled {
+     background-position-x: right;
+   }
+ }
++
++/* Swiftlet: error pages say what happened and what to do; no "Learn more" link to
++   Mozilla's help site */
++#learnMoreContainer,
++#error-learn-more-link,
++.search-cta-learn-more {
++  display: none !important;
++}
+diff --git a/toolkit/themes/shared/aboutReader.css b/toolkit/themes/shared/aboutReader.css
+index 63e1df584bd7396b7dff6d230c1a2b9aad2c90d6..c9487528b60ea64760e850ed417f55446a564a71 100644
+--- a/toolkit/themes/shared/aboutReader.css
++++ b/toolkit/themes/shared/aboutReader.css
+@@ -1181,3 +1181,9 @@ pre code {
+   display: block;
+   overflow: auto;
+ }
++
++/* Swiftlet: the reader controls are a plain column of icon buttons, no floating box */
++.toolbar {
++  border-color: transparent;
++  box-shadow: none;
++}
+diff --git a/toolkit/themes/shared/aboutSupport.css b/toolkit/themes/shared/aboutSupport.css
+index 55d55b9222b021b6541b785284d257afbbddc89d..bbef78863ac871b9dd64d02afd009a460bef76f1 100644
+--- a/toolkit/themes/shared/aboutSupport.css
++++ b/toolkit/themes/shared/aboutSupport.css
+@@ -173,3 +173,11 @@ td.integer {
+ #sandbox-tbody tr > td.feature-unavailable > .user-namespaces-unavailabe-support-link {
+   margin: 0 5px;
+ }
++
++/* Swiftlet: updates are off (Swiftlet is updated by its own installer), so the rows of
++   Mozilla's updater say nothing; the copied report keeps them out as well (no-copy). */
++#update-dir-row,
++#update-history-row,
++tr:has(> th[data-l10n-id="app-basics-update-channel"]) {
++  display: none;
++}
+diff --git a/toolkit/themes/shared/design-system/dist/tokens-shared.css b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..009b0e1c728feac0c0e52be90c8e3337f7fb72a8 100644
+--- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
++++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
+@@ -876,6 +876,10 @@
+       --color-accent-primary-hover: light-dark(var(--color-violet-60), var(--color-violet-20));
+       --color-accent-primary-active: light-dark(var(--color-violet-70), var(--color-violet-10));
+       --color-accent-primary-selected: var(--button-background-color-primary-active);
++      /* Swiftlet: links (and the current page of a list) dark enough for 4.5:1 on light pages */
++      --link-color: light-dark(var(--color-violet-60), var(--color-violet-30));
++      --link-color-hover: light-dark(var(--color-violet-70), var(--color-violet-20));
++      --link-color-active: light-dark(var(--color-violet-80), var(--color-violet-10));
+       --color-blue-0: #ecf3f8;
+       --color-blue-10: #c5eafe;
+       --color-blue-20: #a2d3ff;
+diff --git a/toolkit/themes/shared/in-content/info-pages.css b/toolkit/themes/shared/in-content/info-pages.css
+index f84ef64b5321ba0d6e0ecc17c0efd7af3f28ca76..5a31de0c7d41505f686d949b168940514db0614e 100644
+--- a/toolkit/themes/shared/in-content/info-pages.css
++++ b/toolkit/themes/shared/in-content/info-pages.css
+@@ -190,3 +190,31 @@ td {
+ .content-flex {
+   flex: 1 1 65%;
+ }
++
++/* Swiftlet: one family with the other pages: a 22 px heading, tables as plain rows (bold
++   header cells without a colour fill, 1 px lines between rows only) */
++.title,
++.title-text {
++  font-size: 1.375rem;
++  font-weight: var(--font-weight-semibold);
++}
++
++table {
++  background-color: transparent;
++  border: none;
++  border-radius: 0;
++}
++
++th,
++td {
++  border: none;
++  border-block-end: 1px solid var(--border-color);
++  padding: var(--space-small) var(--space-medium);
++}
++
++th {
++  /* the page colour, not transparent: the licence table keeps its header row in view */
++  background-color: var(--background-color-canvas);
++  color: inherit;
++  font-weight: var(--font-weight-semibold);
++}
