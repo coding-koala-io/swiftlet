@@ -1165,7 +1165,7 @@
  {
   "name": "pagetidy",
   "dir": "patches/33-pagetidy",
-  "sha256": "93a0605b2b33698a99067fb1afdd46d0f5acc5743ef4388fa0dc1b0f4f46c703",
+  "sha256": "cb77b1db0867fd03c4b211c121d4a9f2cc0bee1d3e494a17b57ba20d8e00bd0d",
   "came_from": "pagetidy (UI review 28 Dec 2026)",
   "group": "light",
   "purpose": "Swiftlet's own pages tidied after the UI review of 28 Dec 2026: one shared page style (swiftletPage.css) and date style (swiftletPage.mjs) for about:aiview, about:sitecheck, about:bookmarks and about:import; the new tab page without its search box; plain names and no token count in How AI sees this page, made again after a reload; the same level words in the site check summary, headings and copied report, elements by their visible text; one name, kept page, on the Bookmarks page and in the star panel; Copy from Firefox; nothing appears and disappears while the pages load.",
@@ -1179,6 +1179,11 @@
    "a.lean.smoke",
    "a.polish.checks",
    "a.noads.check"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-28 11:36"
+   }
   ]
  }
 ]

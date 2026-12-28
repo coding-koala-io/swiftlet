@@ -219,11 +219,11 @@ const realSwitch = window.switchToTabHavingURI;
 window.switchToTabHavingURI = url => { opened.push(String(url)); };
 try {
   gSync.updateAllUI(state);
-  await new Promise(res => { PanelUI.panel.addEventListener("popupshown", res, {once: true}); PanelUI.show(); });
-  const label = PanelMultiView.getViewNode(document, "appMenu-fxa-label2");
+  // From the menu button, not from the item inside the open menu: on Linux without a desktop the
+  // second view of the menu never reports "shown", in Mozilla's Firefox too.
   const shown = new Promise(res => { const v = PanelMultiView.getViewNode(document, "PanelUI-fxa");
     v.addEventListener("ViewShown", res, {once: true}); });
-  gSync.toggleAccountPanel(label, new MouseEvent("command"));
+  gSync.toggleAccountPanel(document.getElementById("PanelUI-menu-button"), new MouseEvent("command"));
   r.viewShown = await Promise.race([shown.then(() => true), sleep(5000).then(() => false)]);
   const vis = id => { const e = PanelMultiView.getViewNode(document, id); if (!e) return "absent";
     return e.checkVisibility?.() ? "visible" : "hidden"; };

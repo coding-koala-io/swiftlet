@@ -757,8 +757,7 @@ def cmd_refit():
         for x in s:
             if x["name"] == name:
                 x["sha256"] = sha(diff)
-                x.setdefault("history", []).append({"refit": time.strftime("%Y-%m-%d %H:%M"),
-                                                    "upstream": json.loads((d.parent / f"{name}.json").read_text())["upstream"]})
+                x.setdefault("history", []).append({"refit": time.strftime("%Y-%m-%d %H:%M")})
         (ROOT / "patches/series.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
         print(f"saved {patch}; now run the later changes again (update, or build) and the tests (UPDATE.md)")
         return

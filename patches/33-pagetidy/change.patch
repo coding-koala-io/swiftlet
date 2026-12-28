@@ -285,6 +285,59 @@ index 6f10297765369d11f7b44ac4b3991a5e15bc2db6..df1077e427fc16929e75b87e24470381
          content/browser/light.css                     (content/light.css)
          content/browser/browser.js                    (content/browser.js)
  *       content/browser/browser.xhtml                 (content/browser.xhtml)
+diff --git a/browser/components/aicontrol/setup/aboutAIControl.mjs b/browser/components/aicontrol/setup/aboutAIControl.mjs
+index 2c54bc7d365e4ba3de50254d867408838558cd4f..47999d49d9e2d3b364174bbc9af217f4acba62c5 100644
+--- a/browser/components/aicontrol/setup/aboutAIControl.mjs
++++ b/browser/components/aicontrol/setup/aboutAIControl.mjs
+@@ -16,6 +16,8 @@
+  * helper program and the profile folder (SetupCommands.sys.mjs).
+  */
+ 
++import { shortDate } from "chrome://browser/content/swiftletPage.mjs";
++
+ const AI_CONTROL_URL =
+   "moz-src:///browser/components/aicontrol/AIControl.sys.mjs";
+ const AI_UI_URL =
+@@ -409,8 +411,9 @@ function renderApps() {
+     row.setAttribute("aria-labelledby", name.id);
+     const time = state.lastUse.get(client.id);
+     if (time) {
+-      const [id, args] = dated("aicontrol-setup-last-used", time);
+-      document.l10n.setAttributes(row.querySelector(".last-used"), id, args);
++      document.l10n.setAttributes(row.querySelector(".last-used"), "aicontrol-setup-last-used", {
++        time: shortDate(time),
++      });
+     } else {
+       document.l10n.setAttributes(row.querySelector(".last-used"), "aicontrol-setup-never-used");
+     }
+@@ -536,16 +539,6 @@ let gColumnLabels = [];
+ // Whether the App column is shown: only when more than one app is listed.
+ let gShowApp = true;
+ 
+-/**
+- * A date in the user's language without seconds, with the year only when
+- * it is not this year: [Fluent id, arguments].
+- */
+-function dated(id, time) {
+-  const date = new Date(Date.parse(time));
+-  const thisYear = date.getFullYear() == new Date().getFullYear();
+-  return [thisYear ? id : `${id}-year`, { time: date.getTime() }];
+-}
+-
+ /** The site of an origin as a person reads it: host, and a port that is not the usual one. */
+ function siteName(origin) {
+   try {
+@@ -625,9 +618,7 @@ function activityRow(entry) {
+     tr.append(td);
+     return td;
+   };
+-  const time = cell(0);
+-  const [timeId, timeArgs] = dated("aicontrol-setup-time", entry.time);
+-  document.l10n.setAttributes(time, timeId, timeArgs);
++  cell(0, shortDate(entry.time));
+   if (entry.kind == "call") {
+     tr.dataset.app = entry.app;
+     if (gShowApp) {
 diff --git a/browser/components/aicontrol/setup/aboutAIView.html b/browser/components/aicontrol/setup/aboutAIView.html
 index a21b724b95b2af6db44cca0f4c5321e3f2d239bc..7cbdb2eb340cea25899a1831c709f26c1b198e7e 100644
 --- a/browser/components/aicontrol/setup/aboutAIView.html
@@ -1101,10 +1154,10 @@ index 9f11b64abc418b657e9d27843cb3fb61a7c32b73..5167a7440af8e3792a7c6e002c80d2ba
          console.error(e);
          show("This page could not be kept", false);
 diff --git a/browser/components/keptpages/aboutBookmarks.html b/browser/components/keptpages/aboutBookmarks.html
-index 79ef07e055a72038cbccaf3e6dca18d76f8d80ae..6a5985bfcf382093eaacd6e909e6e17fee964498 100644
+index 79ef07e055a72038cbccaf3e6dca18d76f8d80ae..1d06c58e26f585535565e2b17ad9a538f6bb998c 100644
 --- a/browser/components/keptpages/aboutBookmarks.html
 +++ b/browser/components/keptpages/aboutBookmarks.html
-@@ -14,15 +14,17 @@
+@@ -14,36 +14,44 @@
      <meta name="viewport" content="width=device-width" />
      <title>Bookmarks</title>
      <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
@@ -1130,7 +1183,8 @@ index 79ef07e055a72038cbccaf3e6dca18d76f8d80ae..6a5985bfcf382093eaacd6e909e6e17f
        #list { list-style: none; margin: 0; padding: 0 0 1rem; overflow-y: auto; flex: 1; }
        #list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 0.6rem; padding: 0.5rem; border-radius: 4px; cursor: pointer; }
        #list button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-@@ -31,19 +33,25 @@
+       #list button:focus-visible { outline: 2px solid AccentColor; outline-offset: -2px; }
+       #list button[aria-current] { background: color-mix(in srgb, currentColor 14%, transparent); }
 -      #list img { width: 16px; height: 16px; margin-top: 0.15rem; }
 +      #list img { width: 16px; height: 16px; margin-top: 0.15rem; -moz-context-properties: fill; fill: currentColor; }
        #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1295,3 +1349,26 @@ index f5a2b97fb11dd2fe71cda83fa8d8d8256b76bb46..8b9f4f5228093712754a32461ae5ecd4
      }
    }
    $("keep").disabled = false;
+diff --git a/browser/locales-preview/aiControlSetup.ftl b/browser/locales-preview/aiControlSetup.ftl
+index 8f5049e92e66608095c3e2d76546a68319ae89bf..5bfb866638af612829fabac384fa8c32a1f3714e 100644
+--- a/browser/locales-preview/aiControlSetup.ftl
++++ b/browser/locales-preview/aiControlSetup.ftl
+@@ -79,8 +79,7 @@ aicontrol-setup-after-connect = The first time the app uses the browser while AI
+ aicontrol-setup-apps-heading = Connected apps
+ aicontrol-setup-apps-empty = No apps are connected yet.
+ # The date without seconds; the year only when it is not this year.
+-aicontrol-setup-last-used = Last used { DATETIME($time, month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+-aicontrol-setup-last-used-year = Last used { DATETIME($time, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
++aicontrol-setup-last-used = Last used { $time }
+ aicontrol-setup-never-used = Not used yet
+ aicontrol-setup-status-always = Allowed every time
+ aicontrol-setup-status-ask = Asks for your permission the first time it is used after AI control turns on
+@@ -188,8 +187,6 @@ aicontrol-setup-trimmed =
+         [one] The oldest entry was removed here because the activity list reached its size limit.
+        *[other] The { $count } oldest entries were removed here because the activity list reached its size limit.
+     }
+-aicontrol-setup-time = { DATETIME($time, month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+-aicontrol-setup-time-year = { DATETIME($time, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "numeric") }
+ 
+ ## What AI apps can and cannot do (must stay true for the current code)
+ 
