@@ -6,16 +6,21 @@ pages from a local server only.
 
   python -B test_keptpages.py FIREFOX_EXE [PICTURE_DIR]
 
-Star, tick "Keep the whole page", save: the copy is on disk with a picture of the whole length
+Star, tick "Keep page", save: the kept page is on disk with a picture of the whole length
 (the bottom of the page is in it, also a picture that waits for scrolling) and the text with
 links. about:bookmarks shows it with the server switched off, finds it by a word of its text,
-keeps a page that was only bookmarked, and removes a copy. Cancel leaves no copy; removing the
-bookmark removes the copy. Page titles and text with markup stay text. A web page cannot open
-about:bookmarks. Nothing of it is loaded after a start.
+keeps a page that was only bookmarked, and removes a kept page. Cancel leaves no kept page;
+removing the bookmark removes the kept page. Page titles and text with markup stay text. A web
+page cannot open about:bookmarks. Nothing of it is loaded after a start.
+Change pagetidy: one name "kept page" in the panel and on the page, Open page the main button,
+Picture | Text one switch, the size once, the shared page look (tests/lib/pagecheck.js), only the
+message when there are no bookmarks, nothing appears and disappears while loading and no button
+jumps, no empty gap in a narrow window, one date style.
 """
 import base64
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import threading
@@ -65,7 +70,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), H)
 server.daemon_threads = True
 threading.Thread(target=server.serve_forever, daemon=True).start()
 L = f"http://127.0.0.1:{server.server_port}"
-HELP = """const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+HELP = (ROOT / "tests/lib/pagecheck.js").read_text(encoding="utf-8") + """const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const until=async(t,ms=15000)=>{const end=Date.now()+ms;for(;;){let v;try{v=await t()}catch(e){} if(v||Date.now()>end)return v;await sleep(100)}};
 const kept=()=>ChromeUtils.importESModule("moz-src:///browser/components/keptpages/KeptPages.sys.mjs").KeptPages;
 const go=async url=>{gBrowser.selectedBrowser.fixupAndLoadURIString(url,{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});
@@ -103,13 +108,23 @@ try:
     loaded = f.chrome('return ["KeptPages","KeepPageChild"].filter(n=>Cu.isESModuleLoaded(`moz-src:///browser/components/keptpages/${n}.sys.mjs`))')
     check("nothing of it is loaded after a start", loaded == [], loaded)
 
+    r = js(f, """const w=await pageCheck.watch(()=>{gBrowser.selectedTab=gBrowser.addTab("about:bookmarks",{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()})},page,2000);
+      const d=page(); const shown=[...d.querySelectorAll("h1,p,input,ul,main,button")].filter(e=>e.checkVisibility()).map(e=>e.id||e.localName);
+      const out={...w,shown,text:d.body.innerText.trim(),style:pageCheck.style(d)}; gBrowser.removeTab(gBrowser.selectedTab); return out""")
+    ok = isinstance(r, dict)
+    check("no bookmarks: only the message, nothing appears and disappears while loading",
+          ok and r["shown"] == ["h1", "empty"] and r["text"].startswith("Bookmarks") and "No bookmarks yet" in r["text"]
+          and r["flashes"] == [] and r["moves"] == [], r)
+    check("no bookmarks: the shared page look", ok and r["style"] == [], ok and r["style"])
+
     r = js(f, f"""await go("{L}/tea"); const box=await star(); const before=[box.label,box.checked,box.hidden];
       const label=await tick(box); await press("editBookmarkPanelDoneButton"); await sleep(2000);
       const i=await kept().info("{L}/tea"); return {{before,label,i,text:await kept().text("{L}/tea"),mark:!!(await PlacesUtils.bookmarks.fetch({{url:"{L}/tea"}}))}}""")
     ok = isinstance(r, dict)
-    check("the bookmark panel offers to keep the page", ok and r["before"] == ["Keep the whole page", False, False], r if not ok else r["before"])
-    check("ticked: the page is kept with the bookmark", ok and r["mark"] and r["i"] and r["label"] == "Whole page kept", r)
+    check("the bookmark panel offers to keep the page", ok and r["before"] == ["Keep page", False, False], r if not ok else r["before"])
+    check("ticked: the page is kept with the bookmark", ok and r["mark"] and r["i"] and r["label"] == "Kept page saved", r)
     check("the whole length is kept", ok and r["i"]["height"] > 4900 and r["i"]["parts"] == 3, ok and r["i"])
+    panel = js(f, """const box=await star(); await sleep(300); const label=box.label; await press("editBookmarkPanelDoneButton"); return label""")
     check("the text has the last line and the link", ok and "last line about oolong" in r["text"] and "[read more](/more_(tea))" in r["text"], ok and r["text"][:300])
 
     r = js(f, f"""const i=await kept().info("{L}/tea"); const out=[]; for(const [n,want] of [[i.parts-1,"end"]]) {{
@@ -124,14 +139,29 @@ try:
 
     server_pages = dict(PAGES)
     PAGES.clear()
-    r = js(f, f"""await go("about:bookmarks"); const d=page(); await until(()=>d.querySelectorAll("#list button").length==2);
+    r = js(f, f"""const w=await pageCheck.watch(()=>go("about:bookmarks"),page,1500);
+      const d=page(); await until(()=>d.querySelectorAll("#list button").length==2);
       [...d.querySelectorAll("#list button")].find(b=>b.title.endsWith("/tea")).click(); await until(()=>d.querySelector("#picture img")?.naturalWidth);
       const pic=[d.querySelectorAll("#picture img").length,d.querySelector("#picture img").naturalWidth]; d.defaultView.scrollTo(0,0);
-      return {{count:d.getElementById("count").textContent,title:d.getElementById("title").textContent,pic,markup:d.querySelectorAll("#title *, #list b, #list img[src=x]").length}}""")
+      const bar=[...d.querySelectorAll("#bar button")].filter(b=>b.checkVisibility()).map(b=>b.textContent+(b.classList.contains("primary")?"*":"")+(b.closest(".switch")?"|":""));
+      const state=d.getElementById("state").textContent;
+      return {{count:d.getElementById("count").textContent,title:d.getElementById("title").textContent,pic,markup:d.querySelectorAll("#title *, #list b, #list img[src=x]").length,
+        w,bar,state,sizes:(d.body.innerText.match(/\\d+ KB/g)??[]).length,where:d.querySelector("#list button[title$='/tea'] .where").textContent,style:pageCheck.style(d,{{wide:true}})}}""")
     ok = isinstance(r, dict)
     check("the Bookmarks page shows the kept picture without the site", ok and r["pic"][0] == 3 and r["pic"][1] > 0, r)
     check("a title with markup stays text", ok and r["title"] == "Tea <img src=x onerror=alert(1)> guide" and r["markup"] == 0, r)
-    check("it says how many are kept", ok and r["count"].startswith("2 bookmarks, 1 kept ("), ok and r["count"])
+    check("it says how many are kept", ok and r["count"] == "2 bookmarks, 1 kept page", ok and r["count"])
+    check("one name, kept page: list, state, buttons and the bookmark panel", ok and r["where"].startswith("Kept page · ")
+          and r["state"].startswith("Kept page from ") and str(panel).startswith("Kept page from ")
+          and r["bar"] == ["Open page*", "Keep again", "Remove kept page", "Picture|", "Text|"], r)
+    check("Open page is the main button, Picture | Text one switch, the size once", ok and r["bar"][0] == "Open page*" and r["sizes"] == 1, r)
+    year = str(time.localtime().tm_year)
+    check("one date style: day, month and time without seconds, no year this year",
+          ok and not re.search(r"\d:\d\d:\d\d", r["state"] + str(panel)) and year not in r["state"] + str(panel), ok and [r["state"], panel])
+    check("Bookmarks page: the shared look (type, controls, search field, secondary text), the list beside the page",
+          ok and r["style"] == [], ok and r["style"])
+    check("Bookmarks page: nothing appears and disappears while loading, no button jumps",
+          ok and r["w"]["flashes"] == [] and r["w"]["moves"] == [], ok and r["w"])
     shot(f, "bookmarks-picture")
     r = js(f, """const d=page(); d.getElementById("asText").click(); await until(()=>/oolong/.test(d.getElementById("text").textContent));
       return {text:d.getElementById("text").textContent,links:[...d.querySelectorAll("#text a")].map(a=>a.href),bold:d.querySelectorAll("#text b").length,hidden:d.getElementById("picture").hidden}""")
@@ -144,13 +174,17 @@ try:
 
     PAGES.update(server_pages)
     r = js(f, f"""const d=page(); [...d.querySelectorAll("#list button")].find(b=>b.title.endsWith("/plain")).click(); const tabs=gBrowser.tabs.length;
-      const said=d.getElementById("state").textContent; d.getElementById("keep").click(); await until(()=>/^Kept on/.test(d.getElementById("state").textContent),25000);
+      const said=d.getElementById("state").textContent; d.getElementById("keep").click(); await until(()=>/^Kept page from/.test(d.getElementById("state").textContent),25000);
       return {{said,state:d.getElementById("state").textContent,same:gBrowser.tabs.length==tabs,front:gBrowser.currentURI.spec,text:await kept().text("{L}/plain")}}""", 60)
     ok = isinstance(r, dict)
-    check("an older bookmark can be kept from the Bookmarks page", ok and r["state"].startswith("Kept on") and "bicycles" in r["text"], r)
+    check("an older bookmark can be kept from the Bookmarks page", ok and r["state"].startswith("Kept page from") and "bicycles" in r["text"], r)
     check("its tab is closed again and the Bookmarks page stays in front", ok and r["same"] and r["front"] == "about:bookmarks", r)
-    r = js(f, f"""const d=page(); d.getElementById("remove").click(); await until(()=>d.getElementById("remove").hidden); await sleep(300); return [!!(await kept().info("{L}/plain")),!!(await PlacesUtils.bookmarks.fetch({{url:"{L}/plain"}}))]""")
-    check("Remove copy removes the copy and keeps the bookmark", r == [False, True], r)
+    r = js(f, f"""const d=page(); const label=d.getElementById("remove").textContent; d.getElementById("remove").click(); await until(()=>d.getElementById("remove").hidden); await sleep(300); return [label,!!(await kept().info("{L}/plain")),!!(await PlacesUtils.bookmarks.fetch({{url:"{L}/plain"}}))]""")
+    check("Remove kept page removes the kept page and keeps the bookmark", r == ["Remove kept page", False, True], r)
+    r = js(f, """window.resizeTo(520, 800); await sleep(800); const d=page(); const nav=d.querySelector("nav").getBoundingClientRect(), main=d.querySelector("main").getBoundingClientRect();
+      const out={gap:Math.round(main.top-nav.bottom),navH:Math.round(nav.height),scrollW:d.documentElement.scrollWidth,clientW:d.documentElement.clientWidth}; window.resizeTo(1280, 800); await sleep(500); return out""")
+    check("narrow window: the page follows the list without an empty gap, nothing wider than the window",
+          isinstance(r, dict) and 0 <= r["gap"] <= 1 and r["scrollW"] <= r["clientW"], r)
 
     r = js(f, f"""const b=await PlacesUtils.bookmarks.fetch({{url:"{L}/tea"}}); await PlacesUtils.bookmarks.remove(b.guid); await until(async()=>!(await kept().info("{L}/tea")),5000);
       return (await IOUtils.getChildren(PathUtils.join(PathUtils.profileDir,"kept-pages"))).length""")

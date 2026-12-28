@@ -117,7 +117,14 @@ try {
   check("AI menu: How AI sees this page is there, and off where there is no web page", pv?.buttons?.["view-page"]?.label == "How AI sees this page" && pv.buttons["view-page"].off === false && pv.elsewhere?.["view-page"]?.off === true, say.slice(0, 600));
   check("AI menu: it shows the page's text and closes the menu", /^about:aiview\?view=/.test(pv?.viewURL) && pv?.menuClosed && pv?.title == "How AI sees this page" && /Story number 3 headline/.test(pv?.text), say.slice(0, 900));
   check("the view says what the AI gets (words, links)", /not a picture: [\d,]+ words, [\d,]+ links?/.test(pv?.facts ?? ""), pv?.facts);
-  check("the view without JavaScript is asked from the site", /^Many AI search services/.test(pv?.searchFacts ?? "") && /\S/.test(pv?.searchText ?? ""), pv?.searchFacts);
+  check("the view without JavaScript is asked from the site", /^AI search sites read the page without running its scripts/.test(pv?.searchFacts ?? "") && /They get/.test(pv?.searchFacts ?? "") && /\S/.test(pv?.searchText ?? ""), pv?.searchFacts);
+  // change pagetidy
+  check("plain names: Apps on this computer, AI search sites; no token count", pv?.labels?.join() == "Apps on this computer,AI search sites" && !/token/i.test((pv?.facts ?? "") + (pv?.searchFacts ?? "")), say.slice(0, 600));
+  check("the right title from the start, nothing appears and disappears while it loads", pv?.load?.titles?.join() == "How AI sees this page" && pv.load.flashes.length == 0 && pv.load.moves.length == 0, JSON.stringify(pv?.load));
+  check("page language, main area and the shared page look", Array.isArray(pv?.style) && pv.style.length == 0, JSON.stringify(pv?.style));
+  check("after a reload the view is there again", pv?.reloaded === true, say.slice(-600));
+  check("a view no longer kept is made again while a tab shows the page", pv?.remade === true, say.slice(-600));
+  check("a view no longer kept, page not open: normal text, a way back, no error text", /no longer kept/.test(pv?.notKept?.state ?? "") && pv.notKept.stateTag == "p" && !/monospace/.test(pv.notKept.font) && !pv.notKept.view && !pv.notKept.person && pv.notKept.back && !/Error|error:|undefined/.test(pv.notKept.state), JSON.stringify(pv?.notKept));
   check("Back to the page goes back", pv?.back == `${L}/portal`, pv?.back);
   check("AI menu: Other apps and settings opens the settings page", pv?.manage == "about:ai-control", pv?.manage);
   check("the old address bar button and main menu item are gone", pv?.oldPlaces?.length === 0, say.slice(-200));

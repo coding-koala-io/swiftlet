@@ -30,6 +30,8 @@ if sys.argv[1:] == ["on"]:
         "  Services.prefs.getDefaultBranch('').setBoolPref('permissions.isolateBy.userContext', false);\n"
         "  dump('AICONTROL_RIG isolation off at start\\n');\n"
         "}\n" +
+        # checks of Swiftlet's own pages, used by rig_person_view (change pagetidy)
+        (RIG.parents[2] / "lib/pagecheck.js").read_text(encoding="utf-8") + "\n" +
         (RIG / "runner.js").read_text(encoding="utf-8") + "\n}\n", encoding="utf-8")
     print("rig on")
 elif sys.argv[1:] == ["off"]:

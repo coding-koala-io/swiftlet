@@ -28,6 +28,7 @@ import http.server
 import json
 import os
 import pathlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -85,9 +86,10 @@ const rows = () => [...page().querySelectorAll("#list li")].map(li => ({
   buttons: [...li.querySelectorAll("button")].map(b => b.textContent) }));
 const rowOf = name => [...page().querySelectorAll("#list li")].find(li => li.querySelector(".name").textContent == name);
 const button = (name, label) => [...rowOf(name).querySelectorAll("button")].find(b => b.textContent == label);
-const idle = () => until(() => page() && page().getElementById("working").hidden && page().querySelector("#list li, #actions:not([hidden])") && page().getElementById("message").textContent, 180000);
+const idle = () => until(() => page() && page().getElementById("working").hidden && page().getElementById("list").getAttribute("aria-busy") != "true" && page().querySelector("#list li, #actions:not([hidden])") && page().getElementById("message").textContent, 180000);
 const message = () => page().getElementById("message").textContent;
 """
+LIB = (ROOT / "tests/lib/pagecheck.js").read_text(encoding="utf-8") + LIB   # change pagetidy
 
 
 def js(f, body, timeout=60):
@@ -321,6 +323,18 @@ return { rows: rows(), hit: !!d.defaultView.wrappedJSObject.hit, tags: [...d.que
         inuse = next((x for x in r.get("rows", []) if x["name"] == "In use"), {})
         check("the profile Firefox holds open says \"Close Firefox first\" and has no Copy button",
               "Close Firefox first" in inuse.get("text", "") and "Copy" not in inuse.get("buttons", []), inuse)
+        # change pagetidy: one name, plain words, one date style, the shared look, no flash
+        r = js(sw, r"""
+const w = await pageCheck.watch(() => importTab().linkedBrowser.reload(), page, 6000);
+await idle();
+return { w, h1: page().querySelector("h1").textContent, title: page().title, message: message(), style: pageCheck.style(page()),
+         used: [...page().querySelectorAll("#list .who .quiet")].map(e => e.textContent) };
+""", timeout=120)
+        check("one name: the tab and the heading say Copy from Firefox", r.get("h1") == "Copy from Firefox" and r.get("title") == "Copy from Firefox", r)
+        check("it asks to choose a Firefox profile", r.get("message") == "Choose a Firefox profile.", r.get("message"))
+        check("last use as a day and month, not as YYYY-MM-DD", bool(r.get("used")) and all(re.match(r"last used \S", u) and not re.search(r"\d{4}-\d\d-\d\d", u) for u in r.get("used", [])), r.get("used"))
+        check("the shared page look (width, type, buttons, secondary text, language, main area)", r.get("style") == [], r.get("style"))
+        check("nothing appears and disappears while it loads, no button jumps", r.get("w", {}).get("flashes") == [] and r.get("w", {}).get("moves") == [], r.get("w"))
         r = js(sw, r"""
 const F = ChromeUtils.importESModule("moz-src:///browser/components/firefoximport/FirefoxImport.sys.mjs");
 const l = await F.list();
