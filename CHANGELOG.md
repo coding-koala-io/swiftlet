@@ -1,6 +1,8 @@
 # Changes
 
-## Next
+## 0.3.0
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.2.1.
 
 - Swiftlet opens about half a second sooner on Windows. Its start file no longer resets the
   folder's permissions at every start (that took about 0.5 s on an installed copy); it does so only
@@ -16,7 +18,7 @@
 - A Firefox profile that Firefox has open can be copied (it said "Close Firefox first"); **Copy all**
   includes it. After the last copy the page offers to make the profile used last the main one.
 - Copying a big profile reads each small file once instead of up to three times.
-- The About window shows Swiftlet and its own version ("Version 0.2.1 (64-bit)"), with one link to the
+- The About window shows Swiftlet and its own version ("Version 0.3.0 (64-bit)"), with one link to the
   open-source licences: no "Based on Mozilla Firefox" line, no trademark sentence, no Mozilla links.
   about:support calls the engine's number "Engine".
 - No menu, panel, page or setting names Mozilla or Firefox any more: Mozilla's service names in
@@ -52,6 +54,12 @@
 - The About window has a smaller logo, no "Submit Feedback" and readable small print.
 - The Library, Page info and the dialogs match the rest: tinted selection, text tabs, one heading size,
   readable descriptions when deleting browsing data.
+- Settings, About Swiftlet shows Swiftlet's own version, a working "Get help" row and no greyed-out update
+  button. The empty Extensions panel only says that none is installed.
+- The page of a new private window is plain: a heading, one sentence and the search field.
+- In dark mode every main button is deep teal with white text; before, some had dark text.
+- The find bar, download buttons and history rows have 4 px corners too, the open address list has a thin
+  line instead of a coloured glow, and shortcut names in the menu bar are easier to read.
 
 ## 0.2.1
 

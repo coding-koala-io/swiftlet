@@ -1241,7 +1241,7 @@
  {
   "name": "chromeflat",
   "dir": "patches/37-chromeflat",
-  "sha256": "4e1d0f5b91a1586629f0756cb9082b4cecf30864b9e7100f5ca2375016f0d04e",
+  "sha256": "1e8e66483c8fd171474777d8a4c5dd4556fe1fafe3f000364fe8b767286f4dc0",
   "came_from": "UI review of 28 Dec 2026, window part (groups A-J, O, N)",
   "group": "light",
   "purpose": "The window's own menus and panels as one calm family after the UI review of 28 Dec 2026: solid pop-ups (no see-through Windows 11 menus), 4 px corners, no shadows, 28 px rows, subviews at their own height, one outline icon family, no promotions or greyed-out rows, square toggles, a neutral dark private window marked Private.",
@@ -1261,13 +1261,19 @@
    },
    {
     "refit": "2026-12-28 14:39"
+   },
+   {
+    "refit": "2026-12-28 15:16"
+   },
+   {
+    "refit": "2026-12-28 15:21"
    }
   ]
  },
  {
   "name": "pagesflat",
   "dir": "patches/38-pagesflat",
-  "sha256": "c57cb2f677c31d21911a24903a4d3e12701b7857dabd652977535f4f07cb4fc5",
+  "sha256": "3097e84261b0f2c564715ec398b30db0106b50f8979481462239853eab715381",
   "came_from": "work/new38 (git diff)",
   "group": "light",
   "purpose": "Built-in pages, windows and dialogs in one flat, slim family: Settings, add-ons, passwords, info pages, error pages, session restore, the About window, the Library and Page info",
@@ -1287,6 +1293,12 @@
    },
    {
     "refit": "2026-12-28 14:56"
+   },
+   {
+    "refit": "2026-12-28 15:16"
+   },
+   {
+    "refit": "2026-12-28 15:21"
    }
   ]
  }

@@ -11,7 +11,8 @@ Customize, each in light and in dark, and checks on every surface:
   no corner over 4 px (except site pictures), no multicoloured picture, no shadow, rows of 28 px,
   subviews without empty space over 24 px, no promotion (Sync sign-in, "Stay in sync" boxes,
   Send to Mobile while nobody is signed in, unused container rows, Mozilla feedback), no greyed-out
-  rows in right-click menus, text contrast at least 4.5:1.
+  rows in right-click menus, text contrast at least 4.5:1. Also: the find bar's and download
+  buttons, no glow round the open address list, readable shortcut names in the menu bar.
 And: one plain "Sync" row in the main menu; plain http says "doesn't use a secure connection",
 not "suspicious"; toggles square (4 px track, 2 px knob); container rows back once a container
 tab is open; no flexible spaces beside the address bar; a private window neutral (not purple)
@@ -64,6 +65,29 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'} {name}{f' ({detail})' if detail not in ('', [], None) else ''}")
 
 
+# find bar, address list, a download row and the menu bar's shortcut names
+LAST = r"""const done = arguments[arguments.length - 1]; (async () => {
+const sleep = t => new Promise(r => setTimeout(r, t)), css = e => getComputedStyle(e), out = {};
+await gLazyFindCommand("onFindCommand"); await sleep(500);
+const dl = document.createXULElement("hbox"); dl.append(document.createElementNS("http://www.w3.org/1999/xhtml", "button"));
+dl.firstChild.className = "downloadButton";
+document.getElementById("downloadsListBox").append(dl);
+out.round = [...gBrowser.getCachedFindBar().querySelectorAll(".findbar-find-previous, .findbar-find-next, .findbar-closebutton"), dl.firstChild]
+  .map(e => [e.className, css(e).borderTopLeftRadius]).filter(([, v]) => parseFloat(v) > 4);
+dl.remove(); gFindBar.close();
+gURLBar.focus(); gURLBar.search("tea"); await sleep(1500);
+const bg = [".urlbar-background", ".urlbarView-background"].map(q => document.querySelector("#urlbar " + q));
+out.glow = bg.map(e => e ? css(e).boxShadow : "missing"); out.line = bg[1] && css(bg[1]).outlineStyle; gURLBar.view.close();
+const popup = document.getElementById("menu_FilePopup"); popup.openPopup(document.documentElement, "overlap", 50, 50); await sleep(800);
+const accel = document.querySelector("#menu_newNavigatorTab .menu-accel"), box = popup.shadowRoot?.querySelector(".menupopup-arrowscrollbox") || popup;
+const c = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d", { willReadFrequently: true });
+c.fillStyle = css(box).backgroundColor; c.fillRect(0, 0, 1, 1); const b = [...c.getImageData(0, 0, 1, 1).data];
+c.fillStyle = css(accel).color; c.fillRect(0, 0, 1, 1); const t = [...c.getImageData(0, 0, 1, 1).data];
+const lum = v => [0.2126, 0.7152, 0.0722].reduce((n, k, i) => { const x = v[i] / 255; return n + k * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); }, 0);
+const [hi, lo] = [lum(b), lum(t)].sort((x, y) => y - x); out.accel = b[3] == 255 ? Math.round((hi + 0.05) / (lo + 0.05) * 100) / 100 : 0;
+popup.hidePopup(); return out; })().then(done, e => done({ error: e + " " + e.stack }));"""
+
+
 for dark in (0, 1):
     mode = "dark" if dark else "light"
     with tempfile.TemporaryDirectory(prefix="chromeflat-", ignore_cleanup_errors=True) as t:
@@ -80,6 +104,7 @@ for dark in (0, 1):
             src = ("const done = arguments[arguments.length - 1]; const SITE = " + json.dumps(site) + ";"
                    "(async () => {" + body + "})().then(v => done(JSON.stringify(v)), e => done(JSON.stringify({error: e + ' ' + e.stack})));")
             r = json.loads(f.chrome(src, asynchronous=True, timeout=240))
+            last = f.chrome(LAST, asynchronous=True, timeout=60)
         finally:
             f.close()
     if "error" in r:
@@ -114,6 +139,10 @@ for dark in (0, 1):
     check(f"{mode}: Customize without drawing", fx.get("dragon") == "none", fx.get("dragon"))
     check(f"{mode}: Customize palette without Email link, text encoding, sync buttons (signed out)",
           not {"email-link-button", "characterencoding-button", "sync-button", "send-tab-button"} & set(fx.get("palette", [])))
+    check(f"{mode}: find bar and download buttons with 4 px corners", last.get("round") == [], last)
+    check(f"{mode}: open address list without a glow, with a thin line round it",
+          last.get("glow") == ["none", "none"] and last.get("line") == "solid", last)
+    check(f"{mode}: shortcut names in the menu bar at least 4.5:1", (last.get("accel") or 0) >= 4.5, last.get("accel"))
     pv = fx.get("private") or {}
     check(f"{mode}: private window neutral, not purple", pv.get("tint", 99) <= 12, pv)
     check(f"{mode}: private window says Private", pv.get("labelShown") and "Private" in (pv.get("label") or ""), pv)

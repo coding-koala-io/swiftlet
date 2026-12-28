@@ -377,6 +377,54 @@ index 8206f07366022721fa031ba64c18cef57eb4a3bd..eaca725dc93116f584aaf2a6e6d92d5a
    },
    noUpdatesFound: {
      l10nId: "settings-update-no-updates-found",
+diff --git a/browser/components/screenshots/overlay/overlay.css b/browser/components/screenshots/overlay/overlay.css
+index a49860c72e2901e14314ec8b23b9401a41f26a06..a96040374d12d3cf4634faf0d27d1dab67f619e6 100644
+--- a/browser/components/screenshots/overlay/overlay.css
++++ b/browser/components/screenshots/overlay/overlay.css
+@@ -360,3 +360,8 @@
+   height: 10px;
+   width: 10px;
+ }
++
++/* Swiftlet: the instruction says it; no drawn face above it */
++#face-container {
++  display: none !important;
++}
+diff --git a/browser/components/sidebar/sidebar-bookmark-list.css b/browser/components/sidebar/sidebar-bookmark-list.css
+index 1ff5f51dbc2be6a256107f43ce1bd89821934bc9..d49be661c6d1744f18ff150cb20f38213e1cbc75 100644
+--- a/browser/components/sidebar/sidebar-bookmark-list.css
++++ b/browser/components/sidebar/sidebar-bookmark-list.css
+@@ -83,7 +83,7 @@ details summary,
+      (--space-large). The custom chevron is drawn in this gutter for expandable
+      folders below. */
+   padding-inline: calc(var(--space-small) + var(--space-medium) + var(--space-large)) var(--space-small);
+-  border-radius: var(--border-radius-circle);
++  border-radius: var(--border-radius-small);
+   grid-column: span 9;
+ 
+   &:hover {
+@@ -173,7 +173,7 @@ details {
+ }
+ 
+ sidebar-bookmark-row {
+-  border-radius: var(--border-radius-circle);
++  border-radius: var(--border-radius-small);
+   height: var(--sidebar-panel-list-item-height, var(--size-item-large));
+   align-items: center;
+ 
+diff --git a/browser/components/sidebar/sidebar-tab-list.css b/browser/components/sidebar/sidebar-tab-list.css
+index 621109fb03882a830cbfbf54d5613b4760a92957..ec32f22ee63f8e3ef5da0038024742af7c34325c 100644
+--- a/browser/components/sidebar/sidebar-tab-list.css
++++ b/browser/components/sidebar/sidebar-tab-list.css
+@@ -3,7 +3,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ sidebar-tab-row {
+-  border-radius: var(--border-radius-circle);
++  border-radius: var(--border-radius-small);
+   height: var(--sidebar-panel-list-item-height, var(--size-item-large));
+   align-items: center;
+ 
 diff --git a/browser/locales/en-US/browser/aboutLogins.ftl b/browser/locales/en-US/browser/aboutLogins.ftl
 index 511ade9d460b337860c1f3be523377518ddda487..ad2c2c125528904756b8963924fcb104e5422ebf 100644
 --- a/browser/locales/en-US/browser/aboutLogins.ftl
@@ -1217,7 +1265,7 @@ index 55d55b9222b021b6541b785284d257afbbddc89d..bbef78863ac871b9dd64d02afd009a46
 +  display: none;
 +}
 diff --git a/toolkit/themes/shared/design-system/dist/tokens-shared.css b/toolkit/themes/shared/design-system/dist/tokens-shared.css
-index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..04e50b1598fdb5e928c77cb014bb365d106c8e5e 100644
+index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..660a2c35a5e92ef8c4fc0034767243d10bb6410e 100644
 --- a/toolkit/themes/shared/design-system/dist/tokens-shared.css
 +++ b/toolkit/themes/shared/design-system/dist/tokens-shared.css
 @@ -876,6 +876,10 @@
@@ -1231,7 +1279,7 @@ index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..04e50b1598fdb5e928c77cb014bb365d
        --color-blue-0: #ecf3f8;
        --color-blue-10: #c5eafe;
        --color-blue-20: #a2d3ff;
-@@ -1195,3 +1199,14 @@
+@@ -1195,3 +1199,15 @@
      }
    }
  }
@@ -1244,10 +1292,11 @@ index fa7479fa453f4fa2fcbb8641459ac71fabbd59e3..04e50b1598fdb5e928c77cb014bb365d
 +  :host(.anonymous-content-host) {
 +    --button-text-color-primary: var(--color-white);
 +    --button-text-color-destructive: light-dark(var(--color-white), var(--color-gray-100));
++    --text-color-accent-primary-selected: var(--color-white);
 +  }
 +}
 diff --git a/toolkit/themes/shared/in-content/common-shared.css b/toolkit/themes/shared/in-content/common-shared.css
-index d09e3713fae0919d0c704fe9b8cb616fb1762a7e..ca34ab3c9d60442ecc131d4c97499e31869448b4 100644
+index d09e3713fae0919d0c704fe9b8cb616fb1762a7e..a7a9d63ce6c16400695611341f43d961e72f0afb 100644
 --- a/toolkit/themes/shared/in-content/common-shared.css
 +++ b/toolkit/themes/shared/in-content/common-shared.css
 @@ -307,6 +307,7 @@ xul|button.primary:not([disabled]):hover:active {
@@ -1258,6 +1307,18 @@ index d09e3713fae0919d0c704fe9b8cb616fb1762a7e..ca34ab3c9d60442ecc131d4c97499e31
  }
  
  @media not (forced-colors) {
+@@ -375,8 +376,9 @@ xul|menulist > xul|menupopup > xul|menuitem:not([disabled])[_moz-menuactive="tru
+ 
+ xul|menulist > xul|menupopup > xul|menu:not([disabled])[selected],
+ xul|menulist > xul|menupopup > xul|menuitem:not([disabled])[selected] {
+-  color: var(--text-color-accent-primary-selected);
+-  background-color: var(--color-accent-primary-selected);
++  /* Swiftlet: a light tint, as for the current row everywhere */
++  color: var(--text-color);
++  background-color: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
+ }
+ 
+ xul|menulist > xul|menupopup xul|menuseparator {
 diff --git a/toolkit/themes/shared/in-content/info-pages.css b/toolkit/themes/shared/in-content/info-pages.css
 index f84ef64b5321ba0d6e0ecc17c0efd7af3f28ca76..5a31de0c7d41505f686d949b168940514db0614e 100644
 --- a/toolkit/themes/shared/in-content/info-pages.css

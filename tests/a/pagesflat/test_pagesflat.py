@@ -20,7 +20,8 @@ dialog (alert, close tabs, delete browsing data, print), the rules of look.js:
 Also: Settings opens on General (Home and startup), Account and sync is not first, the sync
 page holds no default-browser box, the fixed-settings note only on About; buttons name their
 action (no Yes or No), error page and session restore in sentence case; About window logo
-96 px without Submit Feedback; Library and Page Info rows and tabs tinted, not filled.
+96 px without Submit Feedback; Settings > About Swiftlet shows Swiftlet's own version, no row without
+words and no button that is always off; the private window's page is plain dark, no mask picture; Library and Page Info rows and tabs tinted, not filled.
 """
 import json
 import os
@@ -84,6 +85,18 @@ const until = async (f, ms = 15000) => { for (let i = 0; i < ms / 100; i++) { tr
 const SP = Services.scriptSecurityManager.getSystemPrincipal();
 const dialogDoc = async (re, w = window) => until(() => { for (const b of w.document.querySelectorAll("browser")) {
   const d = b.contentDocument; if (d && re.test(d.documentURI) && d.readyState == "complete") return d; } return null; });
+"""
+
+
+# Settings > About Swiftlet: its version line, rows without words and buttons that are always off
+ABOUT = r"""
+const d = gBrowser.selectedBrowser.contentDocument, own = Services.prefs.getDefaultBranch("").getStringPref("swiftlet.version", "");
+const all = []; const walk = r => { for (const e of r.querySelectorAll("*")) { all.push(e); if (e.openOrClosedShadowRoot) walk(e.openOrClosedShadowRoot); } };
+walk(d); const seen = all.filter(e => e.checkVisibility() && e.getBoundingClientRect().width);
+const info = seen.find(e => e.localName == "update-information");
+done({ own, version: info?.version,
+  empty: seen.filter(e => e.localName == "moz-box-link").filter(e => { const a = e.openOrClosedShadowRoot.querySelector("a"); return !a?.textContent.trim() || !a.checkVisibility(); }).map(e => e.id),
+  dead: seen.filter(e => ["update-state", "moz-box-button"].includes(e.localName)).filter(e => [e, ...e.openOrClosedShadowRoot.querySelectorAll("moz-button, button")].some(b => b.disabled)).map(e => e.id || e.localName) });
 """
 
 
@@ -170,6 +183,12 @@ def run(exe, mode, ffdir):
                     extra["fixed-settings note outside About"] = ["shown"]
                 if v == "paneAbout" and not notice:
                     extra["fixed-settings note on About"] = ["missing"]
+                if v == "paneAbout":
+                    a = chrome(f, ABOUT)
+                    own, ver = a.get("own"), a.get("version") or ""
+                    extra["own version"] = [] if own and own in ver and "162" not in ver else [f"{own}: {ver!r}"]
+                    extra["row without words"] = a.get("empty", ["not read"])
+                    extra["button that does nothing"] = a.get("dead", ["not read"])
                 if v == "paneSync":
                     box = f.script("return [...document.querySelectorAll('setting-group[groupid=defaultBrowserSync]')].filter(g => g.checkVisibility()).length;")
                     if box:
@@ -251,6 +270,29 @@ def run(exe, mode, ffdir):
                 r.help = [...w.document.querySelectorAll("dialog")].map(dl => dl.getButton?.("help")).filter(b => b && b.checkVisibility()).length;
                 w.close(); done(r);""")
             verdict(mode, "Page Info", r, extra={"Help button": [r.get("help")] if r.get("help") else []})
+            # ---- the first page of a private window
+            old = f.protocol.call("WebDriver:GetWindowHandles")
+            here = f.protocol.call("WebDriver:GetWindowHandle")["value"]
+            chrome(f, """window.pfPriv = OpenBrowserWindow({ private: true });
+                await until(() => pfPriv.gBrowser?.currentURI.spec == "about:privatebrowsing" && !pfPriv.gBrowser.selectedBrowser.webProgress.isLoadingDocument);
+                await sleep(1500); done(true);""")
+            new = [h for h in f.protocol.call("WebDriver:GetWindowHandles") if h not in old]
+            r = None
+            if new:
+                f.protocol.call("WebDriver:SwitchToWindow", {"handle": new[0], "focus": False})
+                r = f.script(LOOK + """const r = LOOK(document), q = s => document.querySelector(s);
+                    r.pic = [".logo", "#about-private-browsing-mask-intro"].filter(s => q(s)?.checkVisibility());
+                    r.radius = getComputedStyle(q("content-search-handoff-ui")).getPropertyValue("--content-search-handoff-ui-border-radius");
+                    const probe = document.body.appendChild(document.createElement("i")); probe.style.borderRadius = r.radius;
+                    r.radius = parseFloat(getComputedStyle(probe).borderTopLeftRadius); probe.remove();
+                    r.back = getComputedStyle(document.documentElement).backgroundColor.match(/\\d+/g).slice(0, 3).map(Number); return r;""")
+                f.protocol.call("WebDriver:SwitchToWindow", {"handle": here, "focus": False})
+            chrome(f, "pfPriv.close(); await sleep(300); done(true);")
+            back = (r or {}).get("back") or [0, 255, 0]
+            verdict(mode, "Private window page", r, extra={
+                "mask picture": (r or {}).get("pic"),
+                "search field corner over 4 px": [r["radius"]] if r and not r["radius"] <= 4 else [],
+                "coloured background": [back] if max(back) - min(back) > 12 else []})
             # ---- dialogs
             # Marionette ends a script when a prompt opens in its own window, so the prompts are
             # opened in a second window and read from there

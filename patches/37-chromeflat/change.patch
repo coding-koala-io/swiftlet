@@ -265,10 +265,10 @@ index 7c42ab07eb978fe6ebfb468bf7fad7be76f23712..45c18a938b8488b24c0fd7d2f0ad880c
  #profiles {
    margin: 0 0 24px;
 diff --git a/browser/base/content/light.css b/browser/base/content/light.css
-index a51687504d3b1f8acda930236568a970fe93ef8a..3c140d2b1a4c5d9be987dab8d7317e3464520268 100644
+index a51687504d3b1f8acda930236568a970fe93ef8a..c472ea8715d48b268417c00bc644f115ef6333cb 100644
 --- a/browser/base/content/light.css
 +++ b/browser/base/content/light.css
-@@ -84,3 +84,291 @@
+@@ -84,3 +84,316 @@
    padding: var(--space-xsmall) var(--space-small);
    white-space: normal;
  }
@@ -559,6 +559,31 @@ index a51687504d3b1f8acda930236568a970fe93ef8a..3c140d2b1a4c5d9be987dab8d7317e34
 +}
 +#editBMPanel_bmRootItem {
 +  --menuitem-icon: url("chrome://browser/content/swiftlet-icons/bookmarks-menu.svg") !important;
++}
++
++/* The last round or glowing parts of the window: find bar and download buttons, the coloured glow
++   round the open address list, the shadow in Customize. */
++.findbar-find-previous,
++.findbar-find-next,
++.findbar-closebutton,
++.downloadButton {
++  border-radius: var(--border-radius-small) !important;
++}
++#urlbar :is(.urlbar-background, .urlbarView-background),
++#customization-panelWrapper > .panel-arrowcontent {
++  box-shadow: none !important;
++}
++/* Shortcut names in the menu bar's menus: readable (they had the colour of switched-off rows). */
++@media not (prefers-contrast) {
++  menuitem:not([disabled]) > .menu-accel {
++    color: color-mix(in srgb, currentColor 70%, transparent) !important;
++  }
++}
++
++/* The open address list has a thin line round it instead of the glow. */
++#urlbar .urlbarView-background {
++  outline: 1px solid light-dark(#d5d8dc, #44474c);
++  outline-offset: -1px;
 +}
 diff --git a/browser/base/content/nsContextMenu.sys.mjs b/browser/base/content/nsContextMenu.sys.mjs
 index a0164da1c2cc590a07473532dedba068ad14025f..639b89bd80e0ebf7addce3c5973017785d13ae6b 100644
@@ -1098,6 +1123,23 @@ index 52ed445679e38371751781bf5546771b674693b5..fb7492dbbe58a9ad403216c0b774a9b8
  tab-context-share-url =
      .label = Share
      .accesskey = h
+diff --git a/browser/locales/en-US/browser/unifiedExtensions.ftl b/browser/locales/en-US/browser/unifiedExtensions.ftl
+index 7443697a6164256dedc4568e7acf41e3464bd821..f13d73149d39e6bcd46b93b4d4711119ddb124a1 100644
+--- a/browser/locales/en-US/browser/unifiedExtensions.ftl
++++ b/browser/locales/en-US/browser/unifiedExtensions.ftl
+@@ -14,10 +14,10 @@ unified-extensions-discover-extensions =
+ unified-extensions-empty-reason-private-browsing-not-allowed = You have extensions installed, but not enabled in private windows
+ unified-extensions-empty-reason-extension-not-enabled = You have extensions installed, but not enabled
+ # In this headline, "go a long way", means that even a small number of extensions can have a big impact.
+-unified-extensions-empty-reason-zero-extensions-onboarding2 = A few extensions go a long way
++unified-extensions-empty-reason-zero-extensions-onboarding2 = No extensions installed
+ unified-extensions-empty-content-explain-enable2 = Select “{ unified-extensions-manage-extensions.label }” to enable them in settings.
+ unified-extensions-empty-content-explain-manage2 = Select “{ unified-extensions-manage-extensions.label }” to manage them in settings.
+-unified-extensions-empty-content-explain-extensions-onboarding2 = We’ve got recommendations to help you improve focus, privacy, and more.
++unified-extensions-empty-content-explain-extensions-onboarding2 = The extensions you add show here.
+ 
+ ## An extension in the main list
+ 
 diff --git a/browser/themes/shared/places/tree-icons.css b/browser/themes/shared/places/tree-icons.css
 index 38df3ea4d164e4f346e6edf1aa405d0b7ff6505d..ac3b246281711cdff7cb2583fdb8f4a9333a1a41 100644
 --- a/browser/themes/shared/places/tree-icons.css
