@@ -83,8 +83,10 @@ Permissions of -Target (inheritance from the parent folder is off):
   SYSTEM: full control. Administrators: full control.
   This Windows user: read and run only. No other account has any access.
 The update script gives this user write access for the time make.py runs and
-takes it away again at the end, also after a failure; the start script takes
-it away too if an update was cut off.
+takes it away again at the end, also after a failure. While write access is
+open (here and in the update), write-open.txt says so; the start script takes
+write access away only when it finds that file (an install or update that was
+cut off), so a normal start does not touch the permissions.
 
 Permissions of -ProfileDir (inheritance off): this user, SYSTEM and
 Administrators: full control. No other account has any access.
@@ -169,6 +171,8 @@ $system32 = Join-Path $env:SystemRoot "System32"
 if (-not (Test-Path (Join-Path $system32 "icacls.exe"))) { $system32 = "C:\Windows\System32" }
 $icacls = Join-Path $system32 "icacls.exe"
 $MARKER = "installed-by-install.ps1.txt"
+# Present only while this user has write access (install or update running, or cut off).
+$OPEN_MARK = "write-open.txt"
 $PROFILE_MARKER = "made-by-install.ps1.txt"
 $RIG_FILES = @("defaults\pref\autoconfig.js", "aicontrol-rig.cfg")
 
@@ -473,6 +477,7 @@ try {
     # until make.py has built and checked the new one (it switches only at the end).
     Invoke-Checked $icacls @($Target, "/grant", "*$($me.Value):(OI)(CI)M", "/Q")
     $opened = $true
+    Set-Content -LiteralPath (Join-Path $Target $OPEN_MARK) -Value "open" -Encoding ascii
     foreach ($old in @("python", "package", "work", $START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "shortcuts.txt",
                        "profile-folder.txt", "firefox-folder.txt")) {
       $p = Join-Path $Target $old
@@ -483,6 +488,7 @@ try {
     New-LockedFolder $Target $MODIFY
     $opened = $true
     $madeTarget = $true
+    Set-Content -LiteralPath (Join-Path $Target $OPEN_MARK) -Value "open" -Encoding ascii
   }
   foreach ($f in @($START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON)) {
     Copy-Item -LiteralPath (Join-Path $Source $f) -Destination $Target
@@ -547,8 +553,12 @@ try {
 } finally {
   if ($opened) {
     # Read and run only for this user, whatever happened above.
+    Remove-Item -LiteralPath (Join-Path $Target $OPEN_MARK) -Force -ErrorAction SilentlyContinue
     & $icacls $Target /grant:r "*$($me.Value):(OI)(CI)RX" /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: could not take away write access from $Target" }
+    if ($LASTEXITCODE -ne 0) {
+      Set-Content -LiteralPath (Join-Path $Target $OPEN_MARK) -Value "open" -Encoding ascii -ErrorAction SilentlyContinue
+      Write-Host "WARNING: could not take away write access from $Target"
+    }
   }
 }
 

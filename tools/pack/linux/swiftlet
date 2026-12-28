@@ -15,8 +15,10 @@ export MOZ_APP_REMOTINGNAME MOZ_CRASHREPORTER_DISABLE
 # main copy: begin
 # A profile copied from Firefox that was made the main one (package/move.py main): main.txt
 # names its folder. The start commands of the copies (move.py add_entry) leave this part out.
+# Read by the shell itself (no head): the start runs no program but the browser.
 if [ -f "@PROFILE@ from Firefox/main.txt" ]; then
-  m=$(head -n 1 "@PROFILE@ from Firefox/main.txt")
+  m=
+  IFS= read -r m < "@PROFILE@ from Firefox/main.txt"
   case "$m" in
     ""|.*|*/*) ;;
     *) [ -f "@PROFILE@ from Firefox/$m/prefs.js" ] &&

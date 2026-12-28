@@ -24,7 +24,9 @@ rem Installed with install.ps1 (installed-by-install.ps1.txt holds this
 rem Windows user's id): the folder is read-only for this user. Write access
 rem is opened for this user only while the update runs and closed again at the
 rem end, also when the update fails. It does not protect against programs
-rem running as this user (see install.ps1).
+rem running as this user (see install.ps1). While write access is open,
+rem write-open.txt says so: if this window is closed before the end, the next
+rem start of Swiftlet.cmd closes write access (the start does nothing else then).
 setlocal
 set "NoDefaultCurrentDirectoryInExePath=1"
 set "RESULT=0"
@@ -87,6 +89,7 @@ if defined AI_SID (
     set "RESULT=1"
     goto done
   )
+  echo open>"%HERE%write-open.txt"
 )
 
 rem ---- 1. ad list
@@ -129,8 +132,10 @@ if exist "%HERE%firefox\application.ini" "%POWERSHELL%" -NoProfile -ExecutionPol
 :done
 rem Close write access again, whatever happened above.
 if defined AI_SID (
+  if exist "%HERE%write-open.txt" del "%HERE%write-open.txt" >nul 2>nul
   "%ICACLS%" "%HERE%." /grant:r "*%AI_SID%:(OI)(CI)RX" >nul
   if errorlevel 1 (
+    echo open>"%HERE%write-open.txt"
     echo WARNING: could not close write access to "%HERE%". Run this file again.
     set "RESULT=1"
   )
