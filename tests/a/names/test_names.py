@@ -153,6 +153,19 @@ if (DOC.title) out.push(`[title] ${DOC.title}`);
 return out;"""
 PAGE = READ.replace("DOC", "document").replace("ALL", "false")
 # about: pages not opened: they crash or hang on purpose, need arguments, or are not pages
+def read(f, js):
+    """Reads the page; message boxes of the page itself (about:fingerprintingprotection on Linux
+    shows several, one after another) are closed first: each try closes one."""
+    for _ in range(12):
+        try:
+            return f.script(js)
+        except fb.BenchmarkError as e:
+            if "unexpected alert open" not in str(e):
+                raise
+            time.sleep(0.3)
+    raise fb.BenchmarkError("the page keeps showing message boxes")
+
+
 SKIP = {"crashparent", "crashcontent", "crashgpu", "crashextensions", "crashparentnull", "blank", "srcdoc",
         "reader", "devtools-toolbox", "tabcrashed", "framecrashed", "restartrequired", "logo", "cache-entry",
         "home", "newtab", "neterror", "certerror", "blocked", "sessionrestore", "welcomeback", "unloads",
@@ -261,14 +274,14 @@ with tempfile.TemporaryDirectory(prefix="names-", ignore_cleanup_errors=True) as
                     check(f"about:{n} opens", False, str(e)[:120])
                     continue
             time.sleep(1.2)
-            url = f.script("return document.documentURI;") or ""
+            url = read(f, "return document.documentURI;") or ""
             if re.search(BLOCKED, url):
                 continue
             if re.match(r"about:neterror\?e=\w+&u=https", url) or url.startswith("https:"):
                 websites.append(n)
                 continue
             opened += 1
-            screen(f"about:{n}", f.script(PAGE))
+            screen(f"about:{n}", read(f, PAGE))
         check("about: pages opened", opened > 30, opened)
         print(f"about: addresses that lead to a web site, not a browser page: {', '.join(websites) or 'none'}")
         try:

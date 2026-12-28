@@ -280,7 +280,8 @@ try:
     check("a profile Firefox has open is copied", r.get("ok") is True, r)
     seen = json.loads(log.read_text(encoding="utf-8")) if log.exists() else {"changed": ["no watch"], "reads": {}}
     check("the copy program changes nothing of the open profile (no write, remove, rename or database opened there)",
-          seen["changed"] == [], seen["changed"][:5])
+          # Linux: Firefox's lock file is opened to ask whether Firefox holds it (nothing is written to it)
+          [c for c in seen["changed"] if os.name == "nt" or c != ["open", str(live.resolve() / ".parentlock")]] == [], seen["changed"][:5])
     small = {k: v for k, v in seen["reads"].items() if os.sep + "made-up-many" + os.sep in k}
     check("each of 3000 small files is read once", len(small) == 3000 and set(small.values()) == {1},
           (len(small), sorted(set(small.values()))))

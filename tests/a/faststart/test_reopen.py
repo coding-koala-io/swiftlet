@@ -29,6 +29,7 @@ import budgets as B  # noqa: E402  (same launcher, prefs and local proxy as the 
 fb = B.fb
 ff_dir = pathlib.Path(sys.argv[1])
 exe = ff_dir / ("firefox.exe" if (ff_dir / "firefox.exe").exists() else "firefox")
+WIN = exe.suffix == ".exe"
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 res = []
 
@@ -76,15 +77,19 @@ try:
         f.wait_for_idle_startup()
         f.protocol.call("Marionette:SetContext", {"value": "chrome"})
         call = lambda js: f.protocol.call("WebDriver:ExecuteScript", {"script": js, "args": [str(prof)]})["value"]
-        check("1. while running, a command line sent to the browser is taken", call(SEND) == "taken")
-        call(WATCH)
+        if WIN:
+            check("1. while running, a command line sent to the browser is taken", call(SEND) == "taken")
+            call(WATCH)
+        else:   # Linux: the browser refuses to send a command line to its own profile (nsRemoteService.cpp)
+            print("     checks 1 and 2 ask the browser itself, which only Windows allows: not run here")
         f.protocol.call("Marionette:Quit", {"flags": ["eAttemptQuit"]}, timeout=30)
         fb.until(lambda _: not f.tree.collect(), 30, "the browser to end")
     finally:
         f.close()
     m = [l for l in (prof / "prefs.js").read_text(encoding="utf-8").splitlines() if "swiftlet.test.reopen" in l]
-    check("2. once quitting is granted, a command line sent to the closing browser is refused",
-          bool(m) and '"refused"' in m[0], m)
+    if WIN:
+        check("2. once quitting is granted, a command line sent to the closing browser is refused",
+              bool(m) and '"refused"' in m[0], m)
     ok = 0
     for i in range(rounds):
         a = fb.Firefox(exe, prof, B.prefs(), True)

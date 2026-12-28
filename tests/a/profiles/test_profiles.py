@@ -183,8 +183,11 @@ try:
 
     target = tmp / "Swiftlet"
     target.mkdir()
-    link(target / "firefox", build)
-    links.append(target / "firefox")
+    if WIN:
+        link(target / "firefox", build)
+        links.append(target / "firefox")
+    else:   # a real folder, as install.sh makes it: Linux names a linked program by its real place
+        shutil.copytree(build, target / "firefox", symlinks=True)
     pkg = target / "package"
     (pkg / "patches").mkdir(parents=True)
     for n in ("move.py", "move.ps1"):
