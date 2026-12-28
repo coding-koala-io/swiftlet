@@ -1,0 +1,898 @@
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index f4ffbbe1311853b91a1f813ea61fe9877709dd66..f0171dbbc35cb6dc0646ca760b386c6b4d77295e 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -410,3 +410,39 @@ menuitem[badge]::after {
+   outline: 1px solid light-dark(#d5d8dc, #44474c);
+   outline-offset: -1px;
+ }
++
++/* Quick settings: one switch, and below it what the marks on the page mean, with their number. */
++#PanelUI-swiftlet-quick {
++  width: 20em;
++}
++.swiftlet-quick-body {
++  padding: var(--space-medium) var(--space-large) !important;
++}
++.swiftlet-quick-counts {
++  display: grid;
++  grid-template-columns: 1fr auto;
++  gap: var(--space-small);
++  margin: var(--space-medium) 0 0;
++  padding-top: var(--space-medium);
++  border-top: 1px solid var(--panel-separator-color);
++
++  &[hidden] {
++    display: none;
++  }
++  > dt::before {
++    content: "";
++    display: inline-block;
++    width: 8px;
++    height: 8px;
++    margin-inline-end: var(--space-small);
++    border-radius: 2px;
++    background: #7c5cff;
++  }
++  > .swiftlet-mark-site::before {
++    background: #e8890c;
++  }
++  > dd {
++    margin: 0;
++    font-variant-numeric: tabular-nums;
++  }
++}
+diff --git a/browser/components/DesktopActorRegistry.sys.mjs b/browser/components/DesktopActorRegistry.sys.mjs
+index 06e4f94ff2101e661eaddb459a89e39632b2784f..445d71becd0e270c919615d5b41c5c7017642a18 100644
+--- a/browser/components/DesktopActorRegistry.sys.mjs
++++ b/browser/components/DesktopActorRegistry.sys.mjs
+@@ -79,6 +79,32 @@ let JSPROCESSACTORS = {
+  * available at https://firefox-source-docs.mozilla.org/dom/ipc/jsactors.html
+  */
+ let JSWINDOWACTORS = {
++  // Swiftlet: Mark AI content (Quick settings). Exists only while it is switched on.
++  AIMarks: {
++    child: {
++      esModuleURI: "moz-src:///browser/components/aimarks/AIMarksChild.sys.mjs",
++      events: {
++        DOMContentLoaded: {},
++        pageshow: {},
++      },
++    },
++    matches: ["http://*/*", "https://*/*", "file:///*"],
++    messageManagerGroups: ["browsers"],
++    allFrames: true,
++    enablePreference: "swiftlet.aimarks.enabled",
++    onPreferenceChanged: isEnabled => {
++      // The pages that are open already.
++      for (const win of isEnabled ? lazy.BrowserWindowTracker.orderedWindows : []) {
++        for (const browser of win.gBrowser.browsers) {
++          try {
++            browser.sendMessageToActor("Start", {}, "AIMarks", "all");
++          } catch (ex) {}
++        }
++      }
++    },
++    safeForUntrustedWebProcess: true,
++  },
++
+   Megalist: {
+     parent: {
+       esModuleURI: "resource://gre/actors/MegalistParent.sys.mjs",
+diff --git a/browser/components/aimarks/AILabels.sys.mjs b/browser/components/aimarks/AILabels.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b24b53fcf437415b158d76ebbf81478de09d736b
+--- /dev/null
++++ b/browser/components/aimarks/AILabels.sys.mjs
+@@ -0,0 +1,157 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Reads what a picture or video file itself says about AI. Only the label parts of
++ * the file are looked at, never the picture: Content Credentials (C2PA), the
++ * IPTC "digital source type" in XMP, and the settings that picture generators
++ * write into their files. The label is read, its signature is not checked, and a file
++ * without one says nothing (labels get lost in screenshots and conversions).
++ */
++
++const latin1 = new TextDecoder("latin1");
++const str = (b, from, length) => latin1.decode(b.subarray(from, from + length));
++// Bytes from 0x80 are compared as bytes: the decoder above makes other characters of some.
++const starts = (b, from, bytes) => bytes.every((x, i) => b[from + i] == x);
++
++const SOURCE = "digitalsourcetype/";
++const XMP_JPEG = "http://ns.adobe.com/xap/1.0/\0";
++const XMP_PNG = "XML:com.adobe.xmp\0";
++const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
++const C2PA_BOX = [0xd8, 0xfe, 0xc3, 0xd6, 0x1b, 0x0e, 0x48, 0x3c, 0x92, 0x97, 0x58, 0x28, 0x87, 0x7e, 0xc4, 0x81];
++const XMP_BOX = [0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac];
++
++/**
++ * The label parts in the bytes read so far: {parts: [[kind, text]], done}.
++ * done: no more bytes are needed (all places where labels stand were seen, or it
++ * is no file kind we know).
++ */
++export function labelParts(b) {
++  const v = new DataView(b.buffer, b.byteOffset, b.length);
++  const parts = [];
++  let i;
++  if (b.length < 16) {
++    return { parts, done: false };
++  }
++  if (b[0] == 0xff && b[1] == 0xd8) {
++    // JPEG: segments up to the start of the picture; C2PA may go over several of them.
++    const c2pa = [];
++    let done = false;
++    for (i = 2; i + 4 <= b.length; ) {
++      if (b[i] != 0xff || b[i + 1] == 0xda || b[i + 1] == 0xd9) {
++        done = true;
++        break;
++      }
++      const n = v.getUint16(i + 2);
++      if (i + 2 + n > b.length) {
++        break;
++      }
++      const at = i + 4;
++      if (b[i + 1] == 0xeb && n > 18 && str(b, at, 2) == "JP") {
++        // JP, box number, packet number; every later packet repeats the 8 byte box header
++        c2pa.push(str(b, at + (v.getUint32(at + 4) > 1 ? 16 : 8), n - 2));
++      } else if (b[i + 1] == 0xe1 && str(b, at, XMP_JPEG.length) == XMP_JPEG) {
++        parts.push(["xmp", str(b, at, n - 2)]);
++      } else if (b[i + 1] == 0xe1 && str(b, at, 4) == "Exif") {
++        parts.push(["settings", str(b, at, n - 2).replaceAll("\0", "")]);
++      }
++      i += 2 + n;
++    }
++    if (c2pa.length) {
++      parts.push(["c2pa", c2pa.join("")]);
++    }
++    return { parts, done };
++  }
++  if (starts(b, 0, PNG)) {
++    for (i = 8; i + 8 <= b.length; ) {
++      const n = v.getUint32(i);
++      const type = str(b, i + 4, 4);
++      if (type == "IDAT" || type == "IEND") {
++        return { parts, done: true };
++      }
++      if (i + 8 + n > b.length) {
++        break;
++      }
++      if (type == "caBX") {
++        parts.push(["c2pa", str(b, i + 8, n)]);
++      } else if (type == "tEXt" || type == "iTXt") {
++        const text = str(b, i + 8, n);
++        parts.push([text.startsWith(XMP_PNG) ? "xmp" : "settings", text]);
++      }
++      i += 12 + n;
++    }
++    return { parts, done: false };
++  }
++  if (str(b, 0, 4) == "RIFF" && str(b, 8, 4) == "WEBP") {
++    // The labels stand after the picture: read to the end the file gives for itself.
++    const end = 8 + v.getUint32(4, true);
++    if (str(b, 12, 4) != "VP8X") {
++      return { parts, done: true };
++    }
++    for (i = 12; i + 8 <= b.length && i < end; ) {
++      const n = v.getUint32(i + 4, true);
++      const type = str(b, i, 4);
++      if ((type == "C2PA" || type == "XMP ") && i + 8 + n <= b.length) {
++        parts.push([type == "C2PA" ? "c2pa" : "xmp", str(b, i + 8, n)]);
++      }
++      i += 8 + n + (n & 1);
++    }
++    return { parts, done: i >= end };
++  }
++  if (str(b, 4, 4) == "ftyp") {
++    // MP4, MOV, AVIF, HEIC: boxes up to the media itself.
++    for (i = 0; i + 8 <= b.length; ) {
++      const n = v.getUint32(i);
++      const type = str(b, i + 4, 4);
++      if (type == "mdat" || n < 8) {
++        return { parts, done: true };
++      }
++      if (type == "uuid" && i + n <= b.length) {
++        const c2pa = starts(b, i + 8, C2PA_BOX);
++        if (c2pa || starts(b, i + 8, XMP_BOX)) {
++          parts.push([c2pa ? "c2pa" : "xmp", str(b, i + 24, n - 24)]);
++        }
++      }
++      i += n;
++    }
++    return { parts, done: false };
++  }
++  return { parts, done: true };
++}
++
++/** What the label parts say: "ai", "edited" (partly made with AI) or "" (nothing). */
++export function readLabel(parts) {
++  let made = false;
++  let edited = false;
++  let camera = false;
++  for (const [kind, text] of parts) {
++    if (kind == "settings") {
++      // Stable Diffusion programs (their settings line), ComfyUI (its workflow), NovelAI
++      made ||=
++        /Steps: \d+, .{0,400}(Sampler|Seed|CFG scale): /s.test(text) ||
++        /^(prompt|workflow)\0.{0,40}\{.*"(class_type|last_node_id)"/s.test(text) ||
++        /^Software\0NovelAI/.test(text);
++      continue;
++    }
++    made ||= text.includes(SOURCE + "trainedAlgorithmicMedia");
++    edited ||= text.includes(SOURCE + "compositeWithTrainedAlgorithmicMedia");
++    camera ||= /digitalsourcetype\/(digitalCapture|computationalCapture|negativeFilm|positiveFilm|print)\b/.test(text);
++  }
++  if (edited || (made && camera)) {
++    return "edited";
++  }
++  return made ? "ai" : "";
++}
++
++/**
++ * What a schema.org digitalSourceType or an ai-disclosure value says: "ai", "edited" or
++ * "" (nothing, none, or made without AI).
++ */
++export function readWord(value) {
++  const word = String(value ?? "").trim().replace(/^.*[/#:]/, "").toLowerCase();
++  if (["ai-generated", "autonomous", "trainedalgorithmicmedia", "trainedalgorithmicmediadigitalsource"].includes(word)) {
++    return "ai";
++  }
++  return ["ai-assisted", "mixed", "compositewithtrainedalgorithmicmedia", "compositewithtrainedalgorithmicmediadigitalsource"].includes(word) ? "edited" : "";
++}
+diff --git a/browser/components/aimarks/AIMarksChild.sys.mjs b/browser/components/aimarks/AIMarksChild.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae8b04617a
+--- /dev/null
++++ b/browser/components/aimarks/AIMarksChild.sys.mjs
+@@ -0,0 +1,396 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Mark AI content (Quick settings, off until switched on; the actor exists only while
++ * it is on). Marks pictures, videos and text that say they are made with AI:
++ *
++ * - "file": the picture or video file says so (AILabels.sys.mjs). Its bytes are taken from
++ *   the browser's own copy (the cache) only: nothing is asked of a site.
++ * - "site": the page says so (ai-disclosure, schema.org digitalSourceType), or the picture
++ *   comes from or leads to a site for AI pictures (AISites.sys.mjs).
++ *
++ * The marks are drawn in the browser's own layer over the page (anonymous content): the
++ * page is not changed, cannot see them, and clicks go through them.
++ */
++
++import { labelParts, readLabel, readWord } from "moz-src:///browser/components/aimarks/AILabels.sys.mjs";
++import { isAISite } from "moz-src:///browser/components/aimarks/AISites.sys.mjs";
++
++const SMALLEST = 64; // CSS pixels: smaller pictures are icons and buttons
++const MOST_BYTES = 8 << 20;
++const AT_ONCE = 4;
++const LABELS = { ai: "AI", edited: "Edited with AI" };
++const DISCLOSED = "[ai-disclosure], [data-ai-disclosure]";
++
++const STYLE = `
++  :host, #marks { all: initial; }
++  .mark { position: absolute; pointer-events: none; }
++  .chip {
++    display: flex; align-items: center; gap: 5px; box-sizing: border-box; height: 20px; padding: 0 6px;
++    background: #fff; color: #1b1b1f; border: 1px solid #0003; border-radius: 3px;
++    font: 500 11px/1 system-ui, sans-serif; white-space: nowrap;
++  }
++  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--level); }
++  .file { --level: #7c5cff; }
++  .site { --level: #e8890c; }
++  .line { width: 3px; background: var(--level); }
++  @media (prefers-color-scheme: dark) {
++    .chip { background: #26262b; color: #f4f4f6; border-color: #fff3; }
++  }
++`;
++
++export class AIMarksChild extends JSWindowActorChild {
++  #found = new Map(); // element -> {level, kind, node}
++  #seen = new WeakMap(); // element -> the address it was looked at with
++  #waiting = [];
++  #reading = 0;
++  #layer = null;
++  #watcher = null;
++  #frame = 0;
++  #timer = 0;
++  #started = false;
++  #stopped = false;
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "DOMContentLoaded":
++      case "pageshow":
++        this.#start();
++        break;
++      case "load":
++      case "loadeddata":
++        this.#look(event.target);
++        break;
++      default:
++        this.#place();
++    }
++  }
++
++  receiveMessage({ name }) {
++    if (name == "Start") {
++      this.#start();
++    } else if (name == "Count") {
++      return this.#count();
++    }
++    return undefined;
++  }
++
++  didDestroy() {
++    this.#stopped = true;
++    this.#watcher?.disconnect();
++    const win = this.contentWindow;
++    win?.cancelAnimationFrame(this.#frame);
++    win?.clearInterval(this.#timer);
++    const doc = this.document;
++    if (doc && this.#started) {
++      this.#listen(doc, "removeEventListener");
++      if (this.#layer) {
++        try {
++          doc.removeAnonymousContent(this.#layer);
++        } catch (e) {}
++      }
++    }
++  }
++
++  #listen(doc, how) {
++    const capture = { capture: true, mozSystemGroup: true, passive: true };
++    // Every picture that arrives later tells it itself: no watching of the page's changes.
++    for (const type of ["load", "loadeddata", "scroll", "transitionend"]) {
++      doc[how](type, this, capture);
++    }
++    doc.defaultView?.[how]("resize", this, capture);
++  }
++
++  #start() {
++    const doc = this.document;
++    if (this.#stopped || !doc?.body || !doc.contentType.includes("html") && !doc.contentType.startsWith("image/")) {
++      return;
++    }
++    if (!this.#started) {
++      this.#started = true;
++      this.#listen(doc, "addEventListener");
++      // Only what comes near the visible part is looked at.
++      this.#watcher = new this.contentWindow.IntersectionObserver(
++        entries => {
++          for (const e of entries) {
++            if (e.isIntersecting) {
++              this.#watcher.unobserve(e.target);
++              this.#examine(e.target);
++            }
++          }
++        },
++        { rootMargin: "50%" }
++      );
++    }
++    for (const el of doc.querySelectorAll("img, video")) {
++      this.#look(el);
++    }
++    this.#readPage(doc);
++  }
++
++  /** What the page says about itself and its parts. */
++  #readPage(doc) {
++    for (const el of doc.querySelectorAll(DISCLOSED)) {
++      const kind = readWord(el.getAttribute("ai-disclosure") ?? el.getAttribute("data-ai-disclosure"));
++      if (kind) {
++        this.#mark(el, "site", kind);
++      }
++    }
++    let kind = readWord(doc.querySelector("meta[name='ai-disclosure' i]")?.content);
++    for (const script of doc.querySelectorAll("script[type='application/ld+json']")) {
++      const text = script.textContent;
++      if (!text.includes("igitalSourceType")) {
++        continue;
++      }
++      try {
++        kind = this.#readData(JSON.parse(text)) || kind;
++      } catch (e) {}
++    }
++    const article = kind && doc.querySelector("article, main, [role='main'], h1");
++    if (article) {
++      this.#mark(article, "site", kind);
++    }
++  }
++
++  // schema.org data: an article's own source type; a picture's goes to that picture.
++  #readData(data, depth = 0) {
++    if (!data || typeof data != "object" || depth > 6) {
++      return "";
++    }
++    let page = "";
++    const kind = readWord([data.digitalSourceType].flat()[0]?.["@id"] ?? [data.digitalSourceType].flat()[0]);
++    if (kind && /Article|Posting|WebPage|CreativeWork/.test(String(data["@type"]))) {
++      page = kind;
++    } else if (kind && /Image|Video/.test(String(data["@type"]))) {
++      const address = data.contentUrl ?? data.url;
++      for (const el of this.document.querySelectorAll("img, video")) {
++        if (address && (el.currentSrc || el.src) == address) {
++          this.#mark(el, "site", kind);
++        }
++      }
++    }
++    for (const part of Object.values(data)) {
++      page ||= this.#readData(part, depth + 1);
++    }
++    return page;
++  }
++
++  #look(el) {
++    const name = el?.localName;
++    if ((name != "img" && name != "video") || this.#stopped) {
++      return;
++    }
++    const address = el.currentSrc || el.src;
++    if (!address || this.#seen.get(el) == address) {
++      return;
++    }
++    this.#seen.set(el, address);
++    if (this.#found.get(el)?.level && !el.matches(DISCLOSED)) {
++      this.#unmark(el); // the element shows another picture now
++    }
++    this.#watcher?.observe(el);
++    this.#place();
++  }
++
++  #examine(el) {
++    const { width, height } = this.#box(el);
++    if (width < SMALLEST || height < SMALLEST) {
++      // Not laid out yet or an icon: looked at again when it loads another picture.
++      if (!width) {
++        this.#seen.delete(el);
++      }
++      return;
++    }
++    if (isAISite(el.currentSrc || el.src, el.closest("a[href]")?.href)) {
++      this.#mark(el, "site", "ai");
++    }
++    this.#waiting.push(el);
++    this.#next();
++  }
++
++  #next() {
++    while (this.#reading < AT_ONCE && this.#waiting.length && !this.#stopped) {
++      const el = this.#waiting.shift();
++      const address = el.currentSrc || el.src;
++      if (!/^(https?|file):/.test(address)) {
++        continue;
++      }
++      this.#reading++;
++      this.#readFile(el, address)
++        .then(kind => {
++          if (kind && !this.#stopped && el.isConnected && (el.currentSrc || el.src) == address) {
++            this.#mark(el, "file", kind);
++          }
++        })
++        .catch(() => {})
++        .finally(() => {
++          this.#reading--;
++          this.#next();
++        });
++    }
++  }
++
++  /** The label of a file, from the browser's copy only (LOAD_ONLY_FROM_CACHE: never from the net). */
++  #readFile(el, address) {
++    return new Promise(resolve => {
++      const channel = Services.io.newChannelFromURI(
++        Services.io.newURI(address),
++        el,
++        el.nodePrincipal,
++        null,
++        Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
++        el.localName == "img" ? Ci.nsIContentPolicy.TYPE_INTERNAL_IMAGE : Ci.nsIContentPolicy.TYPE_INTERNAL_VIDEO
++      );
++      channel.loadFlags |=
++        Ci.nsIRequest.LOAD_FROM_CACHE | Ci.nsIRequest.VALIDATE_NEVER | Ci.nsIRequest.LOAD_BACKGROUND |
++        Ci.nsICachingChannel.LOAD_ONLY_FROM_CACHE;
++      let bytes = new Uint8Array(32768);
++      let size = 0;
++      let next = 0;
++      let answer = null;
++      const read = () => {
++        const r = labelParts(bytes.subarray(0, size));
++        answer = readLabel(r.parts);
++        next = size * 2; // read again only when twice as much is there
++        return r.done || answer;
++      };
++      channel.asyncOpen({
++        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
++        onStartRequest() {},
++        onDataAvailable(request, stream, offset, count) {
++          const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
++          input.setInputStream(stream);
++          if (size + count > bytes.length) {
++            const larger = new Uint8Array(Math.max(size + count, bytes.length * 2));
++            larger.set(bytes.subarray(0, size));
++            bytes = larger;
++          }
++          const part = new ArrayBuffer(count);
++          input.readArrayBuffer(count, part);
++          bytes.set(new Uint8Array(part), size);
++          size += count;
++          if (size >= next && (read() || size > MOST_BYTES)) {
++            request.cancel(Cr.NS_BINDING_ABORTED);
++          }
++        },
++        onStopRequest(request, status) {
++          if (Components.isSuccessCode(status) && size) {
++            read();
++          }
++          bytes = null;
++          resolve(answer);
++        },
++      });
++    });
++  }
++
++  #mark(el, level, kind) {
++    const old = this.#found.get(el);
++    if (old?.level == "file" || (old?.level == level && old.kind == kind)) {
++      return; // what the file says stands before what the site says
++    }
++    old?.node?.remove();
++    this.#found.set(el, { level, kind, node: null });
++    const win = this.contentWindow;
++    this.#timer ||= win.setInterval(() => !this.document.hidden && this.#place(), 1000);
++    this.#place();
++  }
++
++  #unmark(el) {
++    this.#found.get(el)?.node?.remove();
++    this.#found.delete(el);
++    if (!this.#found.size) {
++      this.contentWindow?.clearInterval(this.#timer);
++      this.#timer = 0;
++    }
++  }
++
++  #box(el) {
++    return this.contentWindow.windowUtils.getBoundsWithoutFlushing(el);
++  }
++
++  #place() {
++    if (this.#found.size && !this.#frame) {
++      this.#frame = this.contentWindow.requestAnimationFrame(() => {
++        this.#frame = 0;
++        this.#draw();
++      });
++    }
++  }
++
++  #draw() {
++    const doc = this.document;
++    const win = this.contentWindow;
++    if (!doc?.documentElement || this.#stopped) {
++      return;
++    }
++    if (!this.#layer) {
++      this.#layer = doc.insertAnonymousContent();
++      // A constructed sheet: a page's own rules for styles (CSP) do not hold for it.
++      const sheet = new win.CSSStyleSheet();
++      sheet.replaceSync(STYLE);
++      this.#layer.root.adoptedStyleSheets = [sheet];
++      const marks = doc.createElement("div");
++      marks.id = "marks";
++      this.#layer.root.append(marks);
++    }
++    const marks = this.#layer.root.getElementById("marks");
++    const { scrollX, scrollY, innerWidth, innerHeight } = win;
++    for (const [el, found] of this.#found) {
++      if (!el.isConnected) {
++        this.#unmark(el);
++        continue;
++      }
++      const media = el.localName == "img" || el.localName == "video";
++      const box = this.#box(el);
++      let node = found.node;
++      const shown = box.width >= SMALLEST && box.height >= (media ? SMALLEST : 1) &&
++        box.bottom > -innerHeight && box.top < 2 * innerHeight && (!media || this.#onTop(el, box, innerWidth, innerHeight));
++      if (!shown) {
++        if (node) {
++          node.style.display = "none";
++        }
++        continue;
++      }
++      if (!node) {
++        node = found.node = doc.createElement("div");
++        node.className = `mark ${found.level} ${media ? "chip" : "line"}`;
++        if (media) {
++          node.textContent = LABELS[found.kind];
++        }
++        marks.append(node);
++      }
++      const left = media ? box.left + 6 : Math.max(0, box.left - 10);
++      const top = media ? box.bottom - 26 : box.top;
++      const css = `left:${Math.round(left + scrollX)}px;top:${Math.round(top + scrollY)}px;` +
++        (media ? (box.width < 120 ? "overflow:hidden;max-width:" + Math.round(box.width - 12) + "px" : "") : `height:${Math.round(box.height)}px`);
++      if (node.style.cssText != css && found.css != css) {
++        node.style.cssText = found.css = css;
++      }
++      node.style.display = "";
++    }
++  }
++
++  /** Whether the place of the mark shows the picture, not a menu or dialog over it. */
++  #onTop(el, box, width, height) {
++    const x = box.left + 10;
++    const y = box.bottom - 16;
++    if (x < 0 || y < 0 || x >= width || y >= height) {
++      return true; // outside the visible part: nothing to hide
++    }
++    const top = this.document.elementFromPoint(x, y);
++    return !top || top == el || top.contains(el) || !!el.closest("a, figure, picture, li, article")?.contains(top) || !!el.parentElement?.contains(top);
++  }
++
++  #count() {
++    const count = { file: 0, site: 0 };
++    for (const [el, { level }] of this.#found) {
++      if (el.isConnected) {
++        count[level]++;
++      }
++    }
++    return count;
++  }
++}
+diff --git a/browser/components/aimarks/AISites.sys.mjs b/browser/components/aimarks/AISites.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d25ddb7e2c0b0f4c31e1909f4d6edda0b36918f0
+--- /dev/null
++++ b/browser/components/aimarks/AISites.sys.mjs
+@@ -0,0 +1,45 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Sites whose pictures are made with AI (generators and their galleries). A site
++ * with both kinds of pictures does not belong here.
++ */
++const SITES = new Set([
++  "artbreeder.com", "arthub.ai", "civitai.com", "craiyon.com", "creator.nightcafe.studio", "deepai.org",
++  "dreamstudio.ai", "ideogram.ai", "leonardo.ai", "lexica.art", "mage.space", "midjourney.com", "neural.love",
++  "nightcafe.studio", "novelai.net", "openart.ai", "perchance.org", "pixai.art", "playground.com", "playgroundai.com",
++  "prompthero.com", "seaart.ai", "starryai.com", "stablediffusionweb.com", "tensor.art", "yodayo.com",
++]);
++
++function known(address) {
++  let host;
++  try {
++    host = new URL(address).hostname;
++  } catch (e) {
++    return false;
++  }
++  for (; host.includes("."); host = host.slice(host.indexOf(".") + 1)) {
++    if (SITES.has(host)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++/** Whether a picture comes from such a site, or its link leads there (also through a picture search). */
++export function isAISite(picture, link) {
++  if (known(picture) || (link && known(link))) {
++    return true;
++  }
++  if (!link) {
++    return false;
++  }
++  try {
++    const params = new URL(link).searchParams;
++    return ["imgurl", "imgrefurl", "mediaurl", "u"].some(name => params.has(name) && known(params.get(name)));
++  } catch (e) {
++    return false;
++  }
++}
+diff --git a/browser/components/aimarks/QuickSettings.sys.mjs b/browser/components/aimarks/QuickSettings.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..efa521cbb750808d5d15f2af0a222aefa170e668
+--- /dev/null
++++ b/browser/components/aimarks/QuickSettings.sys.mjs
+@@ -0,0 +1,99 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The Quick settings button in the toolbar, beside Profiles: switches for the page in
++ * view. First one: Mark AI content (AIMarksChild.sys.mjs), off until switched on.
++ * With it on, the panel counts the marks of the page in view.
++ *
++ * Loaded when the button is pressed, not at start (CustomizableWidgets.sys.mjs has
++ * the button; DesktopActorRegistry.sys.mjs has the actor, which exists only while
++ * the switch is on).
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  CustomizableUI: "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
++  PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
++});
++
++const VIEW_ID = "PanelUI-swiftlet-quick";
++const BUTTON_ID = "swiftlet-quick-button";
++const MARKS_PREF = "swiftlet.aimarks.enabled";
++
++const marking = () => Services.prefs.getBoolPref(MARKS_PREF, false);
++
++/** The marks of the page in view with all its frames: {file, site}. */
++export async function countMarks(browser) {
++  const total = { file: 0, site: 0 };
++  const all = browser.browsingContext?.getAllBrowsingContextsInSubtree() ?? [];
++  await Promise.all(all.map(async context => {
++    try {
++      const count = await context.currentWindowGlobal.getActor("AIMarks").sendQuery("Count");
++      total.file += count.file;
++      total.site += count.site;
++    } catch (e) {} // no page there, or one the marks are not for
++  }));
++  return total;
++}
++
++function makeView(doc, win) {
++  if (lazy.PanelMultiView.getViewNode(doc, VIEW_ID)) {
++    return;
++  }
++  const view = doc.createXULElement("panelview");
++  view.id = VIEW_ID;
++  view.className = "PanelUI-subView";
++  view.setAttribute("title", "Quick settings");
++  const body = doc.createXULElement("vbox");
++  body.className = "panel-subview-body swiftlet-quick-body";
++
++  const toggle = doc.createElement("moz-toggle");
++  toggle.label = "Mark AI content";
++  toggle.description = "Pictures, videos and text that say they are made with AI. No mark means: not known.";
++  toggle.addEventListener("toggle", () => {
++    Services.prefs.setBoolPref(MARKS_PREF, toggle.pressed);
++    update();
++  });
++
++  const counts = doc.createElement("dl");
++  counts.className = "swiftlet-quick-counts";
++  const numbers = {};
++  for (const [level, words] of [["file", "The file says so"], ["site", "The site says so"]]) {
++    const dt = doc.createElement("dt");
++    dt.className = `swiftlet-mark-${level}`;
++    dt.textContent = words;
++    numbers[level] = doc.createElement("dd");
++    counts.append(dt, numbers[level]);
++  }
++  body.append(toggle, counts);
++  view.append(body);
++
++  let timer = 0;
++  async function update() {
++    toggle.pressed = marking();
++    counts.hidden = !marking();
++    if (marking()) {
++      const count = await countMarks(win.gBrowser.selectedBrowser);
++      for (const level of ["file", "site"]) {
++        numbers[level].textContent = count[level];
++      }
++    }
++  }
++  view.addEventListener("ViewShowing", event => {
++    event.detail.addBlocker(update());
++    win.clearInterval(timer);
++    timer = win.setInterval(update, 1000);
++  });
++  view.addEventListener("ViewHiding", () => win.clearInterval(timer));
++  const cache = doc.getElementById("appMenu-viewCache");
++  (cache?.content ?? doc.getElementById("mainPopupSet")).append(view);
++}
++
++/** Opens the panel at the button; in the overflow menu inside that menu. */
++export async function showQuickSettings(win, event) {
++  makeView(win.document, win);
++  const inMenu = event?.target.closest("panelmultiview") ? event.target : null;
++  await win.PanelUI.showSubView(VIEW_ID, inMenu ?? lazy.CustomizableUI.getWidget(BUTTON_ID).forWindow(win).anchor, event);
++}
+diff --git a/browser/components/aimarks/jar.mn b/browser/components/aimarks/jar.mn
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c145f63ff5f5a72d1cff9ba7fa21d1965e728d5
+--- /dev/null
++++ b/browser/components/aimarks/jar.mn
+@@ -0,0 +1,6 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++browser.jar:
++    content/browser/aimarks/quick-settings.svg        (quick-settings.svg)
+diff --git a/browser/components/aimarks/moz.build b/browser/components/aimarks/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..693ba46033c663077a4697ac96452ff19e1ca202
+--- /dev/null
++++ b/browser/components/aimarks/moz.build
+@@ -0,0 +1,12 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++JAR_MANIFESTS += ["jar.mn"]
++
++MOZ_SRC_FILES += [
++    "AILabels.sys.mjs",
++    "AIMarksChild.sys.mjs",
++    "AISites.sys.mjs",
++    "QuickSettings.sys.mjs",
++]
+diff --git a/browser/components/aimarks/quick-settings.svg b/browser/components/aimarks/quick-settings.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff97d6b7c40d599c881594d171c184c72892bbd4
+--- /dev/null
++++ b/browser/components/aimarks/quick-settings.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M1.75 4.75h6.5M12.75 4.75h1.5M1.75 11.25h1.5M7.75 11.25h6.5M8.75 2.75h3.5v4h-3.5zM3.75 9.25h3.5v4h-3.5z"/>
++</svg>
+diff --git a/browser/components/customizableui/CustomizableUI.sys.mjs b/browser/components/customizableui/CustomizableUI.sys.mjs
+index 368ceb4f63a846b81596fa21714050d75a47e13f..1878962b114cc479e3deda7b320bec2cd58cba5e 100644
+--- a/browser/components/customizableui/CustomizableUI.sys.mjs
++++ b/browser/components/customizableui/CustomizableUI.sys.mjs
+@@ -379,6 +379,8 @@ var CustomizableUIInternal = {
+       "ai-control-button",
+       // Swiftlet's profiles (browser/components/firefoximport).
+       "swiftlet-profiles-button",
++      // Swiftlet's quick settings (browser/components/aimarks).
++      "swiftlet-quick-button",
+       lazy.resetPBMToolbarButtonEnabled ? "reset-pbm-toolbar-button" : null,
+       lazy.fireButtonEnabled ? "fire-button" : null,
+     ].filter(name => name);
+diff --git a/browser/components/customizableui/CustomizableWidgets.sys.mjs b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+index 2358216eec8fb12bef78f99e04740ddf599bc021..0434fce562cd37bfff2fc8dcb7673fe386761d5c 100644
+--- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
++++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+@@ -1191,6 +1191,24 @@ CustomizableWidgets.push({
+   },
+ });
+ 
++// Swiftlet's quick settings (browser/components/aimarks): only this definition
++// loads at startup; the panel loads when the button is pressed.
++CustomizableWidgets.push({
++  id: "swiftlet-quick-button",
++  label: "Quick settings",
++  tooltiptext: "Quick settings",
++  defaultArea: "nav-bar",
++  introducedInVersion: "pref",
++  onCreated(node) {
++    node.setAttribute("image", "chrome://browser/content/aimarks/quick-settings.svg");
++  },
++  onCommand(event) {
++    ChromeUtils.importESModule("moz-src:///browser/components/aimarks/QuickSettings.sys.mjs")
++      .showQuickSettings(event.target.ownerDocument.defaultView, event)
++      .catch(console.error);
++  },
++});
++
+ export function paintProfilesButton(node) {
+   let look = {};
+   const kept = Services.prefs.getStringPref(PROFILE_LOOK_PREF, "");
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index 7434a0cee8e8c5b110967c5dd14df5c9e7319ae9..d5172ecb0d31ad9ce02ecafbe91ce1e8451a6562 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -26,6 +26,7 @@ DIRS += [
+     "aboutlogins",
+     "aboutwelcome",
+     "aicontrol",
++    "aimarks",
+     "firefoximport",
+     "aiwindow",
+     "asrouter",

@@ -1209,7 +1209,7 @@
   {
    "id": "a.profiles.menu",
    "kind": "a",
-   "achievement": "Main menu, Profiles: the profiles that Firefox's own profile menu shows, by name, with picture and colours (names.json, brought up to date once for older copies; an unfinished copy not shown), the one in use marked and named in the menu item; those Firefox hides behind Show more; plain rows, no round corner, keyboard and screen-reader roles; nothing of it loaded at start and no program started when the menu opens; a click starts Swiftlet with that profile; Copy from Firefox opens about:import; Open Swiftlet with this profile makes it the main one through the start command and undoes it; the empty first profile's new tab says where the profiles are and opens the menu there",
+   "achievement": "The Profiles button beside AI control: the profiles that Firefox's own profile menu shows, by name, with picture and colours (names.json, brought up to date once for older copies; an unfinished copy not shown), the one in use marked and named by the button, which has its picture; those Firefox hides behind Show more; plain rows, no round corner, keyboard and screen-reader roles; nothing of it loaded at start and no program started when the list opens; a click starts Swiftlet with that profile; Copy from Firefox opens about:import; Open Swiftlet with this profile makes it the main one through the start command and undoes it; the empty first profile's new tab says where the profiles are and opens the list",
    "change": "profiles (and tools/pack/move.py names.json)",
    "steps": [
     {
@@ -1289,6 +1289,40 @@
     }
    ],
    "provesLoss": "official 162.0.2: all 23 checks it reaches fail (Settings, Add-ons, Passwords, Troubleshooting, about:config), then it stops at about:import, which it lacks; exit 1 (28 Dec 2026)"
+  },
+  {
+   "id": "a.quicksettings.marks",
+   "kind": "a",
+   "achievement": "Quick settings right after Profiles, Mark AI content off and nothing of it loaded until switched on; pictures and videos whose own file says AI, and pictures and text the site says are AI, get a small mark the page cannot see; camera pictures, look-alike words and plain files get none; the site is asked for nothing more; marks follow scrolling, swapped and later pictures, frames, back and forward, and are gone when switched off",
+   "change": "quicksettings",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/quicksettings/test_quicksettings.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "not run on the build without the change (it has no such button, so the first check cannot pass)"
+  },
+  {
+   "id": "a.seltab.look",
+   "kind": "a",
+   "achievement": "The selected tab stands out from the tab strip in light and dark: own lighter background, a coloured line on its top edge, quieter but readable names on the other tabs",
+   "change": "seltab",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/light/test_tabs.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": ""
   }
  ]
 }

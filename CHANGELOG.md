@@ -4,6 +4,10 @@
 
 - The Profiles list has its own button beside AI control, with the picture of the profile you are in. Its row
   in the main menu is gone. A toolbar you arranged yourself gets the button once; take it off with a right-click.
+- **Quick settings**, a new button beside it. Its first switch is **Mark AI content**, off until you switch it
+  on: small marks on pictures, videos and text that say they are made with AI. Purple: the file itself says so.
+  Orange: the site says so. No guesses, nothing is sent, and no mark means "not known".
+- The **selected tab** is easy to see, above all in dark mode, where it was darker than the bar below it.
 
 ## 0.4.0
 

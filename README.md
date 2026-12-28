@@ -28,6 +28,13 @@ instead of a picture, and how long it is. Press F12 and choose **AI view**, or r
 
 ![AI view beside a shop page: the same page as plain text, 81 words, 6 links, 564 bytes](docs/images/ai-view.png)
 
+### See what is made with AI
+
+Small marks on pictures, videos and text that say they are made with AI. Off until you switch it on
+under **Quick settings**, beside the Profiles button.
+
+![A page with small AI marks on pictures and a video, a thin line beside text written with AI, and the Quick settings panel with the switch and the numbers](docs/images/ai-marks.png)
+
 ### Check a site: Site check
 
 What is broken, what to improve and how, by topic: search engines, AI answers, speed, accessibility,
@@ -396,6 +403,26 @@ names and versions of the JavaScript libraries it found to osv.dev, and nothing 
 
 It gives no score, it does not attack the site, and "nothing found" does not prove that a site is
 safe or accessible. It is not Lighthouse, which needs Chrome; layout shifts are not measured.
+
+## Mark AI content
+
+Switch it on under **Quick settings** (the button with the two sliders). It then marks:
+
+- **Purple: the file says so.** The picture or video carries a label: Content Credentials (C2PA),
+  the IPTC "digital source type", or the settings some picture generators write into their files.
+  "Edited with AI" means that only a part was made with AI.
+- **Orange: the site says so.** The page declares it (`ai-disclosure`, or `digitalSourceType` in its
+  schema.org data), or the picture belongs to a site known for AI pictures. Text gets a thin line at
+  its side.
+
+**No mark means "not known", not "made by a person".** Labels get lost in screenshots, conversions
+and on many social sites, some generators write none, and few sites declare AI text today. Swiftlet
+reads the label but does not check its signature, so a label can also be wrong. It does not guess
+from how something looks or reads: such guesses are too often wrong.
+
+Everything happens on your computer. Files are read from the copy the browser has already loaded;
+nothing is sent and nothing is loaded again. The page cannot see the marks. Switched off, nothing of
+it is loaded. Pictures smaller than 64 pixels are skipped, and so are streamed videos (most video sites).
 
 ## What it still contacts
 

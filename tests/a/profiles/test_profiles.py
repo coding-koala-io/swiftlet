@@ -518,8 +518,8 @@ await until(() => b0.hasAttribute("own-picture"), 10000);
 return [b0.previousElementSibling?.id, b0.nextElementSibling?.id, b0.getAttribute("image").split("/").pop(), b0.style.getPropertyValue("--picture-back"), b0.getAttribute("tooltiptext")];
 """.replace("ITEM", ITEM))
         check("in a copy whose toolbar an earlier Swiftlet saved: the button is right after AI control and has the copy's picture and colour",
-              r == ["ai-control-button", "history-panelmenu", "16_briefcase.svg", "rgb(0, 31, 43)", "Profiles: Work"]
-              or r == ["ai-control-button", "history-panelmenu", "16_briefcase.svg", "rgb(0,31,43)", "Profiles: Work"], r)
+              r == ["ai-control-button", "swiftlet-quick-button", "16_briefcase.svg", "rgb(0, 31, 43)", "Profiles: Work"]
+              or r == ["ai-control-button", "swiftlet-quick-button", "16_briefcase.svg", "rgb(0,31,43)", "Profiles: Work"], r)
         r = js(cw, r"""
 const o = await openProfiles();
 if (o !== true) return { error: o };

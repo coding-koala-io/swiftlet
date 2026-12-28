@@ -1333,5 +1333,41 @@
    "a.sitecheck.browser",
    "a.ai.menu"
   ]
+ },
+ {
+  "name": "quicksettings",
+  "dir": "patches/40-quicksettings",
+  "sha256": "afa0527434aa45bc10c4f196dbf30a6de032d38e768e87d6c068d99046af3ff2",
+  "came_from": "quicksettings (Quick settings and Mark AI content, 29 Dec 2026)",
+  "group": "ai",
+  "purpose": "A Quick settings button right after Profiles. Its first switch, Mark AI content (off until switched on), marks pictures, videos and text that say they are made with AI: purple when the file itself says so (Content Credentials, IPTC digital source type, generator settings; read from the browser's own copy, never from the net), orange when the page says so (ai-disclosure, schema.org digitalSourceType) or the picture belongs to a site for AI pictures. The panel counts them. No guesses from how something looks or reads",
+  "achieves": "A person sees what is made with AI in small marks over the page that the page cannot see; switched off, nothing of it is loaded",
+  "tests": [
+   "a.quicksettings.marks",
+   "a.profiles.menu"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 09:52"
+   }
+  ]
+ },
+ {
+  "name": "seltab",
+  "dir": "patches/41-seltab",
+  "sha256": "2470a4ab681171926a185d66a8626718bd42b6eb089fcb75d280179c8b63773e",
+  "came_from": "seltab (clearer selected tab, 29 Dec 2026)",
+  "group": "light",
+  "purpose": "The selected tab is plain to see in light and dark: its own background (dark mode had it darker than the toolbar), a 2 px line in Swiftlet's colour on its top edge, a slightly darker strip in light mode, quieter names on the other tabs. CSS only",
+  "achieves": "A glance is enough to see which tab is selected",
+  "tests": [
+   "a.seltab.look",
+   "a.light.look"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 10:02"
+   }
+  ]
  }
 ]

@@ -1,0 +1,28 @@
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index f0171dbbc35cb6dc0646ca760b386c6b4d77295e..d91a6dcd643a3f09283745abdb7d81b2178581d0 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -446,3 +446,23 @@ menuitem[badge]::after {
+     font-variant-numeric: tabular-nums;
+   }
+ }
++
++/* The selected tab is plain to see: its own background, a line in Swiftlet's colour on its
++   top edge, and quieter names on the other tabs (still well readable). */
++@media not (forced-colors) {
++  :root:not([lwtheme], [privatebrowsingmode], [mini-window]) {
++    --toolbox-background-color: light-dark(#e3e6e9, #1b1c1e);
++    --toolbox-background-color-inactive: light-dark(#eceef0, #202123);
++    --tab-background-color-selected: light-dark(#ffffff, #484c53);
++  }
++
++  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab {
++    &[selected] > .tab-stack > .tab-background {
++      background: var(--tab-background-color-selected);
++      box-shadow: inset 0 2px var(--color-accent-primary);
++    }
++    &:not([selected], [multiselected], :hover) .tab-label {
++      color: color-mix(in srgb, currentColor 75%, transparent);
++    }
++  }
++}
