@@ -204,16 +204,19 @@ Swiftlet now has:
   changes it);
 - your profile (bookmarks, history, settings, passwords) in `%LOCALAPPDATA%\Swiftlet profile`.
   Only you, SYSTEM and Administrators can open it;
-- a "Swiftlet" shortcut on your desktop and in your Start menu.
+- a "Swiftlet" shortcut on your desktop and in your Start menu;
+- its entry under Settings > Apps > Installed apps, with Uninstall.
 
-No administrator rights, and it is not made your default browser. Mozilla's program notes a few
-start times for its folder in your own part of the Windows registry; uninstalling removes them.
+No administrator rights. It does not make itself your default browser. To choose it: Swiftlet's
+Settings > General > Make default opens Windows' own page, where you pick Swiftlet.
+The entries for this are in your own part of the Windows registry, where Mozilla's program also
+notes a few start times for its folder; uninstalling removes them all.
 Options: `-Target "<folder>"` for another folder, `-Firefox "<folder>"` if Firefox is elsewhere,
 `-Python "<folder of python.exe>"`, `-NoShortcuts`. `-Help` lists them all. Installing again
 keeps your profile.
 
-**Windows may warn** that the scripts or `swiftlet-agent.exe` (the AI helper) are from an
-unknown publisher. They are not signed. Mozilla's own files keep Mozilla's signature.
+**Windows may warn** that the scripts, `swiftlet.exe` or `swiftlet-agent.exe` (the AI helper) are
+from an unknown publisher. They are not signed. Mozilla's own files keep Mozilla's signature.
 
 ## Install on Linux
 
@@ -293,7 +296,7 @@ Swiftlet does not update itself. Mozilla's updates for your normal Firefox do no
 
 ## Uninstall
 
-- Windows, from your own PowerShell window:
+- Windows: Settings > Apps > Installed apps > Swiftlet > Uninstall, or from your own PowerShell window:
 
       powershell -NoProfile -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\Swiftlet\uninstall.ps1"
 
@@ -445,13 +448,15 @@ checks, and Firefox's own app update (Swiftlet updates by hand, see Update).
 - **Not made by, affiliated with or endorsed by Mozilla.**
 - **No automatic updates.** You update by hand (see Update). Until you install the Swiftlet
   release for a new Firefox version, you do not get that version's security fixes.
-- **Unsigned programs.** The scripts and the AI helper are not signed, so Windows may warn.
+- **Unsigned programs.** The scripts, the AI helper and `swiftlet.exe` are not signed, so Windows may warn.
 - **Video on Linux:** H.264 video (most video sites) plays only if your system has the ffmpeg
   libraries. Swiftlet does not fetch Mozilla's OpenH264 plug-in by itself. DRM video (some
   streaming sites) is off on Linux, as in official Firefox of the same build.
-- **Windows: Task Manager and file Properties still say Firefox**, because Mozilla's program
-  files are not changed. Shortcuts carry Swiftlet's icon. For the same reason Mozilla's program
-  makes folders and registry entries under its own name (`Mozilla\Firefox`).
+- **Windows: `swiftlet.exe` is a copy of Mozilla's `firefox.exe`** with Swiftlet's name and picture, so that
+  Task Manager and the taskbar say Swiftlet. The installer makes it on your PC; the program code in it is
+  unchanged. The copy cannot carry Mozilla's signature. Mozilla's own signed file stays beside it, and
+  Swiftlet uses that one (with the name Firefox) where Windows does not let the copy run.
+- **Folders and registry entries named `Mozilla\Firefox`** are still made by Mozilla's program.
 - **Tabs sleep.** A sleeping tab reloads when shown; a form you had half filled in may be lost if
   the site does not keep it.
 

@@ -7,9 +7,10 @@ Install Swiftlet: it is BUILT on this PC from your installed official Firefox
 (nothing of Mozilla's is in this download) into one new folder of its own,
 which this Windows user can read and run but not change, and its profile in a
 second new folder that only this user, SYSTEM and Administrators can open.
-No administrator rights, not made the default browser. This script writes nothing
-to the registry; Mozilla's program itself notes start times of its folder under
-HKCU\Software\Mozilla\Firefox at every start, and uninstall.ps1 removes those.
+No administrator rights. It tells Windows about <NAME> in this user's part of the
+registry (listed below), so that <NAME> is under Installed apps and can be chosen as the
+default browser; it never makes itself the default. Mozilla's program itself notes start
+times of its folder under HKCU\Software\Mozilla\Firefox. uninstall.ps1 removes all of it.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
       [-Target "%LOCALAPPDATA%\<NAME>"] [-ProfileDir "<Target> profile"]
@@ -35,12 +36,14 @@ then removes the folders it made, a reinstall keeps the old Swiftlet):
   4. builds Swiftlet into -Target\firefox (package\make.py): our changes are
      applied to the files of your Firefox, every Mozilla file stays byte for
      byte as it is, then one headless start check;
-  5. sets the permissions below and makes the shortcuts.
+  5. sets the permissions below, makes the shortcuts and the Windows entries.
 -AdListFrom is for tests only: the ad lists are taken from a local stand-in
 server (http://127.0.0.1:PORT/<name>) instead of their public addresses.
 
 What goes into -Target (everything needed to start, update and uninstall):
-  firefox\              the built Swiftlet, with swiftlet-agent.exe
+  firefox\              the built Swiftlet, with swiftlet-agent.exe and swiftlet.exe
+                        (Mozilla's firefox.exe with <NAME>'s name and picture, for Task
+                        Manager and the taskbar; package\ownexe.py)
   <NAME>.cmd            starts it with the profile in -ProfileDir; passes on
                         an address or file given to it
   <NAME> update.cmd     refreshes the ad list and rebuilds Swiftlet when the
@@ -59,6 +62,7 @@ What goes into -Target (everything needed to start, update and uninstall):
   profile-folder.txt    the profile folder, read by the start and update scripts
   firefox-folder.txt    the official Firefox folder, read by the start and update scripts
   shortcuts.txt         the shortcuts this script made, read by uninstall.ps1
+  windows-id.txt        the id of this install's Windows entries
   installed-by-install.ps1.txt
                         this user's security id; marks the folder as made by
                         this script and lets the update script open and close
@@ -78,6 +82,18 @@ Run it from your own PowerShell window, not from inside an app that runs in
 a Windows app package: Windows gives such apps a private copy of new files
 under %APPDATA%, where the Start menu lives, so the Start menu shortcut would
 be invisible to Windows. The script warns when it sees that this happened.
+
+Windows entries (all under HKCU\Software; ID = "<NAME>-" + 16 digits made from -Target):
+  Microsoft\Windows\CurrentVersion\Uninstall\ID   Installed apps: name, icon, version, size,
+                        and Uninstall, which runs uninstall.ps1
+  Clients\StartMenuInternet\ID, RegisteredApplications "ID"
+                        <NAME> in Windows' Default apps list, as a web browser
+  Classes\<NAME>URL-..., <NAME>HTML-..., <NAME>PDF-...
+                        what a link, web file or PDF opens once you chose <NAME> for it:
+                        package\open.py, which passes one address or file to <NAME>
+  Classes\.htm (.html, .xhtml, .shtml, .svg, .webp, .pdf)\OpenWithProgids
+                        <NAME> in "Open with"; what opens these files now stays as it is
+-RegistryRoot names another key for them (tests: Software\SwiftletTest-...).
 
 Permissions of -Target (inheritance from the parent folder is off):
   SYSTEM: full control. Administrators: full control.
@@ -133,6 +149,7 @@ param(
   [string] $DesktopDir = "",
   [string] $StartMenuDir = "",
   [switch] $NoShortcuts,
+  [string] $RegistryRoot = "Software",
   [switch] $Help
 )
 $ErrorActionPreference = "Stop"
@@ -152,9 +169,12 @@ $LINK = "$NAME.lnk"
 # either are one taskbar button with the Swiftlet icon that starts <NAME>.cmd.
 $TASKBAR_ID = ($NAME -replace '[^A-Za-z0-9]', '') + ".Browser"
 $UNINSTALL = "uninstall.ps1"
+$ID_FILE = "windows-id.txt"
+$HOMEPAGE = "https://github.com/coding-koala-io/swiftlet"
+$OPENS = @(".htm", ".html", ".xhtml", ".shtml", ".svg", ".webp", ".pdf")
 
 if ($Help) {
-  Write-Host "Install $NAME (no administrator rights, no registry changes):"
+  Write-Host "Install $NAME (no administrator rights; not made the default browser):"
   Write-Host "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
   Write-Host "      [-Target `"$DEFAULT_TARGET`"] [-ProfileDir `"$DEFAULT_TARGET profile`"]"
   Write-Host "      [-Firefox `"C:\Program Files\Mozilla Firefox`"] [-Python <folder of python.exe>]"
@@ -164,6 +184,7 @@ if ($Help) {
   Write-Host "remove with `"<Target>\$UNINSTALL`" (keeps the profile unless -RemoveProfile)."
   exit 0
 }
+if ($RegistryRoot -notmatch '^Software(\\SwiftletTest-[A-Za-z0-9]+)?$') { Write-Host "STOPPED: -RegistryRoot is for tests only (Software\SwiftletTest-...)."; exit 1 }
 if (-not $Target) { $Target = $DEFAULT_TARGET }
 if (-not $ProfileDir) { $ProfileDir = "$Target profile" }
 
@@ -332,6 +353,80 @@ public static class SwiftletLinkProps {
   [SwiftletLinkProps]::SetAppId($lnk, $id)
 }
 
+# Tells Windows about this install, for this user only (the list is in the text at the top).
+function Set-RegistryKey([string] $path, [hashtable] $values) {
+  $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$RegistryRoot\$path")
+  try {
+    foreach ($n in $values.Keys) {
+      if ($values[$n] -is [int]) { $key.SetValue($n, $values[$n], [Microsoft.Win32.RegistryValueKind]::DWord) }
+      else { $key.SetValue($n, [string]$values[$n], [Microsoft.Win32.RegistryValueKind]::String) }
+    }
+  } finally { $key.Close() }
+}
+
+# Whether Windows itself sees a key: an app from the Store (and what it starts) can have a
+# private copy of the registry; Windows' own service answers from the real one.
+function Test-WindowsSees([string] $path) {
+  try {
+    $users = [uint32]2147483651
+    $answer = Invoke-CimMethod -Namespace root/cimv2 -ClassName StdRegProv -MethodName EnumKey -Arguments @{ hDefKey = $users; sSubKeyName = "$($me.Value)\$path" }
+    return $answer.ReturnValue -eq 0
+  } catch { return $true }
+}
+
+function Add-WindowsEntries([string] $version) {
+  $id = "$NAME-$WINDOWS_ID"
+  $icon = (Join-Path $Target $ICON) + ",0"
+  $open = "`"" + (Join-Path $Target "python\pythonw.exe") + "`" -I -S -B `"" + (Join-Path $Target "package\open.py") + "`""
+  $about = "A fast, light web browser built from Mozilla Firefox."
+  $classes = @{ URL = "$NAME web address"; HTML = "$NAME web page"; PDF = "$NAME PDF file" }
+  foreach ($kind in $classes.Keys) {
+    $c = "Classes\$NAME$kind-$WINDOWS_ID"
+    $v = @{ "" = $classes[$kind]; "FriendlyTypeName" = $classes[$kind] }
+    if ($kind -eq "URL") { $v["URL Protocol"] = ""; $v["EditFlags"] = 2 }
+    Set-RegistryKey $c $v
+    Set-RegistryKey "$c\Application" @{ ApplicationName = $NAME; ApplicationDescription = $about; ApplicationIcon = $icon; AppUserModelID = $TASKBAR_ID }
+    Set-RegistryKey "$c\DefaultIcon" @{ "" = $icon }
+    Set-RegistryKey "$c\shell\open" @{ FriendlyAppName = $NAME }
+    Set-RegistryKey "$c\shell\open\command" @{ "" = "$open `"%1`"" }
+  }
+  $client = "Clients\StartMenuInternet\$id"
+  Set-RegistryKey $client @{ "" = $NAME }
+  Set-RegistryKey "$client\DefaultIcon" @{ "" = $icon }
+  Set-RegistryKey "$client\shell\open\command" @{ "" = $open }
+  Set-RegistryKey "$client\Capabilities" @{ ApplicationName = $NAME; ApplicationDescription = $about; ApplicationIcon = $icon }
+  Set-RegistryKey "$client\Capabilities\StartMenu" @{ StartMenuInternet = $id }
+  Set-RegistryKey "$client\Capabilities\URLAssociations" @{ http = "${NAME}URL-$WINDOWS_ID"; https = "${NAME}URL-$WINDOWS_ID" }
+  $files = @{}
+  foreach ($ext in $OPENS) {
+    $files[$ext] = $(if ($ext -eq ".pdf") { "${NAME}PDF-$WINDOWS_ID" } else { "${NAME}HTML-$WINDOWS_ID" })
+    Set-RegistryKey "Classes\$ext\OpenWithProgids" @{ $files[$ext] = "" }
+  }
+  Set-RegistryKey "$client\Capabilities\FileAssociations" $files
+  Set-RegistryKey "RegisteredApplications" @{ $id = "$RegistryRoot\$client\Capabilities" }
+
+  $size = (Get-ChildItem -LiteralPath $Target -Recurse -Force -File | Measure-Object -Property Length -Sum).Sum
+  $remove = "`"" + (Join-Path $system32 "WindowsPowerShell\v1.0\powershell.exe") + "`" -NoProfile -ExecutionPolicy Bypass -File `"" + (Join-Path $Target $UNINSTALL) + "`""
+  Set-RegistryKey "Microsoft\Windows\CurrentVersion\Uninstall\$id" @{
+    DisplayName = $NAME; DisplayVersion = $version; DisplayIcon = $icon; Publisher = "$NAME project"
+    InstallLocation = $Target; InstallDate = (Get-Date).ToString("yyyyMMdd"); EstimatedSize = [int]($size / 1024)
+    URLInfoAbout = $HOMEPAGE; UninstallString = "$remove -Ask"; QuietUninstallString = $remove; NoModify = 1; NoRepair = 1
+  }
+  # Windows reads its lists again (not for a test key).
+  if ($RegistryRoot -eq "Software") {
+    $env:LIB = $null
+    Add-Type -Namespace Swiftlet -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int id, int flags, System.IntPtr a, System.IntPtr b);'
+    [Swiftlet.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    if (-not (Test-WindowsSees "$RegistryRoot\$client")) {
+      Write-Host "WARNING: this window belongs to an app that Windows gives a private copy of the registry, so"
+      Write-Host "         Installed apps and Default apps will not show $NAME. Run this installer again from"
+      Write-Host "         your own PowerShell window (Start menu > Windows PowerShell)."
+      return
+    }
+  }
+  Write-Host "Windows lists $NAME under Installed apps, and under Default apps as a web browser you can choose."
+}
+
 # Rights icacls gives for (OI)(CI)RX and (OI)(CI)M, as Windows stores them.
 $RX = [System.Security.AccessControl.FileSystemRights]"ReadAndExecute, Synchronize"
 $MODIFY = [System.Security.AccessControl.FileSystemRights]"Modify, Synchronize"
@@ -339,7 +434,7 @@ $FULL = [System.Security.AccessControl.FileSystemRights]::FullControl
 
 # ------------------------------------------------------------------ checks
 $Source = Get-FullPath $Source
-foreach ($f in @($START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "package\move.py", "package\move.ps1", "package\make.py", "package\adlist.py", "package\package.json", "package\clear-startup-cache.ps1")) {
+foreach ($f in @($START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "package\move.py", "package\move.ps1", "package\make.py", "package\adlist.py", "package\package.json", "package\clear-startup-cache.ps1", "package\ownexe.py", "package\open.py")) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source $f))) { Stop-Install "$Source\$f is missing; unpack the whole release again." }
 }
 # 1. The Firefox version first: this release is made for exactly one version.
@@ -423,6 +518,9 @@ if (-not $NoShortcuts) {
   }
 }
 $startCmd = Join-Path $Target $START_CMD
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Target.ToLowerInvariant()))
+$WINDOWS_ID = [BitConverter]::ToString($digest, 0, 8).Replace("-", "")
 $links = @()
 foreach ($d in $linkDirs) {
   $lnk = Join-Path $d $LINK
@@ -479,7 +577,7 @@ try {
     $opened = $true
     Set-Content -LiteralPath (Join-Path $Target $OPEN_MARK) -Value "open" -Encoding ascii
     foreach ($old in @("python", "package", "work", $START_CMD, $UPDATE_CMD, $MOVE_CMD, $UNINSTALL, $ICON, "shortcuts.txt",
-                       "profile-folder.txt", "firefox-folder.txt")) {
+                       "profile-folder.txt", "firefox-folder.txt", $ID_FILE)) {
       $p = Join-Path $Target $old
       if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
     }
@@ -510,6 +608,7 @@ try {
   Set-Content -LiteralPath (Join-Path $Target "profile-folder.txt") -Value $ProfileDir -Encoding ascii -NoNewline
   Set-Content -LiteralPath (Join-Path $Target "firefox-folder.txt") -Value $Firefox -Encoding ascii -NoNewline
   Set-Content -LiteralPath (Join-Path $Target "shortcuts.txt") -Value $links -Encoding ascii
+  Set-Content -LiteralPath (Join-Path $Target $ID_FILE) -Value $WINDOWS_ID -Encoding ascii -NoNewline
   Set-Content -LiteralPath (Join-Path $Target $MARKER) -Value $me.Value -Encoding ascii
   # 3. The ad list, from the public lists (or the local test server of -AdListFrom).
   Write-Host ""
@@ -591,10 +690,16 @@ foreach ($lnk in $links) {
   }
 }
 
+# ------------------------------------------------------------------ Windows
+try {
+  $package = Get-Content -LiteralPath (Join-Path $Target "package\package.json") -Raw | ConvertFrom-Json
+  Add-WindowsEntries $(if ($package.PSObject.Properties["release"]) { $package.release } else { $have })
+} catch { Write-Host "WARNING: Windows does not list $NAME under Installed apps or Default apps: $_" }
+
 Write-Host "OK: $NAME is installed in $Target (you can run it but not change it; only an update changes it). Profile: $ProfileDir."
 Write-Host "Start $NAME with `"$startCmd`"$(if ($links) { ' or the ' + $NAME + ' shortcut' }). Update it with `"$(Join-Path $Target $UPDATE_CMD)`"."
 Write-Host "Copy your Firefox profiles into it with `"$(Join-Path $Target $MOVE_CMD)`"."
-Write-Host "Remove it with `"$(Join-Path $Target $UNINSTALL)`" (keeps the profile unless -RemoveProfile)."
+Write-Host "Remove it under Settings > Apps, or with `"$(Join-Path $Target $UNINSTALL)`" (keeps the profile unless -RemoveProfile)."
 Write-Host "AI apps (Claude Code, Codex, Antigravity) control $NAME through $Target\firefox\swiftlet-agent.exe;"
 Write-Host "connect each one to that file again (README.md says how)."
 exit 0

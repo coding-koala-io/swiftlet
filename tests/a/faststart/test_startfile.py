@@ -41,6 +41,7 @@ def check(name, ok, info=""):
     print(("PASS " if ok else "FAIL ") + name + ("" if ok or not info else f"  [{str(info)[:400]}]"))
 
 
+OWN = 'start "" "%HERE%firefox\\swiftlet.exe" -profile "%PROFILE_DIR%"%ARGS% && exit /b 0'
 START = 'start "" "%HERE%firefox\\firefox.exe" -profile "%PROFILE_DIR%"%ARGS%'
 INI = "[App]\r\nVendor=Mozilla\r\nName=Firefox\r\nVersion={v}\r\nBuildID=20261218144139\r\n[Gecko]\r\nMinVersion={v}\r\nMaxVersion={v}\r\n"
 
@@ -91,9 +92,11 @@ def windows():
         target, official, prof = tmp / "Swiftlet", tmp / "official", tmp / "Swiftlet profile"
         (target / "firefox").mkdir(parents=True); official.mkdir(); prof.mkdir()
         text = (PACK / "win/Swiftlet.cmd").read_bytes().decode()
-        check("(the start file has the line the probe replaces)", START in text)
+        check("(the start file has the lines the probe replaces)", OWN in text and START in text)
         cmd = target / "Swiftlet.cmd"
-        cmd.write_bytes(text.replace(START, "echo PROFILE=%PROFILE_DIR%& echo ARGS=%ARGS%").encode())
+        show = "echo PROFILE=%PROFILE_DIR%& echo ARGS=%ARGS%"
+        cmd.write_bytes(text.replace(OWN, show + "& exit /b 0").replace(START, "echo MOZILLA& " + show).encode())
+        (target / "firefox/swiftlet.exe").write_bytes(b"")
         (target / "firefox/application.ini").write_bytes(INI.format(v="162.0.2").encode())
         (official / "application.ini").write_bytes(INI.format(v="162.0.2").encode())
         (target / "profile-folder.txt").write_text(str(prof), encoding="ascii")

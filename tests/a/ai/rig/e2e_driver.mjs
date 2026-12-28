@@ -14,7 +14,7 @@ import path from "node:path";
 const SCRATCH = path.join(process.env.FFP_WORK, "tests", "run");
 const PROFILE = path.join(SCRATCH, "profile-e2e");
 const OUT = path.join(SCRATCH, "result-e2e");
-const FIREFOX = process.env.FFP_RIG_FIREFOX + (process.platform == "win32" ? "/firefox.exe" : "/firefox");
+const FIREFOX = process.env.FFP_RIG_FIREFOX + (process.platform != "win32" ? "/firefox" : fs.existsSync(process.env.FFP_RIG_FIREFOX + "/swiftlet.exe") ? "/swiftlet.exe" : "/firefox.exe");
 const HELPER = process.env.FFP_HELPER;
 const EMPTY_INI = path.join(SCRATCH, "empty-profiles.ini");
 const MODERN = "2026-07-28";

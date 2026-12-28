@@ -304,6 +304,36 @@ def step(f, body, *extra, timeout=90):
     return r
 
 
+DEFAULT_ROW = r"""const cb = arguments[arguments.length - 1]; (async () => {
+  const { ShellService } = ChromeUtils.importESModule("moz-src:///browser/components/shell/ShellService.sys.mjs");
+  if (Services.appinfo.OS != "WINNT") return {};
+  const tab = gBrowser.addTrustedTab("about:preferences", { inBackground: false });
+  const until = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); return f(); };
+  const d = () => tab.linkedBrowser.contentDocument;
+  const out = { row: !!await until(() => d()?.getElementById("isNotDefaultPane")?.checkVisibility()) };
+  out.button = !!await until(() => d().getElementById("setDefaultButton")?.checkVisibility());
+  out.opened = []; out.wrote = 0;
+  const address = ShellService.defaultAppsAddress, user = ShellService.setAsDefaultUserChoice;
+  ShellService.setAsDefaultUserChoice = async () => { out.wrote++; };
+  // the address is noted, and Windows' page is not opened on this PC
+  ShellService.defaultAppsAddress = async () => { out.opened.push(await address.call(ShellService)); return new Promise(() => {}); };
+  d().getElementById("setDefaultButton").click();
+  await until(() => out.opened.length);
+  ShellService.defaultAppsAddress = address; ShellService.setAsDefaultUserChoice = user;
+  out.box = !!d().getElementById("alwaysCheckDefault");
+  gBrowser.removeTab(tab);
+  // Windows' answer replaced: links open with an entry of this install, then of another one
+  const real = ShellService.shellService, read = ShellService._readUserKey;
+  const set = v => Object.defineProperty(ShellService, "shellService", { value: v, configurable: true, writable: true });
+  const ask = async () => [ShellService.isDefaultBrowser(false, false), await ShellService.isDefaultBrowserAsync(false, false)];
+  const own = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent.path;
+  set({ queryCurrentDefaultHandlerFor: () => "SwiftletURL-0123456789ABCDEF", isDefaultBrowser: () => false, isDefaultBrowserAsync: async () => false });
+  ShellService._readUserKey = () => `"${own}\\python\\pythonw.exe" -I "%1"`; out.known = await ask();
+  ShellService._readUserKey = () => `"C:\\Other\\python\\pythonw.exe" -I "%1"`; out.other = await ask();
+  ShellService._readUserKey = read; set(real); out.after = ShellService.shellService === real;
+  return out;
+})().then(cb, e => cb("ERR " + e + e.stack));"""
+
 # ------------------------------------------------------------------ archives
 jars = {a: JarReader(str(exe.parent / a)) for a in ("omni.ja", "browser/omni.ja")}
 perms = jars["browser/omni.ja"]["defaults/permissions"].read().decode()
@@ -393,6 +423,11 @@ with tempfile.TemporaryDirectory(prefix="leftovers-", ignore_cleanup_errors=True
 
         r = step(f, ACCOUNT)
         pr = r.get("promos") or {}
+        row = f.chrome(DEFAULT_ROW, asynchronous=True, timeout=40)
+        check("Settings: one plain row \"not your default browser\" with a button that opens Windows' own page and sets "
+              "nothing itself; no \"always check\" box; Swiftlet as Windows' default is recognised, another install is not",
+              os.name != "nt" or row == {"row": True, "button": True, "opened": ["ms-settings:defaultapps"], "wrote": 0, "box": False,
+                                       "known": [True, True], "other": [False, False], "after": True}, row)
         check("signed-in account menu: no Monitor, Relay, VPN or phone promotion",
               r.get("viewShown") and pr and all(v != "visible" for v in pr.values()), {"view": r.get("viewShown"), **pr})
         check("account menu help (device missing, send tab help and promotion) opens the project page",

@@ -16,7 +16,7 @@ import path from "node:path";
 const SCRATCH = path.join(process.env.FFP_WORK, "tests", "run");
 const PROFILE = path.join(SCRATCH, "profile-e2e-setup");
 const OUT = path.join(SCRATCH, "result-e2e-setup.json");
-const FIREFOX = process.env.FFP_RIG_FIREFOX + (process.platform == "win32" ? "/firefox.exe" : "/firefox");
+const FIREFOX = process.env.FFP_RIG_FIREFOX + (process.platform != "win32" ? "/firefox" : fs.existsSync(process.env.FFP_RIG_FIREFOX + "/swiftlet.exe") ? "/swiftlet.exe" : "/firefox.exe");
 // The helper reads profiles.ini under APPDATA; give it an empty folder so it
 // never opens the computer's real one.
 const FAKE_APPDATA = path.join(SCRATCH, "empty-appdata");

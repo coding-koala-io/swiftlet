@@ -517,18 +517,42 @@ def verify_omni(key, official, path, replace, add, drop, entries_gone=()):
         "removed": len(drop)}
 
 
+def add_own_exe(root):
+    """swiftlet.exe: firefox.exe with our name and picture (ownexe.py says why). Without it
+    (a virus scanner holds the new file, say) the start file uses firefox.exe."""
+    import ownexe
+    ico = next((root / "browser/chrome/icons/default").glob("*.ico"), None)
+    if make.PLATFORM != "win" or not ico:
+        return
+    version = make.ini(root / "application.ini")["App"]["Version"]
+    for left in (2, 1, 0):
+        try:
+            ownexe.make(root / "firefox.exe", root / make.OWN_EXE, ico, "Swiftlet", version)
+            break
+        except OSError as e:
+            if not left:
+                report["ownExe"] = f"not made: {e}"
+                print(f"WARNING: {make.OWN_EXE} could not be made ({e}); Windows will show the name Firefox")
+                return
+            time.sleep(2)
+    # the same program: every part but the pictures and texts (.rsrc) is Mozilla's, byte for byte
+    a, b = (ownexe.sections(root / n) for n in ("firefox.exe", make.OWN_EXE))
+    make.check(f"{make.OWN_EXE} is firefox.exe with only name, version text and pictures changed",
+               a == b and len(a) > 3, f"{sorted(a)}")
+
+
 def verify_files(root, helper, lo_files, loose=None):
     loose = loose or {}
     off, cpy = make.all_files(OFFICIAL), make.all_files(root)
     expected = {r for r in off if not make.left_out(r) and r not in lo_files}
-    ours = {"omni.ja", "browser/omni.ja", "distribution/policies.json", make.HELPER_NAME} | set(loose)
+    ours = {"omni.ja", "browser/omni.ja", "distribution/policies.json", make.HELPER_NAME, make.OWN_EXE} | set(loose)
     if loose:
         bad = [r for r, (data, _) in loose.items() if r not in cpy or cpy[r].read_bytes() != data]
         make.check(f"loose files of changes added, byte-equal to the change ({len(loose)})", not bad, str(bad[:5]))
     missing = sorted(expected - set(cpy))
     extra = sorted(set(cpy) - expected - ours)
     make.check("every official file is there except the ones left out", not missing, str(missing[:5]))
-    make.check("no files beyond omni.ja, policies.json, swiftlet-agent.exe"
+    make.check("no files beyond omni.ja, policies.json, swiftlet-agent.exe, swiftlet.exe"
                + (" and the loose files of changes" if loose else ""), not extra, str(extra[:5]))
     make.check("left-out files are not there", not any(f in cpy for f in lo_files if f not in loose), str(lo_files))
     # policies.json is ours (checked below), also when the official folder already has one
@@ -627,7 +651,9 @@ def take_slot(need=12):
         time.sleep(3)
 
 
-def start_check(root):
+def start_check(root, exe):
+    """One headless start with a picture of a page. For swiftlet.exe the answer is returned,
+    for Mozilla's own program a failure stops the build."""
     work = BASEDIR / "work"
     work.mkdir(exist_ok=True)
     prof = pathlib.Path(tempfile.mkdtemp(prefix="startcheck-", dir=work))
@@ -643,7 +669,7 @@ def start_check(root):
     png = work / "startcheck.png"
     if png.exists():
         png.unlink()
-    cmd = [str(root / ("firefox.exe" if make.PLATFORM == "win" else "firefox")), "-headless", "-no-remote", "-profile", str(prof),
+    cmd = [str(root / exe), "-headless", "-no-remote", "-profile", str(prof),
            "--screenshot", str(png), page.as_uri()]
     slot = take_slot()
     try:
@@ -651,7 +677,14 @@ def start_check(root):
         # Linux: no display at all (WSLg would otherwise show a window on the Windows desktop)
         env = None if sys.platform == "win32" else {
             k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        except OSError as e:
+            if exe != make.OWN_EXE:
+                raise
+            print(f"{exe}: {e}")
+            shutil.rmtree(prof, ignore_errors=True)
+            return False
         try:
             p.communicate(timeout=90)
         except subprocess.TimeoutExpired:
@@ -665,15 +698,19 @@ def start_check(root):
                     except OSError:
                         pass
             p.kill()
+            if exe == make.OWN_EXE:
+                return False
             fail("start check: the new copy did not finish a headless screenshot within 90 s")
     finally:
         if slot:
             slot.close()
     ok = png.exists() and png.stat().st_size > 1000
     shutil.rmtree(prof, ignore_errors=True)
-    report["startCheck"] = {"ok": ok, "seconds": round(time.time() - t0, 1), "exit": p.returncode}
-    make.check("start check: headless start, page loaded, screenshot written", ok,
-               f"{report['startCheck']['seconds']} s; exit {p.returncode}")
+    report["startCheck"] = {"program": exe, "ok": ok, "seconds": round(time.time() - t0, 1), "exit": p.returncode}
+    if ok or exe != make.OWN_EXE:
+        make.check(f"start check ({exe}): headless start, page loaded, screenshot written", ok,
+                   f"{report['startCheck']['seconds']} s; exit {p.returncode}")
+    return ok
 
 
 def switch():
@@ -770,9 +807,16 @@ def main():
         os.chmod(NEW / make.HELPER_NAME, 0o755)
     for k, rel in (("gre", "omni.ja"), ("browser", "browser/omni.ja")):
         verify_omni(k, official, NEW / rel, replace[k], add[k], drop[k], entries_gone[k])
+    add_own_exe(NEW)
     verify_files(NEW, helper, lo_files, loose)
     if "--no-start" not in sys.argv:
-        start_check(NEW)
+        own = NEW / make.OWN_EXE
+        if own.exists() and not start_check(NEW, make.OWN_EXE):
+            own.unlink()       # Windows (a policy, a scanner) does not let it run: Mozilla's file is used
+            report["ownExe"] = "removed: it did not start"
+            print(f"WARNING: {make.OWN_EXE} did not start on this PC and was removed; Windows will show the name Firefox")
+        if not own.exists():
+            start_check(NEW, "firefox.exe" if make.PLATFORM == "win" else "firefox")
     prev = None
     if make.REPORT.exists():
         try:

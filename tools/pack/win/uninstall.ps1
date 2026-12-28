@@ -5,10 +5,13 @@
 Remove Swiftlet as install.ps1 made it, and nothing else.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File "<Target>\uninstall.ps1"
-      [-Target <folder>] [-DesktopDir <folder>] [-StartMenuDir <folder>] [-RemoveProfile]
+      [-Target <folder>] [-DesktopDir <folder>] [-StartMenuDir <folder>] [-RemoveProfile] [-Ask]
 
 -Target: the install folder. Default: the folder of this script when it is an
 install (the installed copy of this file), else %LOCALAPPDATA%\<NAME> ($NAME below).
+
+-Ask: asks first and keeps the window open at the end (Windows' own Uninstall button
+starts it so). -RegistryRoot: the key install.ps1 was given (tests only).
 
 What it removes:
   - the shortcuts "<NAME>" named in <Target>\shortcuts.txt and in -DesktopDir
@@ -16,6 +19,8 @@ What it removes:
     the Start menu), each only when it points at <Target>\<NAME>.cmd;
   - <Target>, only if install.ps1 made it (its marker file names this user,
     this user owns it, its permissions are the ones install.ps1 sets);
+  - the entries install.ps1 made in this user's part of the registry (Installed apps,
+    Default apps, Open with), only those of this install (windows-id.txt);
   - the entries that Mozilla's program wrote for <Target> into this user's
     part of the registry (HKCU\Software\Mozilla\Firefox; start times and the
     like). Only entries whose name starts with <Target>\ go; those of an
@@ -34,7 +39,9 @@ param(
   [string] $Target = "",
   [string] $DesktopDir = "",
   [string] $StartMenuDir = "",
-  [switch] $RemoveProfile
+  [switch] $RemoveProfile,
+  [switch] $Ask,
+  [string] $RegistryRoot = "Software"
 )
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 2
@@ -59,8 +66,11 @@ $FULL = [System.Security.AccessControl.FileSystemRights]::FullControl
 
 function Stop-Uninstall([string] $message) {
   Write-Host "STOPPED: $message"
+  if ($Ask) { [void](Read-Host "Press Enter to close") }
   exit 1
 }
+
+if ($RegistryRoot -notmatch '^Software(\\SwiftletTest-[A-Za-z0-9]+)?$') { Stop-Uninstall "-RegistryRoot is for tests only (Software\SwiftletTest-...)." }
 
 function Get-FullPath([string] $path) {
   return [System.IO.Path]::GetFullPath($path).TrimEnd("\")
@@ -168,6 +178,23 @@ foreach ($lnk in $candidates) {
   else { Write-Host "kept $lnk (it points at `"$to`", not at this install)" }
 }
 
+# The id of this install's Windows entries; none when an earlier version installed it.
+$windowsId = $null
+$idFile = Join-Path $Target "windows-id.txt"
+if (Test-Path -LiteralPath $idFile) {
+  $windowsId = "$(Get-Content -LiteralPath $idFile -TotalCount 1)".Trim()
+  if ($windowsId -notmatch '^[0-9A-F]{16}$') { $windowsId = $null }
+}
+
+if ($Ask) {
+  Write-Host "Remove $NAME from this PC?"
+  if ($ProfileDir) { Write-Host "Your bookmarks, passwords and settings stay in $ProfileDir." }
+  if ((Read-Host "Type Y and press Enter to remove it, or only Enter to keep it") -notmatch '^\s*y') {
+    Write-Host "Nothing was changed."
+    exit 0
+  }
+}
+
 # ------------------------------------------------------------------ remove
 foreach ($lnk in $links) {
   Remove-Item -LiteralPath $lnk -Force
@@ -192,6 +219,38 @@ foreach ($n in @("Launcher", "PreXULSkeletonUISettings", "DllPrefetchExperiment"
   $key.Close()
 }
 Write-Host "removed $gone registry entries of $Target"
+if ($windowsId) {
+  $software = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RegistryRoot, $true)
+  foreach ($k in @("Microsoft\Windows\CurrentVersion\Uninstall\$NAME-$windowsId", "Clients\StartMenuInternet\$NAME-$windowsId",
+                   "Classes\${NAME}URL-$windowsId", "Classes\${NAME}HTML-$windowsId", "Classes\${NAME}PDF-$windowsId")) {
+    $software.DeleteSubKeyTree($k, $false)
+  }
+  $key = $software.OpenSubKey("RegisteredApplications", $true)
+  if ($key) { $key.DeleteValue("$NAME-$windowsId", $false); $key.Close() }
+  foreach ($ext in @(".htm", ".html", ".xhtml", ".shtml", ".svg", ".webp", ".pdf")) {
+    $key = $software.OpenSubKey("Classes\$ext\OpenWithProgids", $true)
+    if (-not $key) { continue }
+    foreach ($kind in @("HTML", "PDF")) { $key.DeleteValue("$NAME$kind-$windowsId", $false) }
+    $key.Close()
+    # a key that is empty now was made for this entry
+    foreach ($k in @("Classes\$ext\OpenWithProgids", "Classes\$ext")) {
+      $key = $software.OpenSubKey($k)
+      $empty = $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0
+      $key.Close()
+      if (-not $empty) { break }
+      $software.DeleteSubKey($k, $false)
+    }
+  }
+  $software.Close()
+  if ($RegistryRoot -eq "Software") {
+    try {
+      $env:LIB = $null
+      Add-Type -Namespace Swiftlet -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int id, int flags, System.IntPtr a, System.IntPtr b);'
+      [Swiftlet.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+    } catch { }      # Windows shows the change after the next sign-in
+  }
+  Write-Host "removed $NAME from Windows' Installed apps and Default apps"
+}
 if ($ProfileDir -and (Test-Path -LiteralPath $ProfileDir)) {
   if ($RemoveProfile) {
     Remove-Folder $ProfileDir
@@ -204,4 +263,5 @@ if ($ProfileDir -and (Test-Path -LiteralPath "$ProfileDir from Firefox")) {
   Write-Host "kept $ProfileDir from Firefox (the profiles you copied from Firefox, with their passwords; delete that folder if you do not need them)"
 }
 Write-Host "OK: $NAME is uninstalled."
+if ($Ask) { [void](Read-Host "Press Enter to close") }
 exit 0

@@ -27,7 +27,8 @@ trial). On our current build without the change: 23 of 37 fail.
 Not covered here (needs a browser start; to add with the change): the window really shows the
 icon and the title "<name>" (headless Marionette: document.title of the main window and the
 root's icon attribute at run time); private windows get the icon too (brand REPORT: "to be
-proven"). Not changeable without compiling (so not tested): Task Manager name, file Properties.
+proven"). Task Manager name and file Properties: `swiftlet.exe` (29 Dec 2026), checked by check_brand.py
+and `a.windows.install`.
 
 ## Added to the series (25 Dec 2026, change 16, last)
 

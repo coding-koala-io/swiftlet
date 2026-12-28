@@ -32,7 +32,12 @@ flowchart TB
 
 ## Rules that hold the design together
 
-- Mozilla's program files are never changed, so they keep Mozilla's signature.
+- Mozilla's program files are never changed, so they keep Mozilla's signature. On Windows Swiftlet runs as
+  `swiftlet.exe`, a copy of `firefox.exe` made at install with only its name, version texts and pictures
+  replaced (`tools/pack/ownexe.py`). `firefox.exe` stays: the DRM part looks for it by name, and it is
+  used where Windows does not let the copy run.
+- Windows opens links through `tools/pack/open.py`: it adds Swiftlet's profile, and passes on one plain
+  address or file and nothing else.
 - One purpose per change, and a test that fails without it.
 - Remove before adding: speed comes mostly from taking jobs out.
 - AI control is off until the person turns it on. Each app is approved once

@@ -28,7 +28,7 @@ BUILD_COMMAND = re.compile(
     r"(?:^|[\s/\\])mach(?:\.py)?\s+(?:build|package|configure|install|artifact)\b"
     r"|profileserver\.py|mozbuild\.action\.|scripts-win-[\w-]+[\\/]build[\w-]*\.ps1",
     re.IGNORECASE)
-FIREFOX_NAMES = {"firefox.exe", "firefox"}
+FIREFOX_NAMES = {"firefox.exe", "swiftlet.exe", "firefox"}
 
 
 def build_processes(own_pids=()):

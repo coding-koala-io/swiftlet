@@ -152,5 +152,15 @@ keep = sorted(p for p in up["files"] if p == "firefox.exe" or p.endswith(".dll")
 bad = [p for p in keep if (ff / p).exists() and sha((ff / p).read_bytes()) != up["files"][p]]
 check(f"{'firefox, firefox-bin, .so and .sig files' if LINUX else 'firefox.exe, .dll files'}, application.ini, platform.ini byte-identical to official ({len(keep)} files)",
       keep and not bad, bad)
+if not LINUX:
+    sys.path.insert(0, str(ROOT / "tools/pack"))
+    import ownexe
+    own = ff / "swiftlet.exe"
+    check("swiftlet.exe is there and is firefox.exe but for its name, version text and pictures",
+          own.exists() and ownexe.sections(own) == ownexe.sections(ff / "firefox.exe"))
+    b = own.read_bytes() if own.exists() else b""
+    texts = [t.encode("utf-16-le") for t in (f"FileDescription\0\0{NAME}\0", f"FileDescription\0{NAME}\0", "based on Mozilla Firefox")]
+    check(f"swiftlet.exe says {NAME} (Task Manager, taskbar, file Properties) and that it is based on Firefox",
+          (texts[0] in b or texts[1] in b) and texts[2] in b)
 print(f"TOTAL passed={sum(res)} failed={len(res) - sum(res)}")
 sys.exit(0 if all(res) else 1)
