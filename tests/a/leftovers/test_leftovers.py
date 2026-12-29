@@ -424,9 +424,19 @@ with tempfile.TemporaryDirectory(prefix="leftovers-", ignore_cleanup_errors=True
         r = step(f, ACCOUNT)
         pr = r.get("promos") or {}
         row = f.chrome(DEFAULT_ROW, asynchronous=True, timeout=40)
+        # an installed copy that Windows lists opens its own page there, any other copy the general one
+        listed = ""
+        if os.name == "nt" and (exe.parent.parent / "windows-id.txt").is_file():
+            import winreg
+            name = "Swiftlet-" + (exe.parent.parent / "windows-id.txt").read_text(encoding="utf-8").strip()
+            try:
+                winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software\\Clients\\StartMenuInternet\\" + name))
+                listed = "?registeredAppUser=" + name
+            except OSError:
+                pass
         check("Settings: one plain row \"not your default browser\" with a button that opens Windows' own page and sets "
               "nothing itself; no \"always check\" box; Swiftlet as Windows' default is recognised, another install is not",
-              os.name != "nt" or row == {"row": True, "button": True, "opened": ["ms-settings:defaultapps"], "wrote": 0, "box": False,
+              os.name != "nt" or row == {"row": True, "button": True, "opened": ["ms-settings:defaultapps" + listed], "wrote": 0, "box": False,
                                        "known": [True, True], "other": [False, False], "after": True}, row)
         check("signed-in account menu: no Monitor, Relay, VPN or phone promotion",
               r.get("viewShown") and pr and all(v != "visible" for v in pr.values()), {"view": r.get("viewShown"), **pr})
