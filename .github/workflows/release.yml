@@ -161,7 +161,7 @@ jobs:
       # The headless tests (a) a CI machine can run. Left out: a.memory.* (they read Mozilla's
       # test video from a Firefox source tree, which this machine does not have) and the tests
       # that need a window (a.memory.rules, a.ai.visible); a.polish.checks needs Windows fonts.
-      TESTS_COMMON: a.build.files,a.speed.settings,a.tuneset.pref,a.lean.smoke,a.lean.welcome,a.firsttext.preconnect,a.linkspeed.prefetch,a.partner.checks,a.adblock.checks,a.sitefix.checks,a.ai.xpcshell,a.ai.setup,a.ai.e2e,a.ai.pageview,a.aidate.controls,a.aiblank.blank,a.aishop.fade,a.aigaps.held,a.starts,a.brand.files,a.brand.shortcuts,a.light.look,a.notrace.check,a.notrace.screens,a.move.profile,a.sitecheck.rules,a.sitecheck.browser,a.clean.check,a.noads.check,a.unused.check,a.leftovers.check,a.keptpage.browser,a.import.page,a.import.ai,a.ai.menu
+      TESTS_COMMON: a.build.files,a.speed.settings,a.tuneset.pref,a.lean.smoke,a.lean.welcome,a.firsttext.preconnect,a.linkspeed.prefetch,a.partner.checks,a.adblock.checks,a.sitefix.checks,a.ai.xpcshell,a.ai.setup,a.ai.e2e,a.ai.pageview,a.aidate.controls,a.aiblank.blank,a.aishop.fade,a.aigaps.held,a.starts,a.brand.files,a.brand.shortcuts,a.light.look,a.notrace.check,a.notrace.screens,a.move.profile,a.sitecheck.rules,a.sitecheck.browser,a.clean.check,a.noads.check,a.unused.check,a.leftovers.check,a.keptpage.browser,a.import.page,a.import.ai,a.ai.menu,a.profiles.menu,a.quicksettings.marks,a.seltab.look
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
