@@ -1,0 +1,627 @@
+diff --git a/browser/base/content/browser-init.js b/browser/base/content/browser-init.js
+index 9f36ac2b0c2383f240e4209ab1821998f077f669..441cf36045b372c7103ffe3250c39a1f3fad40d9 100644
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -642,6 +642,13 @@ var gBrowserInit = {
+     gNavToolbox.addEventListener("customizationstarting", CustomizationHandler);
+     gNavToolbox.addEventListener("aftercustomization", CustomizationHandler);
+ 
++    // Swiftlet (gestures): mouse gestures only when switched on in Quick settings.
++    if (Services.prefs.getBoolPref("swiftlet.gestures.enabled", false)) {
++      ChromeUtils.importESModule(
++        "moz-src:///browser/components/gestures/Gestures.sys.mjs"
++      ).attach(window);
++    }
++
+     SessionStore.promiseInitialized.then(() => {
+       // Bail out if the window has been closed in the meantime.
+       if (window.closed) {
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index 15b9076bd355afd35972b521013277b3763dc88d..90716943f32bb36f5acb0bd09364f254e7ee3cd7 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -446,6 +446,66 @@ menuitem[badge]::after {
+   }
+ }
+ 
++/* Mouse gestures: the list below the switch, and the line and name over the page while drawing. */
++.swiftlet-quick-more {
++  margin: var(--space-medium) 0 0;
++  padding-top: var(--space-medium);
++  border-top: 1px solid var(--panel-separator-color);
++
++  &[hidden] {
++    display: none;
++  }
++}
++.swiftlet-quick-gestures {
++  display: grid;
++  grid-template-columns: auto 1fr;
++  gap: var(--space-xsmall) var(--space-medium);
++  margin: 0 0 var(--space-small);
++  padding: 0;
++  list-style: none;
++
++  > li {
++    display: contents;
++  }
++}
++.swiftlet-quick-arrows {
++  min-width: 2.5em;
++  color: var(--color-accent-primary);
++  font-size: 1.15em;
++  font-weight: 600;
++}
++.swiftlet-gesture {
++  position: relative;
++  pointer-events: none;
++  z-index: 3;
++  color: var(--color-accent-primary);
++
++  > canvas {
++    position: absolute;
++    inset: 0;
++    width: 100%;
++    height: 100%;
++  }
++}
++.swiftlet-gesture-name {
++  position: absolute;
++  inset-inline-start: 50%;
++  bottom: 24px;
++  transform: translateX(-50%);
++  padding: 4px 12px;
++  border: 1px solid light-dark(#d5d8dc, #44474c);
++  border-radius: 4px;
++  background: light-dark(#ffffff, #2a2b2e);
++  color: light-dark(#141619, #eef2f5);
++  font: menu;
++  font-size: 1.1em;
++  white-space: nowrap;
++
++  &[hidden] {
++    display: none;
++  }
++}
++
+ /* The selected tab is plain to see: its own background, a line in Swiftlet's colour on its
+    top edge, and quieter names on the other tabs (still well readable). */
+ @media not (forced-colors) {
+diff --git a/browser/components/aimarks/QuickSettings.sys.mjs b/browser/components/aimarks/QuickSettings.sys.mjs
+index efa521cbb750808d5d15f2af0a222aefa170e668..7ed7cf2d73e57076e5889902b7565802f0423ef0 100644
+--- a/browser/components/aimarks/QuickSettings.sys.mjs
++++ b/browser/components/aimarks/QuickSettings.sys.mjs
+@@ -4,8 +4,9 @@
+ 
+ /**
+  * The Quick settings button in the toolbar, beside Profiles: switches for the page in
+- * view. First one: Mark AI content (AIMarksChild.sys.mjs), off until switched on.
+- * With it on, the panel counts the marks of the page in view.
++ * view, each off until switched on (ROWS below): Mark AI content (AIMarksChild.sys.mjs;
++ * with it on, the panel counts the marks of the page in view) and Mouse gestures
++ * (browser/components/gestures; with it on, the panel lists them).
+  *
+  * Loaded when the button is pressed, not at start (CustomizableWidgets.sys.mjs has
+  * the button; DesktopActorRegistry.sys.mjs has the actor, which exists only while
+@@ -18,12 +19,14 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+ });
+ 
++ChromeUtils.defineLazyGetter(lazy, "Gestures", () =>
++  ChromeUtils.importESModule("moz-src:///browser/components/gestures/Gestures.sys.mjs")
++);
++
+ const VIEW_ID = "PanelUI-swiftlet-quick";
+ const BUTTON_ID = "swiftlet-quick-button";
+ const MARKS_PREF = "swiftlet.aimarks.enabled";
+ 
+-const marking = () => Services.prefs.getBoolPref(MARKS_PREF, false);
+-
+ /** The marks of the page in view with all its frames: {file, site}. */
+ export async function countMarks(browser) {
+   const total = { file: 0, site: 0 };
+@@ -38,6 +41,82 @@ export async function countMarks(browser) {
+   return total;
+ }
+ 
++/** What Mark AI content shows while it is on: the marks of the page in view. */
++function marksCounts(doc, win) {
++  const counts = doc.createElement("dl");
++  counts.className = "swiftlet-quick-counts";
++  const numbers = {};
++  for (const [level, words] of [["file", "The file says so"], ["site", "The site says so"]]) {
++    const dt = doc.createElement("dt");
++    dt.className = `swiftlet-mark-${level}`;
++    dt.textContent = words;
++    numbers[level] = doc.createElement("dd");
++    counts.append(dt, numbers[level]);
++  }
++  async function update() {
++    const count = await countMarks(win.gBrowser.selectedBrowser);
++    for (const level of ["file", "site"]) {
++      numbers[level].textContent = count[level];
++    }
++  }
++  return { node: counts, update };
++}
++
++/** What Mouse gestures shows while it is on: the gestures, and the switch for this site. */
++function gestureList(doc, win) {
++  const box = doc.createElement("div");
++  box.className = "swiftlet-quick-more";
++  const list = doc.createElement("ul");
++  list.className = "swiftlet-quick-gestures";
++  list.setAttribute("aria-label", "Gestures");
++  const site = doc.createXULElement("checkbox");
++  site.className = "swiftlet-quick-site";
++  site.addEventListener("command", () => lazy.Gestures.setNotOn(site.value, site.checked));
++  box.append(list, site);
++  const words = { L: "left", R: "right", U: "up", D: "down" };
++  function update() {
++    // filled once it is on: switched off, the gestures are not loaded
++    if (!list.firstChild) {
++      for (const gesture of lazy.Gestures.GESTURES) {
++        const item = doc.createElement("li");
++        const arrows = doc.createElement("span");
++        arrows.className = "swiftlet-quick-arrows";
++        arrows.textContent = gesture.arrows;
++        arrows.setAttribute("aria-label", [...gesture.shape].map(c => words[c]).join(" "));
++        item.append(arrows, gesture.name);
++        list.append(item);
++      }
++    }
++    const host = lazy.Gestures.siteOf(win.gBrowser.selectedBrowser);
++    if (site.value != host) {
++      site.value = host;
++      site.label = `Not on this site (${host})`;
++    }
++    site.checked = lazy.Gestures.notOnSites().includes(host);
++  }
++  return { node: box, update };
++}
++
++/**
++ * The switches, in order: one row each. `more` makes what the row shows below its
++ * switch while it is on; `switched` runs after its pref was set.
++ */
++const ROWS = [
++  {
++    pref: MARKS_PREF,
++    label: "Mark AI content",
++    description: "Pictures, videos and text that say they are made with AI. No mark means: not known.",
++    more: marksCounts,
++  },
++  {
++    pref: "swiftlet.gestures.enabled",
++    label: "Mouse gestures",
++    description: "Hold the right mouse button, draw, let go. Esc or drawing back does nothing.",
++    more: gestureList,
++    switched: on => lazy.Gestures.setEnabled(on),
++  },
++];
++
+ function makeView(doc, win) {
+   if (lazy.PanelMultiView.getViewNode(doc, VIEW_ID)) {
+     return;
+@@ -49,37 +128,33 @@ function makeView(doc, win) {
+   const body = doc.createXULElement("vbox");
+   body.className = "panel-subview-body swiftlet-quick-body";
+ 
+-  const toggle = doc.createElement("moz-toggle");
+-  toggle.label = "Mark AI content";
+-  toggle.description = "Pictures, videos and text that say they are made with AI. No mark means: not known.";
+-  toggle.addEventListener("toggle", () => {
+-    Services.prefs.setBoolPref(MARKS_PREF, toggle.pressed);
+-    update();
++  const shown = ROWS.map(row => {
++    const toggle = doc.createElement("moz-toggle");
++    toggle.label = row.label;
++    toggle.description = row.description;
++    toggle.addEventListener("toggle", () => {
++      Services.prefs.setBoolPref(row.pref, toggle.pressed);
++      row.switched?.(toggle.pressed);
++      update();
++    });
++    const more = row.more?.(doc, win);
++    body.append(toggle, ...(more ? [more.node] : []));
++    return { row, toggle, more };
+   });
+-
+-  const counts = doc.createElement("dl");
+-  counts.className = "swiftlet-quick-counts";
+-  const numbers = {};
+-  for (const [level, words] of [["file", "The file says so"], ["site", "The site says so"]]) {
+-    const dt = doc.createElement("dt");
+-    dt.className = `swiftlet-mark-${level}`;
+-    dt.textContent = words;
+-    numbers[level] = doc.createElement("dd");
+-    counts.append(dt, numbers[level]);
+-  }
+-  body.append(toggle, counts);
+   view.append(body);
+ 
+   let timer = 0;
+   async function update() {
+-    toggle.pressed = marking();
+-    counts.hidden = !marking();
+-    if (marking()) {
+-      const count = await countMarks(win.gBrowser.selectedBrowser);
+-      for (const level of ["file", "site"]) {
+-        numbers[level].textContent = count[level];
++    await Promise.all(shown.map(async ({ row, toggle, more }) => {
++      const on = Services.prefs.getBoolPref(row.pref, false);
++      toggle.pressed = on;
++      if (more) {
++        more.node.hidden = !on;
++        if (on) {
++          await more.update();
++        }
+       }
+-    }
++    }));
+   }
+   view.addEventListener("ViewShowing", event => {
+     event.detail.addBlocker(update());
+diff --git a/browser/components/gestures/Gestures.sys.mjs b/browser/components/gestures/Gestures.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..af87dc51379b3b360c7d3a7a36348d852ee1d500
+--- /dev/null
++++ b/browser/components/gestures/Gestures.sys.mjs
+@@ -0,0 +1,329 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Mouse gestures, off until switched on in Quick settings: hold the right mouse button
++ * over the page, draw, let go.
++ *
++ * It runs in the browser window, not in the page: the window sees every mouse event
++ * before the page's process does, so it works the same on every page, also on a slow
++ * page, one that cancels mouse events, a frame or a built-in page. A right click
++ * without drawing is left alone (the page and its context menu get it as before).
++ * Once a gesture is being drawn, the moves, the release and the context menu that
++ * follows are kept from the page (preventDefault in the window stops their way to the
++ * page's process).
++ *
++ * Loaded only while switched on: browser-init.js loads it when a window opens with the
++ * switch on, QuickSettings.sys.mjs when the switch is turned on. Off, there is no
++ * listener and this file is not loaded.
++ */
++
++/** Every gesture, in one place. Shape: the strokes drawn, L R U D. */
++export const GESTURES = [
++  { shape: "L", arrows: "←", name: "Back", command: "Browser:Back" },
++  { shape: "R", arrows: "→", name: "Forward", command: "Browser:Forward" },
++  { shape: "D", arrows: "↓", name: "Reload", command: "Browser:Reload" },
++  { shape: "DR", arrows: "↓→", name: "Close tab", command: "cmd_close" },
++  { shape: "DL", arrows: "↓←", name: "Reopen closed tab", command: "History:UndoCloseTab" },
++  { shape: "UL", arrows: "↑←", name: "Previous tab", command: "Browser:PrevTab" },
++  { shape: "UR", arrows: "↑→", name: "Next tab", command: "Browser:NextTab" },
++];
++
++export const PREF = "swiftlet.gestures.enabled";
++/** Sites that keep the right mouse button for themselves (maps, games): host names. */
++export const NOT_ON_PREF = "swiftlet.gestures.notOn";
++
++// In CSS pixels of the window. A smaller move is a plain right click; a stroke is
++// counted once the pointer went STROKE in one direction.
++const DRAW_FROM = 16;
++const STROKE = 24;
++// Back where it started: nothing is done.
++const BACK_HOME = 20;
++const MENU_MS = 600;
++const MOUSE = 1; // MouseEvent.MOZ_SOURCE_MOUSE: not a pen, touch screen or touchpad tap
++
++const windows = new WeakMap();
++
++export function notOnSites() {
++  return Services.prefs
++    .getStringPref(NOT_ON_PREF, "")
++    .split(",")
++    .map(s => s.trim())
++    .filter(Boolean);
++}
++
++export function setNotOn(host, notOn) {
++  const sites = new Set(notOnSites());
++  sites[notOn ? "add" : "delete"](host);
++  Services.prefs.setStringPref(NOT_ON_PREF, [...sites].join(","));
++}
++
++/** The host a site is left out by: the page's own, also for built-in pages. */
++export function siteOf(browser) {
++  try {
++    return browser.currentURI.host || browser.currentURI.spec;
++  } catch (e) {
++    return browser.currentURI.spec;
++  }
++}
++
++export const gestureFor = shape => GESTURES.find(g => g.shape == shape) ?? null;
++
++class Drawing {
++  constructor(win, browser, event) {
++    this.win = win;
++    this.browser = browser;
++    this.scale = event.view?.devicePixelRatio || 1;
++    this.points = [this.at(event)];
++    this.anchor = this.points[0];
++    this.shape = "";
++    this.drawing = false;
++    this.cancelled = false;
++  }
++
++  /** The pointer in CSS pixels of the window, wherever the event comes from. */
++  at(event) {
++    const ratio = (event.view?.devicePixelRatio || 1) / this.win.devicePixelRatio;
++    return [event.screenX * ratio, event.screenY * ratio];
++  }
++
++  move(event) {
++    if (this.cancelled) {
++      return;
++    }
++    const point = this.at(event);
++    const [x0, y0] = this.points[0];
++    if (!this.drawing && Math.hypot(point[0] - x0, point[1] - y0) < DRAW_FROM) {
++      return;
++    }
++    this.points.push(point);
++    const dx = point[0] - this.anchor[0];
++    const dy = point[1] - this.anchor[1];
++    if (Math.hypot(dx, dy) >= STROKE) {
++      const way = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "R" : "L") : dy > 0 ? "D" : "U";
++      if (!this.shape.endsWith(way)) {
++        this.shape += way;
++      }
++      this.anchor = point;
++    }
++    if (!this.drawing) {
++      this.drawing = true;
++      this.show();
++    }
++    this.paint();
++  }
++
++  /** The gesture to do on release, or null: unknown shape, back where it started, Esc. */
++  get gesture() {
++    if (this.cancelled) {
++      return null;
++    }
++    const [x0, y0] = this.points[0];
++    const [x, y] = this.points.at(-1);
++    return Math.hypot(x - x0, y - y0) < BACK_HOME ? null : gestureFor(this.shape);
++  }
++
++  show() {
++    const doc = this.win.document;
++    const stack = this.browser.closest(".browserStack") ?? this.browser.parentNode;
++    const box = doc.createElement("div");
++    box.className = "swiftlet-gesture";
++    box.setAttribute("aria-hidden", "true");
++    const canvas = doc.createElement("canvas");
++    const label = doc.createElement("div");
++    label.className = "swiftlet-gesture-name";
++    box.append(canvas, label);
++    stack.append(box);
++    this.box = box;
++    this.canvas = canvas;
++    this.label = label;
++    const rect = this.browser.getBoundingClientRect();
++    this.origin = [this.win.mozInnerScreenX + rect.left, this.win.mozInnerScreenY + rect.top];
++    const ratio = this.win.devicePixelRatio;
++    canvas.width = Math.round(rect.width * ratio);
++    canvas.height = Math.round(rect.height * ratio);
++    this.colour = this.win.getComputedStyle(box).color;
++  }
++
++  paint() {
++    const context = this.canvas.getContext("2d");
++    const ratio = this.win.devicePixelRatio;
++    context.setTransform(ratio, 0, 0, ratio, -this.origin[0] * ratio, -this.origin[1] * ratio);
++    context.clearRect(this.origin[0], this.origin[1], this.canvas.width / ratio, this.canvas.height / ratio);
++    context.strokeStyle = this.colour;
++    context.lineWidth = 2;
++    context.lineCap = context.lineJoin = "round";
++    context.beginPath();
++    this.points.forEach(([x, y], i) => (i ? context.lineTo(x, y) : context.moveTo(x, y)));
++    context.stroke();
++    const gesture = this.gesture;
++    this.label.textContent = gesture ? `${gesture.arrows}  ${gesture.name}` : "";
++    this.label.hidden = !gesture;
++  }
++
++  end() {
++    this.box?.remove();
++    this.box = null;
++  }
++}
++
++class WindowGestures {
++  constructor(win) {
++    this.win = win;
++    this.drawing = null;
++    this.keepMenuUntil = 0;
++    win.addEventListener("mousedown", this, true);
++    win.addEventListener("contextmenu", this, true);
++  }
++
++  detach() {
++    this.stop();
++    this.win.removeEventListener("mousedown", this, true);
++    this.win.removeEventListener("contextmenu", this, true);
++  }
++
++  /** The tab's page under the pointer, if gestures are on for its site. */
++  browserAt(event) {
++    const browser = this.win.gBrowser?.selectedBrowser;
++    if (!browser) {
++      return null;
++    }
++    const rect = browser.getBoundingClientRect();
++    const ratio = (event.view?.devicePixelRatio || 1) / this.win.devicePixelRatio;
++    const x = event.screenX * ratio - this.win.mozInnerScreenX - rect.left;
++    const y = event.screenY * ratio - this.win.mozInnerScreenY - rect.top;
++    const inside = x >= 0 && y >= 0 && x < rect.width && y < rect.height;
++    // only over the page: not over a menu, panel or the browser's own bars
++    // (a page in another process is seen as its <browser>; one in this process, as itself)
++    const target = event.composedTarget ?? event.originalTarget;
++    const doc = target?.ownerDocument;
++    const page = target == browser || (doc != this.win.document && doc?.defaultView?.browsingContext?.top == browser.browsingContext);
++    return inside && page && !notOnSites().includes(siteOf(browser)) ? browser : null;
++  }
++
++  handleEvent(event) {
++    switch (event.type) {
++      case "mousedown":
++        if (this.drawing) {
++          // another button pressed while drawing: nothing is done
++          this.keep(event);
++          this.stop();
++        } else if (event.button == 2 && event.isTrusted && event.mozInputSource == MOUSE) {
++          const browser = this.browserAt(event);
++          if (browser) {
++            this.start(browser, event);
++          }
++        }
++        break;
++      case "mousemove":
++        if (!(event.buttons & 2)) {
++          this.stop(); // let go outside the window
++          break;
++        }
++        this.drawing.move(event);
++        this.keep(event);
++        break;
++      case "mouseup":
++        if (event.button == 2) {
++          this.finish(event);
++        }
++        break;
++      case "contextmenu":
++        // the menu that follows a drawn gesture (Windows: after the release)
++        if (this.drawing?.drawing || ChromeUtils.now() < this.keepMenuUntil) {
++          this.keepMenuUntil = 0;
++          event.preventDefault();
++          event.stopPropagation();
++        }
++        break;
++      case "keydown":
++        if (event.key == "Escape" && this.drawing.drawing) {
++          // nothing is done; the release that follows opens no menu either
++          this.keep(event);
++          this.drawing.cancelled = true;
++          this.drawing.end();
++        }
++        break;
++      case "TabSelect":
++        this.stop();
++        break;
++    }
++  }
++
++  start(browser, event) {
++    this.drawing = new Drawing(this.win, browser, event);
++    for (const type of ["mousemove", "mouseup", "keydown"]) {
++      this.win.addEventListener(type, this, true);
++    }
++    this.win.gBrowser.tabContainer.addEventListener("TabSelect", this);
++  }
++
++  /** A gesture being drawn is the window's, not the page's. */
++  keep(event) {
++    if (this.drawing?.drawing) {
++      event.preventDefault();
++      event.stopPropagation();
++    }
++  }
++
++  finish(event) {
++    const drawing = this.drawing;
++    this.keep(event);
++    this.stop();
++    if (drawing?.drawing) {
++      this.keepMenuUntil = ChromeUtils.now() + MENU_MS;
++      const command = drawing.gesture && this.win.document.getElementById(drawing.gesture.command);
++      if (command && !command.hasAttribute("disabled")) {
++        command.doCommand();
++      }
++    }
++  }
++
++  stop() {
++    if (!this.drawing) {
++      return;
++    }
++    this.drawing.end();
++    this.drawing = null;
++    for (const type of ["mousemove", "mouseup", "keydown"]) {
++      this.win.removeEventListener(type, this, true);
++    }
++    this.win.gBrowser.tabContainer.removeEventListener("TabSelect", this);
++  }
++}
++
++const isLinux = () => Services.appinfo.OS == "Linux";
++
++/** On Linux menus open when the button goes down: with gestures on, when it comes up. */
++function menusOnRelease(on) {
++  if (isLinux()) {
++    Services.prefs.getDefaultBranch("").setBoolPref("ui.context_menus.after_mouseup", on);
++  }
++}
++
++export function attach(win) {
++  if (!windows.has(win) && win.gBrowser) {
++    menusOnRelease(true);
++    windows.set(win, new WindowGestures(win));
++    win.addEventListener("unload", () => detach(win), { once: true });
++  }
++}
++
++export function detach(win) {
++  windows.get(win)?.detach();
++  windows.delete(win);
++}
++
++/** The switch in Quick settings: every open window at once. */
++export function setEnabled(on) {
++  Services.prefs.setBoolPref(PREF, on);
++  for (const win of Services.wm.getEnumerator("navigator:browser")) {
++    on ? attach(win) : detach(win);
++  }
++  if (!on) {
++    menusOnRelease(false);
++  }
++}
++
++export const isAttached = win => windows.has(win);
+diff --git a/browser/components/gestures/moz.build b/browser/components/gestures/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..1963f1b9f67bcfaea8e654bd1e0702027e85cf82
+--- /dev/null
++++ b/browser/components/gestures/moz.build
+@@ -0,0 +1,10 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++MOZ_SRC_FILES += [
++    "Gestures.sys.mjs",
++]
++
++with Files("**"):
++    BUG_COMPONENT = ("Firefox", "General")
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index d5172ecb0d31ad9ce02ecafbe91ce1e8451a6562..ad23505d6d29aaadb04266419273caf455ab35b0 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -43,6 +43,7 @@ DIRS += [
+     "extensions",
+     "firefoxview",
+     "genai",
++    "gestures",
+     "ipprotection",
+     "keptpages",
+     "messagepreview",

@@ -1050,6 +1050,40 @@
    "provesLoss": "without the change the modules and about:bookmarks are missing, exit 1"
   },
   {
+   "id": "a.readlater.browser",
+   "kind": "a",
+   "achievement": "Read later: in the page's and the link's right-click menu and with Ctrl+Shift+L; the page is saved at once with its kept copy, a link by its address and kept when first opened (not fetched before); ordinary bookmarks in the folder Read later (read ones in Read) in Other bookmarks; one click from the main menu's Bookmarks to the list: unread first, newest first, title, site, date, reading time; opens without the site in a reading column; Mark as read and back, Remove and Undo with the kept copy, search inside kept text; the same after a restart; nothing loaded before use; the shared page look in light and dark, no flash while loading, a narrow window without gap",
+   "change": "readlater",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/readlater/test_readlater.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "without the change there is no Read later item, module or view, exit 1"
+  },
+  {
+   "id": "a.gestures.browser",
+   "kind": "a",
+   "achievement": "Mouse gestures by real mouse events in the window: off at start (file not loaded, the right button untouched); one switch in Quick settings with the list of gestures; back, forward, reload, close tab, reopen closed tab, previous and next tab on a normal page, a page that cancels mouse events, a slow page, a frame of another site, about:bookmarks and the new tab; the page sees no release or menu event of a gesture; a plain right click and tiny movements open the menu as before; Esc and drawing back do nothing; pens and left-drag selection unchanged; Not on this site leaves a site its own right-drag; a thin line and the name while drawing with contrast at least 4.5:1; the same after a restart",
+   "change": "gestures",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/gestures/test_gestures.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "without the change there is no gestures switch or module and a right-drag does nothing, exit 1"
+  },
+  {
    "id": "a.import.page",
    "kind": "a",
    "achievement": "Import data > Firefox: everything, clicked as a person does: the choice is first in the import window of Settings and of the Library, about:import lists made-up Firefox profiles (hostile, very long and odd names as text, broken profiles.ini lines harmless), shows Copy and \"open in Firefox now\" for the one Firefox holds open, Copy all copies it while Firefox writes history (databases checked, history arrives), copies one and all, after the last copy offers the profile used last as the main one (one button, undone), opens the copy (passwords, bookmark, history, cookie, setting and add-on arrive), makes a copy the main Swiftlet that the start command opens and undoes it; a web page cannot open, link, frame or fetch it; a Swiftlet that is not installed says how; pagetidy: Copy from Firefox in tab and heading, Choose a Firefox profile., last use as day and month, the shared page look, no flash",
@@ -1339,6 +1373,129 @@
     }
    ],
    "provesLoss": ""
+  },
+  {
+   "id": "a.tour.suggest",
+   "kind": "a",
+   "achievement": "What's new is suggested once per version, after start, in one small panel at the main menu button that takes no focus and blocks nothing; not again after Not now, Esc, a click elsewhere or the tour; never headless, under automation, in kiosk mode, in a private window or while an AI app is in control (unless the test pref); a new profile gets the first-visit words and every step; nothing of it is loaded at a start without a suggestion",
+   "change": "tour",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/tour/test_tour.py",
+      "{firefox}/firefox.exe",
+      "suggest"
+     ]
+    }
+   ],
+   "provesLoss": ""
+  },
+  {
+   "id": "a.tour.steps",
+   "kind": "a",
+   "achievement": "Help, What's new: every step's card sits on its real button or tab with a flat line around it, on screen and readable (4.5:1) in light and dark, narrow and right-to-left; Back, Next, Done, Esc, arrow keys and Tab; panels the tour opens are closed again; no setting changed but the tour's own, no request; a removed or overflowed button is skipped; the Windows step opens Windows settings only on a click",
+   "change": "tour",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/tour/test_tour.py",
+      "{firefox}/firefox.exe",
+      "steps"
+     ]
+    }
+   ],
+   "provesLoss": ""
+  },
+  {
+   "id": "a.sitepanel.facts",
+   "kind": "a",
+   "achievement": "The site panel says what really happened, counted at local test sites: private connection with the certificate's names, date and protocol; plain http and mixed content with Not secure as before; the 2 blocked tracker hosts and the 1 allowed one by name; the AI services the page contacted (OpenAI and Anthropic, hosts mapped to this computer) and none elsewhere; marks counted once Mark AI content is switched on from the panel; the site's cookies; built-in pages and files said as such; nothing of the panel loaded at start, no request of its own, no redraw while closed",
+   "change": "sitepanel",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/sitepanel/test_sitepanel.py",
+      "{firefox}/firefox.exe",
+      "facts"
+     ]
+    }
+   ],
+   "provesLoss": "next11 (the build before this change), facts and look together: 47 of 80 checks fail, exit 1; next13 with the change: all pass (29 Dec 2026)"
+  },
+  {
+   "id": "a.sitepanel.look",
+   "kind": "a",
+   "achievement": "The site panel in light, dark, right to left with high contrast in a narrow window: text at least 4.5:1, icons at least 3:1 (also the address bar's), no corner over 4 px, nothing cut off, keyboard order top to bottom, fits in the window",
+   "change": "sitepanel",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/sitepanel/test_sitepanel.py",
+      "{firefox}/firefox.exe",
+      "look"
+     ]
+    }
+   ],
+   "provesLoss": "next11 (the build before this change), facts and look together: 47 of 80 checks fail, exit 1; next13 with the change: all pass (29 Dec 2026)"
+  },
+  {
+   "id": "a.icons.look",
+   "kind": "a",
+   "achievement": "Back, forward, reload, stop, home, new tab, close tab, all tabs, downloads, bookmark star (empty and filled), extensions, account, AI control, Profiles, Quick settings, menu and sidebar draw Swiftlet's own pictures in the real window, at 100 to 200 %, light and dark, normal, hover and pressed, each at least 3:1 against its background; star, AI control and Profiles (and account and Profiles) do not look alike; reload switches to stop while a page loads and back; back and forward point the right way and are mirrored right to left; the download animation plays, and not with reduced motion",
+   "change": "icons",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/icons/test_icons.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "fails on the build without the change (Mozilla's pictures: other line widths, the Profiles tile, alike star and AI control)"
+  },
+  {
+   "id": "a.errorpages.look",
+   "kind": "a",
+   "achievement": "Every page shown when a page can't open, made for real with local servers and ports (server not found, no internet, can't connect, too slow, connection cut off, proxy, untrusted certificate, unknown kind of address, missing file, restricted port, blocked by policy, offline mode, redirect loop, damaged and wrongly packed pages, deceptive and harmful sites, a stopped tab, empty 404 and 500): plain title, one sentence why, at most three things to try, the main button first with the keyboard focus, one small line picture, the code small, selectable and last, text at least 4.5:1, no console error, light and dark, a narrow window; Try again really loads the page once the server is there; a site's own 404 stays the site's; Advanced and See details stay",
+   "change": "errorpages",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/errorpages/test_errorpages.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "fails on the build without the change (titles, focus, pictures, code at the bottom, the blocked-site Go back button white on white)"
+  },
+  {
+   "id": "a.cookies.hide",
+   "kind": "a",
+   "achievement": "Hide cookie pop-ups, on by default: pages in the shape of 8 common consent systems show no pop-up and scroll again, also when it is added late; other dialogs, a login and a page about cookies stay; no cookie or storage is set, nothing is clicked, nothing is requested; the switch and Not on this site in Quick settings work at once, on open pages and after a restart; switched off, nothing of it is loaded at start",
+   "change": "cookiepopups",
+   "steps": [
+    {
+     "cmd": [
+      "{python}",
+      "-B",
+      "{root}/tests/a/cookiepopups/test_cookiepopups.py",
+      "{firefox}/firefox.exe"
+     ]
+    }
+   ],
+   "provesLoss": "without the change the pop-ups are shown and there is no switch, exit 1"
   }
  ]
 }

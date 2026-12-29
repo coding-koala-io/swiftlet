@@ -1,8 +1,8 @@
 diff --git a/browser/base/content/light.css b/browser/base/content/light.css
-index f4ffbbe1311853b91a1f813ea61fe9877709dd66..f0171dbbc35cb6dc0646ca760b386c6b4d77295e 100644
+index f627dfa88460f1db062f631b97760367f5415c4c..14b649af7d819b051526817eca9c63936441ffed 100644
 --- a/browser/base/content/light.css
 +++ b/browser/base/content/light.css
-@@ -410,3 +410,39 @@ menuitem[badge]::after {
+@@ -409,3 +409,39 @@ menuitem[badge]::after {
    outline: 1px solid light-dark(#d5d8dc, #44474c);
    outline-offset: -1px;
  }
@@ -244,10 +244,10 @@ index 0000000000000000000000000000000000000000..b24b53fcf437415b158d76ebbf81478d
 +}
 diff --git a/browser/components/aimarks/AIMarksChild.sys.mjs b/browser/components/aimarks/AIMarksChild.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae8b04617a
+index 0000000000000000000000000000000000000000..d8a18f5100cad717cd1297758fd04b05180e75e9
 --- /dev/null
 +++ b/browser/components/aimarks/AIMarksChild.sys.mjs
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,472 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -258,20 +258,22 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 + *
 + * - "file": the picture or video file says so (AILabels.sys.mjs). Its bytes are taken from
 + *   the browser's own copy (the cache) only: nothing is asked of a site.
-+ * - "site": the page says so (ai-disclosure, schema.org digitalSourceType), or the picture
-+ *   comes from or leads to a site for AI pictures (AISites.sys.mjs).
++ * - "site": the page says so (ai-disclosure, schema.org digitalSourceType, the label that
++ *   Instagram, Threads and Facebook write next to a post), or the picture comes from or leads
++ *   to a site for AI pictures (AISites.sys.mjs).
 + *
 + * The marks are drawn in the browser's own layer over the page (anonymous content): the
 + * page is not changed, cannot see them, and clicks go through them.
 + */
 +
 +import { labelParts, readLabel, readWord } from "moz-src:///browser/components/aimarks/AILabels.sys.mjs";
-+import { isAISite } from "moz-src:///browser/components/aimarks/AISites.sys.mjs";
++import { isAISite, labelsOf } from "moz-src:///browser/components/aimarks/AISites.sys.mjs";
 +
 +const SMALLEST = 64; // CSS pixels: smaller pictures are icons and buttons
 +const MOST_BYTES = 8 << 20;
 +const AT_ONCE = 4;
 +const LABELS = { ai: "AI", edited: "Edited with AI" };
++const LEAST_POST = 120; // a post's picture, not a face beside a name
 +const DISCLOSED = "[ai-disclosure], [data-ai-disclosure]";
 +
 +const STYLE = `
@@ -301,6 +303,8 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +  #frame = 0;
 +  #timer = 0;
 +  #started = false;
++  #labels = null; // the words of this site's own labels
++  #labelTimer = 0;
 +  #stopped = false;
 +
 +  handleEvent(event) {
@@ -312,9 +316,11 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +      case "load":
 +      case "loadeddata":
 +        this.#look(event.target);
++        this.#readSoon();
 +        break;
 +      default:
 +        this.#place();
++        this.#readSoon(); // a long list fills while it scrolls
 +    }
 +  }
 +
@@ -333,6 +339,7 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +    const win = this.contentWindow;
 +    win?.cancelAnimationFrame(this.#frame);
 +    win?.clearInterval(this.#timer);
++    win?.clearTimeout(this.#labelTimer);
 +    const doc = this.document;
 +    if (doc && this.#started) {
 +      this.#listen(doc, "removeEventListener");
@@ -360,6 +367,7 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +    }
 +    if (!this.#started) {
 +      this.#started = true;
++      this.#labels = labelsOf(doc.location?.hostname ?? "");
 +      this.#listen(doc, "addEventListener");
 +      // Only what comes near the visible part is looked at.
 +      this.#watcher = new this.contentWindow.IntersectionObserver(
@@ -378,6 +386,7 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +      this.#look(el);
 +    }
 +    this.#readPage(doc);
++    this.#readSoon();
 +  }
 +
 +  /** What the page says about itself and its parts. */
@@ -442,6 +451,66 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +    }
 +    this.#watcher?.observe(el);
 +    this.#place();
++  }
++
++  #readSoon() {
++    if (this.#labels && !this.#labelTimer) {
++      this.#labelTimer = this.contentWindow.setTimeout(() => {
++        this.#labelTimer = 0;
++        this.#readSiteLabels();
++      }, 400);
++    }
++  }
++
++  /** The label a site writes next to a post: its own words, never a part of a longer text. */
++  #readSiteLabels() {
++    const doc = this.document;
++    if (this.#stopped || !doc?.body) {
++      return;
++    }
++    const walker = doc.createTreeWalker(doc.body, 4 /* SHOW_TEXT */);
++    while (walker.nextNode()) {
++      const words = walker.currentNode.data;
++      const label = walker.currentNode.parentElement;
++      if (words.length < 24 && this.#labels.includes(words.trim())) {
++        for (const el of this.#postOf(label)) {
++          this.#mark(el, "site", "ai", words.trim());
++        }
++      }
++    }
++  }
++
++  /** The pictures and videos of the post a label stands in: the nearest part around it that has any. */
++  #postOf(label) {
++    for (let part = label.parentElement; part && part != this.document.body; part = part.parentElement) {
++      const boxes = [...part.querySelectorAll("img, video")].map(el => [el, this.#box(el)]);
++      if (boxes.some(([el, b]) => !b.width && (el.localName == "video" || !el.complete))) {
++        return []; // still loading: its arrival leads here again
++      }
++      let large = boxes.filter(([el, b]) => b.width >= LEAST_POST && b.height >= LEAST_POST && !this.#inComments(el, part));
++      if (large.length) {
++        // Not the small pictures people answer with: the pictures of one post are about as large.
++        const most = Math.max(...large.map(([, b]) => b.width * b.height));
++        large = large.filter(([, b]) => b.width * b.height * 3 >= most);
++        // Several posts at once: the label's own post has no picture.
++        const others = new Set(large.map(([el]) => el.closest("a[href]")).filter(a => a && !a.contains(label)));
++        return others.size > 3 && others.size == large.length ? [] : large.map(([el]) => el);
++      }
++      if (part.localName == "article" || part.role == "article" || part.role == "dialog" || part.localName == "main") {
++        return [];
++      }
++    }
++    return [];
++  }
++
++  /** Whether a picture stands in a list that scrolls up and down by itself beside the label: the comments. */
++  #inComments(el, part) {
++    for (let e = el.parentElement; e && e != part; e = e.parentElement) {
++      if (e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(this.contentWindow.getComputedStyle(e).overflowY)) {
++        return true;
++      }
++    }
++    return false;
 +  }
 +
 +  #examine(el) {
@@ -536,13 +605,13 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +    });
 +  }
 +
-+  #mark(el, level, kind) {
++  #mark(el, level, kind, words) {
 +    const old = this.#found.get(el);
 +    if (old?.level == "file" || (old?.level == level && old.kind == kind)) {
 +      return; // what the file says stands before what the site says
 +    }
 +    old?.node?.remove();
-+    this.#found.set(el, { level, kind, node: null });
++    this.#found.set(el, { level, kind, words, node: null });
 +    const win = this.contentWindow;
 +    this.#timer ||= win.setInterval(() => !this.document.hidden && this.#place(), 1000);
 +    this.#place();
@@ -608,7 +677,7 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +        node = found.node = doc.createElement("div");
 +        node.className = `mark ${found.level} ${media ? "chip" : "line"}`;
 +        if (media) {
-+          node.textContent = LABELS[found.kind];
++          node.textContent = found.words ?? LABELS[found.kind];
 +        }
 +        marks.append(node);
 +      }
@@ -631,6 +700,13 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +      return true; // outside the visible part: nothing to hide
 +    }
 +    const top = this.document.elementFromPoint(x, y);
++    if (top && top != el && !top.contains(el)) {
++      // A clear layer of the site over its own picture (Instagram's videos) is no larger than the picture.
++      const over = this.#box(top);
++      if (over.left >= box.left - 2 && over.top >= box.top - 2 && over.right <= box.right + 2 && over.bottom <= box.bottom + 2) {
++        return true;
++      }
++    }
 +    return !top || top == el || top.contains(el) || !!el.closest("a, figure, picture, li, article")?.contains(top) || !!el.parentElement?.contains(top);
 +  }
 +
@@ -646,10 +722,10 @@ index 0000000000000000000000000000000000000000..53c879ba7ea3f71403ac63a02429d8ae
 +}
 diff --git a/browser/components/aimarks/AISites.sys.mjs b/browser/components/aimarks/AISites.sys.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..d25ddb7e2c0b0f4c31e1909f4d6edda0b36918f0
+index 0000000000000000000000000000000000000000..e02487c2c3d110964289a248fd2740b55392c24f
 --- /dev/null
 +++ b/browser/components/aimarks/AISites.sys.mjs
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,56 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -664,6 +740,17 @@ index 0000000000000000000000000000000000000000..d25ddb7e2c0b0f4c31e1909f4d6edda0
 +  "nightcafe.studio", "novelai.net", "openart.ai", "perchance.org", "pixai.art", "playground.com", "playgroundai.com",
 +  "prompthero.com", "seaart.ai", "starryai.com", "stablediffusionweb.com", "tensor.art", "yodayo.com",
 +]);
++
++/**
++ * Sites that write their own label next to a post, and its words exactly as they stand there
++ * (seen on the real sites, Dec 2026). A site belongs here only with words seen on it.
++ */
++const META = ["AI content", "AI info", "AI-generated profile", "AI-generated Page"];
++const LABELS = { "instagram.com": META, "threads.com": META, "threads.net": META, "facebook.com": META };
++
++export function labelsOf(host) {
++  return LABELS[host.replace(/^(www|m|web)\./, "")];
++}
 +
 +function known(address) {
 +  let host;
@@ -856,7 +943,7 @@ index 368ceb4f63a846b81596fa21714050d75a47e13f..1878962b114cc479e3deda7b320bec2c
        lazy.fireButtonEnabled ? "fire-button" : null,
      ].filter(name => name);
 diff --git a/browser/components/customizableui/CustomizableWidgets.sys.mjs b/browser/components/customizableui/CustomizableWidgets.sys.mjs
-index 2358216eec8fb12bef78f99e04740ddf599bc021..0434fce562cd37bfff2fc8dcb7673fe386761d5c 100644
+index 776af2f89789c80930ba58b05ebd36abb2f976de..ee7b6b4d6e2b48f79120542ebee9e2278518b5b9 100644
 --- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
 +++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
 @@ -1191,6 +1191,24 @@ CustomizableWidgets.push({

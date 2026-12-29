@@ -1,0 +1,688 @@
+diff --git a/browser/base/content/browser-context.js b/browser/base/content/browser-context.js
+index 84c314dc08e3204c62a4ef2baeba074dff441457..1fd4d1342c3979a6891dd0642e0dfc39e64f7569 100644
+--- a/browser/base/content/browser-context.js
++++ b/browser/base/content/browser-context.js
+@@ -58,6 +58,12 @@ document.addEventListener(
+         case "context-bookmarklink":
+           gContextMenu.bookmarkLink();
+           break;
++        case "context-readlater":
++          gContextMenu.readLater();
++          break;
++        case "context-readlaterlink":
++          gContextMenu.readLaterLink();
++          break;
+         case "context-savelink":
+           gContextMenu.saveLink();
+           break;
+diff --git a/browser/base/content/browser-init.js b/browser/base/content/browser-init.js
+index 441cf36045b372c7103ffe3250c39a1f3fad40d9..cc959f3deb837840c0ac2ae0641b48a40ca3db53 100644
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -507,6 +507,24 @@ var gBrowserInit = {
+ 
+     this._handleURIToLoad();
+ 
++    // Swiftlet (readlater): Ctrl+Shift+L saves the page to Read later.
++    let readLaterKeys = document.createXULElement("keyset");
++    let readLaterKey = document.createXULElement("key");
++    readLaterKey.id = "key_swiftletReadLater";
++    readLaterKey.setAttribute("key", "L");
++    readLaterKey.setAttribute("modifiers", "accel,shift");
++    readLaterKey.addEventListener("command", () => {
++      if (/^https?:/.test(gBrowser.currentURI.spec)) {
++        ChromeUtils.importESModule(
++          "moz-src:///browser/components/keptpages/ReadLater.sys.mjs"
++        )
++          .ReadLater.savePage(window)
++          .catch(console.error);
++      }
++    });
++    readLaterKeys.append(readLaterKey);
++    document.getElementById("mainKeyset").after(readLaterKeys);
++
+     Services.obs.addObserver(gIdentityHandler, "perm-changed");
+     Services.obs.addObserver(gRemoteControl, "devtools-socket");
+     Services.obs.addObserver(gRemoteControl, "marionette-listening");
+diff --git a/browser/base/content/browser-places.js b/browser/base/content/browser-places.js
+index 8b1474db492b05f1edae47ce5f50743cc96edeea..82c2da4bbe590e9e6618a980e0a11d64088a3cc2 100644
+--- a/browser/base/content/browser-places.js
++++ b/browser/base/content/browser-places.js
+@@ -2100,6 +2100,15 @@ var BookmarkingUI = {
+         openTrustedLinkIn("about:bookmarks", "tab")
+       );
+       view.querySelector("#panelMenu_searchBookmarks").before(item);
++      // Swiftlet (readlater): the Read later list, one click from here
++      let later = document.createXULElement("toolbarbutton");
++      later.id = "panelMenu_readLater";
++      later.className = "subviewbutton";
++      later.setAttribute("label", "Read later");
++      later.addEventListener("command", () =>
++        openTrustedLinkIn("about:bookmarks?view=later", "tab")
++      );
++      item.after(later);
+     }
+     anchor.setAttribute("closemenu", "none");
+     this.updateLabel("panelMenu_viewBookmarksToolbar", !this.toolbar.collapsed);
+diff --git a/browser/base/content/nsContextMenu.sys.mjs b/browser/base/content/nsContextMenu.sys.mjs
+index ddd1224514f5b6d440477bd532ded6accdf4afda..52e9b85843bafd2becec2026c42f0360d781d2a1 100644
+--- a/browser/base/content/nsContextMenu.sys.mjs
++++ b/browser/base/content/nsContextMenu.sys.mjs
+@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
+   NimbusFeatures: "resource://nimbus/ExperimentAPI.sys.mjs",
+   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
++  ReadLater: "moz-src:///browser/components/keptpages/ReadLater.sys.mjs",
+   ScreenshotsUtils:
+     "moz-src:///browser/components/screenshots/ScreenshotsUtils.sys.mjs",
+   SELECTION_MODES:
+@@ -933,6 +934,7 @@ export class nsContextMenu {
+         !this.onMozExtLink) ||
+         this.onPlainTextLink
+     );
++    this.initReadLaterItems(!bookmarkPage.hidden);
+     this.showItem("context-add-engine", this.shouldShowAddEngine());
+     this.showItem("frame", this.inFrame);
+ 
+@@ -2611,6 +2613,50 @@ export class nsContextMenu {
+     this.window.openTrustedLinkIn(uri, where);
+   }
+ 
++  // Swiftlet (readlater): Read later in the page and link menus (ReadLater.sys.mjs,
++  // loaded when it is chosen). Its rows are made at the first menu.
++  initReadLaterItems(onPage) {
++    let { document } = this;
++    if (!document.getElementById("context-readlater")) {
++      for (let [id, after] of [
++        ["context-readlater", "context-savepage"],
++        ["context-readlaterlink", "context-bookmarklink"],
++      ]) {
++        let item = document.createXULElement("menuitem");
++        item.id = id;
++        item.setAttribute("label", "Read later");
++        item.setAttribute("accesskey", "e");
++        if (id == "context-readlater") {
++          item.setAttribute("key", "key_swiftletReadLater");
++        }
++        document.getElementById(after).after(item);
++      }
++    }
++    let web = url => /^https?:/.test(url ?? "");
++    this.showItem(
++      "context-readlater",
++      onPage && web(this.browser.currentURI?.spec)
++    );
++    this.showItem(
++      "context-readlaterlink",
++      this.onLink && web(this.linkURL)
++    );
++  }
++
++  readLater() {
++    lazy.ReadLater.savePage(this.window.top, this.browser).catch(
++      console.error
++    );
++  }
++
++  readLaterLink() {
++    lazy.ReadLater.saveLink(
++      this.window.top,
++      this.linkURL,
++      this.linkTextStr
++    ).catch(console.error);
++  }
++
+   bookmarkThisPage() {
+     this.window.top.PlacesCommandHook.bookmarkPage().catch(console.error);
+   }
+diff --git a/browser/components/keptpages/KeptPages.sys.mjs b/browser/components/keptpages/KeptPages.sys.mjs
+index 5167a7440af8e3792a7c6e002c80d2baea108d1d..37fa4fc766e74ac342a7ba53aacb65ae41acd5c5 100644
+--- a/browser/components/keptpages/KeptPages.sys.mjs
++++ b/browser/components/keptpages/KeptPages.sys.mjs
+@@ -28,6 +28,9 @@ const CONTROL = /^\s*(?:- )?\s*(?:button|checkbox|combobox|listbox|menuitem|opti
+ 
+ ChromeUtils.defineLazyGetter(lazy, "folder", () => PathUtils.join(PathUtils.profileDir, "kept-pages"));
+ 
++// copies put aside in this session, for Undo (putAside)
++const gAside = new Set();
++
+ const sleep = ms => new Promise(resolve => lazy.setTimeout(resolve, ms));
+ 
+ export class KeepPageParent extends JSWindowActorParent {}
+@@ -112,6 +115,7 @@ export const KeptPages = {
+     const info = {
+       url, title, at: Date.now(), width: page.width, height: page.height, parts: page.parts.length, short: page.short,
+       bytes: page.parts.reduce((sum, p) => sum + p.length, text.length),
++      words: text.split(/\s+/).filter(w => /\w/.test(w)).length,
+     };
+     const folder = folderOf(url);
+     const fresh = `${folder}.new`;
+@@ -152,11 +156,27 @@ export const KeptPages = {
+   text: url => IOUtils.readUTF8(PathUtils.join(folderOf(url), "text.md")).catch(() => ""),
+   remove: url => IOUtils.remove(folderOf(url), { recursive: true, ignoreAbsent: true }),
+ 
++  /** Undo of Remove (Read later): the copy waits beside the others until it is brought back. */
++  async putAside(url) {
++    const folder = folderOf(url);
++    if (!(await IOUtils.exists(folder))) {
++      return false;
++    }
++    await IOUtils.remove(`${folder}.aside`, { recursive: true, ignoreAbsent: true });
++    await IOUtils.move(folder, `${folder}.aside`);
++    gAside.add(`${folder}.aside`);
++    return true;
++  },
++  async bringBack(url) {
++    gAside.delete(`${folderOf(url)}.aside`);
++    await IOUtils.move(`${folderOf(url)}.aside`, folderOf(url)).catch(console.error);
++  },
++
+   /** Every bookmark, newest first, with what is kept of it. */
+   async list() {
+     const db = await lazy.PlacesUtils.promiseDBConnection();
+     const rows = await db.execute(
+-      `SELECT h.url, b.title, p.title, p.guid, b.dateAdded FROM moz_bookmarks b
++      `SELECT h.url, b.title, p.title, p.guid, b.dateAdded, b.guid, g.guid FROM moz_bookmarks b
+        JOIN moz_places h ON h.id = b.fk JOIN moz_bookmarks p ON p.id = b.parent
+        LEFT JOIN moz_bookmarks g ON g.id = p.parent
+        WHERE b.type = 1 AND IFNULL(g.guid, '') <> :tags AND SUBSTR(h.url, 1, 6) <> 'place:'
+@@ -165,6 +185,13 @@ export const KeptPages = {
+     );
+     const kept = new Map();
+     for (const path of await IOUtils.getChildren(lazy.folder, { ignoreAbsent: true })) {
++      if (path.endsWith(".aside")) {
++        // put aside in an earlier session for an Undo that did not come
++        if (!gAside.has(path)) {
++          IOUtils.remove(path, { recursive: true, ignoreAbsent: true }).catch(console.error);
++        }
++        continue;
++      }
+       try {
+         const info = await IOUtils.readJSON(PathUtils.join(path, "page.json"));
+         kept.set(info.url, info);
+@@ -178,6 +205,9 @@ export const KeptPages = {
+         title: r.getResultByIndex(1) || url,
+         folder: lazy.PlacesUtils.bookmarks.userContentRoots.includes(guid) ? "" : r.getResultByIndex(2) || "",
+         kept: kept.get(url) ?? null,
++        guid: r.getResultByIndex(5),
++        parents: [guid, r.getResultByIndex(6)],
++        added: r.getResultByIndex(4) / 1000,
+       };
+     });
+     const known = new Set(list.map(b => b.url));
+diff --git a/browser/components/keptpages/ReadLater.sys.mjs b/browser/components/keptpages/ReadLater.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d05d771a93c7f8b92e2bf9d58333b47a9697da26
+--- /dev/null
++++ b/browser/components/keptpages/ReadLater.sys.mjs
+@@ -0,0 +1,159 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Read later: pages and links saved to read later are ordinary bookmarks in the
++ * folder "Read later" of Other bookmarks; the ones that are read move to its
++ * folder "Read". So Sync carries them, and the read state, like any bookmark.
++ * A saved page is kept at once (KeptPages.sys.mjs), so it opens without the
++ * internet; a saved link is kept when it is first opened from the list. The kept
++ * copies stay on this computer (they are not bookmarks and do not sync).
++ *
++ * Loaded when Read later is first used: the page and link menus, its key,
++ * about:bookmarks.
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  KeptPages: "moz-src:///browser/components/keptpages/KeptPages.sys.mjs",
++  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
++});
++
++const FOLDER_PREF = "browser.readLater.folder";
++const LATER = "Read later";
++const READ = "Read";
++const LOAD_MS = 30000;
++
++const addressOf = browser => Services.io.createExposableURI(browser.currentURI).spec;
++
++/** The folder of that title right inside parentGuid (the first one, if there are several). */
++async function child(parentGuid, title) {
++  const db = await lazy.PlacesUtils.promiseDBConnection();
++  const rows = await db.execute(
++    `SELECT b.guid FROM moz_bookmarks b JOIN moz_bookmarks p ON p.id = b.parent
++     WHERE p.guid = :parentGuid AND b.type = 2 AND b.title = :title ORDER BY b.position LIMIT 1`,
++    { parentGuid, title }
++  );
++  return rows[0]?.getResultByIndex(0) ?? null;
++}
++
++let gFolders = null;
++let gPending = null;
++
++export const ReadLater = {
++  /** {later, read}: the two folders (made when first needed; another computer's arrive by Sync). */
++  folders(make = true) {
++    gPending ??= this._folders(make).finally(() => (gPending = null));
++    return gPending;
++  },
++
++  async _folders(make) {
++    if (gFolders && (await lazy.PlacesUtils.bookmarks.fetch(gFolders.read))) {
++      return gFolders;
++    }
++    const { bookmarks } = lazy.PlacesUtils;
++    let later = Services.prefs.getStringPref(FOLDER_PREF, "");
++    if (!later || !(await bookmarks.fetch(later))) {
++      later = await child(bookmarks.unfiledGuid, LATER);
++    }
++    if (!later && !make) {
++      return null;
++    }
++    later ??= (await bookmarks.insert({ parentGuid: bookmarks.unfiledGuid, type: bookmarks.TYPE_FOLDER, title: LATER })).guid;
++    Services.prefs.setStringPref(FOLDER_PREF, later);
++    const read = (await child(later, READ)) ?? (await bookmarks.insert({ parentGuid: later, type: bookmarks.TYPE_FOLDER, title: READ, index: 0 })).guid;
++    gFolders = { later, read };
++    return gFolders;
++  },
++
++  /** The bookmark of this address in Read later or Read, if there is one. */
++  async find(url) {
++    const folders = await this.folders(false);
++    if (!folders) {
++      return null;
++    }
++    const all = [];
++    await lazy.PlacesUtils.bookmarks.fetch({ url }, b => all.push(b));
++    return all.find(b => b.parentGuid == folders.later || b.parentGuid == folders.read) ?? null;
++  },
++
++  /** Save an address (newest first, unread); returns its bookmark. */
++  async save(url, title) {
++    const { later } = await this.folders();
++    const { bookmarks } = lazy.PlacesUtils;
++    const known = await this.find(url);
++    if (known) {
++      return bookmarks.update({ guid: known.guid, parentGuid: later, index: bookmarks.DEFAULT_INDEX, dateAdded: new Date(), title: known.title || title });
++    }
++    return bookmarks.insert({ parentGuid: later, url, title: title || url });
++  },
++
++  /** The page and link menus and the key: saved at once; a page is kept at once too. */
++  async savePage(win, browser = win.gBrowser.selectedBrowser) {
++    const url = addressOf(browser);
++    await this.save(url, browser.contentTitle);
++    this.hint(win);
++    if (lazy.KeptPages.canKeep(url)) {
++      await lazy.KeptPages.keep(browser, url).catch(console.error);
++    }
++  },
++
++  async saveLink(win, url, title) {
++    await this.save(url, title?.trim());
++    this.hint(win);
++  },
++
++  hint(win) {
++    const anchor = win.document.getElementById("PanelUI-menu-button");
++    win.ConfirmationHint?.show(anchor, "confirmation-hint-read-later");
++  },
++
++  async setRead(guid, read) {
++    const folders = await this.folders();
++    const { bookmarks } = lazy.PlacesUtils;
++    return bookmarks.update({ guid, parentGuid: read ? folders.read : folders.later, index: bookmarks.DEFAULT_INDEX });
++  },
++
++  /** Remove a saved page: the bookmark goes, its kept copy is put aside for Undo. */
++  async remove(guid) {
++    const bookmark = await lazy.PlacesUtils.bookmarks.fetch(guid);
++    if (!bookmark) {
++      return null;
++    }
++    // the copy stays when another bookmark of the same address keeps it
++    let others = 0;
++    await lazy.PlacesUtils.bookmarks.fetch({ url: bookmark.url }, () => others++);
++    const aside = others == 1 && (await lazy.KeptPages.putAside(bookmark.url.href));
++    await lazy.PlacesUtils.bookmarks.remove(guid);
++    return { bookmark, aside };
++  },
++
++  async undo({ bookmark, aside }) {
++    const { guid, parentGuid, url, title, dateAdded } = bookmark;
++    await lazy.PlacesUtils.bookmarks.insert({ guid, parentGuid, url, title, dateAdded });
++    if (aside) {
++      await lazy.KeptPages.bringBack(url.href);
++    }
++  },
++
++  /** Open a saved page in a new tab; one that is not kept yet is kept once it has loaded. */
++  async open(win, url) {
++    const tab = win.gBrowser.addTrustedTab(url);
++    win.gBrowser.selectedTab = tab;
++    if (!lazy.KeptPages.canKeep(url) || (await lazy.KeptPages.info(url))) {
++      return;
++    }
++    const browser = tab.linkedBrowser;
++    const until = ChromeUtils.now() + LOAD_MS;
++    await new Promise(resolve => win.setTimeout(resolve, 500));
++    while (ChromeUtils.now() < until && browser.webProgress?.isLoadingDocument) {
++      await new Promise(resolve => win.setTimeout(resolve, 200));
++    }
++    // still the same page, and still saved
++    if (tab.isConnected && addressOf(browser) == url && (await this.find(url))) {
++      await new Promise(resolve => win.setTimeout(resolve, 800));
++      await lazy.KeptPages.keep(browser, url).catch(console.error);
++    }
++  },
++};
+diff --git a/browser/components/keptpages/aboutBookmarks.html b/browser/components/keptpages/aboutBookmarks.html
+index 1d06c58e26f585535565e2b17ad9a538f6bb998c..670a005e5cc34caeba3b6da3e1b18379077f41b4 100644
+--- a/browser/components/keptpages/aboutBookmarks.html
++++ b/browser/components/keptpages/aboutBookmarks.html
+@@ -20,6 +20,9 @@
+       body { max-width: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr); }
+       nav { display: flex; flex-direction: column; min-height: 0; height: 100vh; box-sizing: border-box; padding: 2.5rem 0.5rem 0 1.25rem; border-inline-end: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+       h1 { margin: 0 0 1rem; }
++      #views { margin: 0 0 0.75rem; width: fit-content; }
++      #list .group { padding: 1rem 0.5rem 0.25rem; font-size: 0.85em; }
++      #list .done { opacity: 0.78; }
+       h2 { margin: 0; }
+       #tools { padding-inline-end: 0.75rem; }
+       #find { width: 100%; }
+@@ -42,6 +45,13 @@
+       #picture { border: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+       #text { max-width: 46rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.5; margin: 0; }
+       #text .h { font-weight: 600; }
++      /* Read later: the kept text in a reading column */
++      #text.reader { max-width: 40rem; font-size: 17px; line-height: 1.65; }
++      #text.reader > div { margin: 0 0 0.85em; }
++      #text.reader .h { font-size: 1.25em; line-height: 1.3; }
++      #removed { margin: 0 0 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
++      #removed[hidden] { display: none; }
++      #removedText { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+       /* no bookmarks: only the message, as the other pages */
+       body.empty { display: block; max-width: 46rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+       body.empty nav { height: auto; padding: 0; border: 0; }
+@@ -59,10 +69,16 @@
+   <body>
+     <nav aria-label="Bookmarks">
+       <h1>Bookmarks</h1>
++      <div id="views" class="switch" role="group" aria-label="Show" hidden>
++        <button id="viewAll" aria-pressed="true">All</button>
++        <button id="viewLater" aria-pressed="false">Read later</button>
++      </div>
+       <p id="empty" hidden>No bookmarks yet. Press the star in the address bar on any page.</p>
++      <p id="emptyLater" hidden>Nothing to read later yet. Right-click a page or a link and choose Read later.</p>
+       <div id="tools" hidden>
+         <input id="find" type="search" placeholder="Search names and kept pages" aria-label="Search names and kept pages" />
+         <p id="count" class="quiet" role="status"></p>
++        <p id="removed" role="status" hidden><span id="removedText"></span><button id="undo">Undo</button></p>
+       </div>
+       <ul id="list" hidden></ul>
+     </nav>
+@@ -74,6 +90,8 @@
+         <button id="open" class="primary">Open page</button>
+         <button id="keep"></button>
+         <button id="remove">Remove kept page</button>
++        <button id="read" hidden></button>
++        <button id="drop" hidden>Remove</button>
+         <div id="view" class="switch" role="group" aria-label="Show the kept page as">
+           <button id="asPicture" aria-pressed="true">Picture</button>
+           <button id="asText" aria-pressed="false">Text</button>
+diff --git a/browser/components/keptpages/aboutBookmarks.mjs b/browser/components/keptpages/aboutBookmarks.mjs
+index 8b9f4f5228093712754a32461ae5ecd484f32923..f5509e8d400fa1b63f5eb886e49438adf63ebcbc 100644
+--- a/browser/components/keptpages/aboutBookmarks.mjs
++++ b/browser/components/keptpages/aboutBookmarks.mjs
+@@ -6,11 +6,14 @@
+  * about:bookmarks: the bookmarks on the left, the kept page on the right
+  * (KeptPages.sys.mjs). Titles, addresses and page text are put on screen
+  * with textContent only; the pictures were made by the browser itself.
++ * about:bookmarks?view=later shows Read later (ReadLater.sys.mjs): unread
++ * first, then read, newest first, the kept text in a reading column.
+  */
+ 
+ import { shortDate } from "chrome://browser/content/swiftletPage.mjs";
+ 
+ const { KeptPages } = ChromeUtils.importESModule("moz-src:///browser/components/keptpages/KeptPages.sys.mjs");
++const { ReadLater } = ChromeUtils.importESModule("moz-src:///browser/components/keptpages/ReadLater.sys.mjs");
+ 
+ const $ = id => document.getElementById(id);
+ const STEP = 200;
+@@ -20,9 +23,15 @@ let bookmarks = [];
+ let found = [];
+ let shown = 0;
+ let current = null;
+-let asText = false;
++let view = new URLSearchParams(location.search).get("view") == "later" ? "later" : "all";
++if (view == "later") {
++  document.title = document.querySelector("h1").textContent = "Read later";
++}
++let asText = view == "later";
+ let blobs = [];
+ let turn = 0;
++let folders = null; // Read later's two folders, once there are any
++let undo = null;
+ 
+ const size = bytes => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
+ const host = url => {
+@@ -33,6 +42,10 @@ const host = url => {
+   }
+ };
+ const openPage = (url, where = "tab") => /^https?:/.test(url) && win.openWebLinkIn(url, where);
++const isLater = b => !!folders && b.parents[0] == folders.later;
++const isRead = b => !!folders && b.parents[0] == folders.read;
++const minutes = b => (b.kept?.words ? `${Math.max(1, Math.round(b.kept.words / 230))} min read` : "");
++const shown_ = () => (view == "later" ? bookmarks.filter(b => isLater(b) || isRead(b)) : bookmarks);
+ 
+ function row(bookmark) {
+   const item = document.createElement("li");
+@@ -44,19 +57,33 @@ function row(bookmark) {
+   name.textContent = bookmark.title;
+   const where = document.createElement("span");
+   where.className = "where quiet";
+-  where.textContent = [bookmark.kept && "Kept page", host(bookmark.url), bookmark.folder].filter(Boolean).join(" · ");
++  where.textContent =
++    view == "later"
++      ? [host(bookmark.url), shortDate(bookmark.added, { time: false }), minutes(bookmark)].filter(Boolean).join(" · ")
++      : [bookmark.kept && "Kept page", host(bookmark.url), bookmark.folder].filter(Boolean).join(" · ");
+   button.append(icon, name, where);
+   button.title = bookmark.url;
++  button.bookmark = bookmark;
+   button.addEventListener("click", () => select(bookmark));
+-  if (bookmark == current) {
+-    button.setAttribute("aria-current", "true");
+-  }
++  item.classList.toggle("done", view == "later" && isRead(bookmark));
++  button.toggleAttribute("aria-current", bookmark == current);
+   item.append(button);
+   return item;
+ }
+ 
+ function more() {
+-  $("list").append(...found.slice(shown, shown + STEP).map(row));
++  const rows = [];
++  for (const b of found.slice(shown, shown + STEP)) {
++    // Read later: a quiet line before the first one that is read
++    if (view == "later" && isRead(b) && !found.slice(0, found.indexOf(b)).some(isRead)) {
++      const group = document.createElement("li");
++      group.className = "group quiet";
++      group.textContent = "Read";
++      rows.push(group);
++    }
++    rows.push(row(b));
++  }
++  $("list").append(...rows);
+   shown = Math.min(found.length, shown + STEP);
+ }
+ 
+@@ -72,13 +99,23 @@ async function search() {
+   if (mine != turn) {
+     return;
+   }
+-  found = bookmarks.filter(b => {
++  const all = shown_();
++  found = all.filter(b => {
+     const all = `${b.title} ${b.url} ${b.folder}`.toLowerCase();
+     return words.every(w => all.includes(w) || (b.kept && texts.get(b.url)?.includes(w)));
+   });
++  if (view == "later") {
++    // unread first, each part newest first
++    found.sort((a, b) => isRead(a) - isRead(b));
++  }
+   $("list").textContent = "";
+   shown = 0;
+   more();
++  if (view == "later") {
++    const read = found.filter(isRead).length;
++    $("count").textContent = `${found.length - read} to read${read ? `, ${read} read` : ""}`;
++    return;
++  }
+   const kept = bookmarks.filter(b => b.kept).length;
+   const count = `${found.length} ${found.length == 1 ? "bookmark" : "bookmarks"}`;
+   $("count").textContent = kept ? `${count}, ${kept} ${kept == 1 ? "kept page" : "kept pages"}` : count;
+@@ -87,6 +124,7 @@ async function search() {
+ function showText(text) {
+   const box = $("text");
+   box.textContent = "";
++  box.classList.toggle("reader", view == "later");
+   for (const line of text.split("\n")) {
+     const p = document.createElement("div");
+     if (/^\s*#{1,6} /.test(line)) {
+@@ -163,10 +201,8 @@ async function showKept() {
+ function select(bookmark) {
+   current = bookmark;
+   for (const button of $("list").querySelectorAll("button")) {
+-    button.toggleAttribute("aria-current", false);
++    button.toggleAttribute("aria-current", button.bookmark == bookmark);
+   }
+-  const i = found.indexOf(bookmark);
+-  $("list").children[i]?.firstChild.setAttribute("aria-current", "true");
+   document.querySelector("main").hidden = !bookmark;
+   if (!bookmark) {
+     $("picture").hidden = $("text").hidden = true;
+@@ -176,34 +212,90 @@ function select(bookmark) {
+   $("address").textContent = bookmark.url;
+   const { kept } = bookmark;
+   const web = KeptPages.canKeep(bookmark.url);
+-  $("open").hidden = $("keep").hidden = !web;
++  const later = view == "later";
++  $("open").hidden = !web;
++  $("keep").hidden = !web || later;
+   $("keep").textContent = kept ? "Keep again" : "Keep page";
+-  $("view").hidden = $("remove").hidden = !kept;
+-  $("state").textContent = kept
+-    ? `Kept page from ${shortDate(kept.at)} · ${size(kept.bytes)}${kept.short ? ". Very long page: the picture has the first part only." : ""}`
+-    : "Only the address is saved. Keep the page to see it here, also when the site is gone.";
++  $("view").hidden = !kept;
++  $("remove").hidden = !kept || later;
++  $("read").hidden = $("drop").hidden = !later;
++  $("read").textContent = isRead(bookmark) ? "Mark as unread" : "Mark as read";
++  // Read later shows the text first, in a reading column; the picture is one click away
++  $("view").prepend(...(later ? [$("asText"), $("asPicture")] : [$("asPicture"), $("asText")]));
++  if (later) {
++    const saved = `Saved ${shortDate(bookmark.added, { time: false })}`;
++    $("state").textContent = kept
++      ? [saved, minutes(bookmark), "Kept: opens without the internet"].filter(Boolean).join(" · ")
++      : `${saved} · Not kept yet: it is kept when you open it`;
++  } else {
++    $("state").textContent = kept
++      ? `Kept page from ${shortDate(kept.at)} · ${size(kept.bytes)}${kept.short ? ". Very long page: the picture has the first part only." : ""}`
++      : "Only the address is saved. Keep the page to see it here, also when the site is gone.";
++  }
+   showKept();
+ }
+ 
+ async function load(url) {
+-  bookmarks = await KeptPages.list();
++  [bookmarks, folders] = await Promise.all([KeptPages.list(), ReadLater.folders(false)]);
++  const later = view == "later";
++  document.title = document.querySelector("h1").textContent = later ? "Read later" : "Bookmarks";
++  $("viewAll").setAttribute("aria-pressed", !later);
++  $("viewLater").setAttribute("aria-pressed", later);
++  const any = shown_().length;
+   // Parts stay hidden until their data is there, and are shown before the list is
+   // filled: nothing appears and disappears while loading, and nothing jumps.
+-  document.body.classList.toggle("empty", !bookmarks.length);
+-  $("empty").hidden = !!bookmarks.length;
+-  $("tools").hidden = $("list").hidden = !bookmarks.length;
++  document.body.classList.toggle("empty", !any && !undo);
++  $("views").hidden = !bookmarks.length && !folders;
++  $("empty").hidden = !!bookmarks.length || later;
++  $("emptyLater").hidden = !!any || !later;
++  $("tools").hidden = !any && !undo;
++  $("list").hidden = !any;
++  $("removed").hidden = !undo;
+   await search();
+-  select(bookmarks.find(b => b.url == url) ?? found[0] ?? null);
++  select(found.find(b => b.url == url) ?? found[0] ?? null);
++}
++
++function setView(to) {
++  if (view != to) {
++    view = to;
++    asText = to == "later";
++    undo = null;
++    load(null);
++  }
+ }
+ 
+ $("find").addEventListener("input", search);
++$("viewAll").addEventListener("click", () => setView("all"));
++$("viewLater").addEventListener("click", () => setView("later"));
++$("read").addEventListener("click", async () => {
++  const { url, guid } = current;
++  await ReadLater.setRead(guid, !isRead(current));
++  await load(url);
++});
++$("drop").addEventListener("click", async () => {
++  const { title } = current;
++  const next = found[found.indexOf(current) + 1] ?? found[found.indexOf(current) - 1];
++  undo = await ReadLater.remove(current.guid);
++  $("removedText").textContent = `Removed “${title}”`;
++  await load(next?.url);
++  $("undo").focus();
++});
++$("undo").addEventListener("click", async () => {
++  const done = undo;
++  undo = null;
++  await ReadLater.undo(done);
++  texts.delete(done.bookmark.url.href);
++  await load(done.bookmark.url.href);
++});
+ $("list").addEventListener("scroll", () => {
+   const list = $("list");
+   if (shown < found.length && list.scrollTop + list.clientHeight > list.scrollHeight - 600) {
+     more();
+   }
+ });
+-$("open").addEventListener("click", () => openPage(current.url));
++$("open").addEventListener("click", () =>
++  view == "later" && KeptPages.canKeep(current.url) ? ReadLater.open(win, current.url) : openPage(current.url)
++);
+ $("asPicture").addEventListener("click", () => ((asText = false), showKept()));
+ $("asText").addEventListener("click", () => ((asText = true), showKept()));
+ $("keep").addEventListener("click", async () => {
+diff --git a/browser/components/keptpages/moz.build b/browser/components/keptpages/moz.build
+index 69628e3865de3db44e9b13fdb1aac63de09587cd..397557d32f385194019d2526fa3a1b788741f0ad 100644
+--- a/browser/components/keptpages/moz.build
++++ b/browser/components/keptpages/moz.build
+@@ -6,6 +6,7 @@ MOZ_SRC_FILES += [
+     "AboutBookmarks.sys.mjs",
+     "KeepPageChild.sys.mjs",
+     "KeptPages.sys.mjs",
++    "ReadLater.sys.mjs",
+ ]
+ 
+ JAR_MANIFESTS += ["jar.mn"]
+diff --git a/browser/locales/en-US/browser/confirmationHints.ftl b/browser/locales/en-US/browser/confirmationHints.ftl
+index d3e52cec70177b02d42e169256c13a4dc56d99df..12a5a67c5758a7569274c983d927449fcb806bc3 100644
+--- a/browser/locales/en-US/browser/confirmationHints.ftl
++++ b/browser/locales/en-US/browser/confirmationHints.ftl
+@@ -8,6 +8,7 @@
+ confirmation-hint-extensions-button-hidden = Moved to menu
+ confirmation-hint-password-removed = Password removed!
+ confirmation-hint-page-bookmarked = Saved to bookmarks
++confirmation-hint-read-later = Saved to Read later
+ confirmation-hint-password-created = Password saved
+ confirmation-hint-password-updated = Password updated
+ confirmation-hint-address-created = Address saved

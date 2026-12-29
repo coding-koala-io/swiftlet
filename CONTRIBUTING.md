@@ -62,6 +62,8 @@ writes into your real Start menu.
 - No new address the browser contacts by default, no partner or reporting service.
 - New files of ours start with the MPL 2.0 header.
 - Pictures are whole files of our own (`patches/16-brand/files/`); no Mozilla logo or mascot.
+- Something a person should notice? Add one step to `STEPS` in
+  `browser/components/tour/Tour.sys.mjs` (change 42, tour), with the version it comes in.
 - Before you send anything: `python -I -B tools/check-release.py --words <your private words
   file> .` must pass in a clean clone of your branch (`git clone . ../check`; a working folder
   also holds builds, whose programs it refuses). It also runs without a words file, then it

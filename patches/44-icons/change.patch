@@ -1,0 +1,707 @@
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index 144979cca5f50ec38b0481e049a15a5b9058c4b6..851a29dcd928f65d3820a43892891b630681b51f 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -81,14 +81,12 @@
+   border-radius: 3px;
+ }
+ 
+-/* Its toolbar button: always the person, in the two colours of a profile copied from
+-   Firefox. The tile is as large as the icon; the button's own hover colour stays around it. */
++/* Its toolbar button: always the person, on a tile in the two colours of a profile copied
++   from Firefox (the tile is part of the picture, profiles-tile.svg). */
+ #swiftlet-profiles-button[own-picture] > .toolbarbutton-icon {
+-  -moz-context-properties: fill;
++  -moz-context-properties: fill, stroke;
+   fill: var(--picture-front, currentColor);
+-  background-image: linear-gradient(var(--picture-back, transparent) 0 0), none;
+-  background-origin: content-box, padding-box;
+-  background-clip: content-box, border-box;
++  stroke: var(--picture-back, transparent);
+ }
+ 
+ .swiftlet-profiles-note {
+@@ -515,6 +513,15 @@ menuitem[badge]::after {
+   border-radius: 4px;
+ }
+ 
++/* Linux: the desktop's own colour is too dark for a dark toolbar (the star of a bookmarked
++   page, the line of the selected tab): Swiftlet's colour, as on Windows. */
++@media (-moz-platform: linux) and (not (forced-colors)) {
++  :root {
++    --color-accent-primary: light-dark(var(--color-blue-60), var(--color-cyan-30)) !important;
++    --toolbarbutton-icon-fill-attention: light-dark(var(--color-blue-60), var(--color-cyan-30)) !important;
++  }
++}
++
+ /* sitepanel: the site button at the left of the address bar says the connection at a
+    glance: a closed lock (private), an open lock struck through in red with "Not secure"
+    (not private), a lock with a mark (a problem), a page (a file on this computer).
+@@ -527,6 +534,11 @@ menuitem[badge]::after {
+   &.insecure {
+     list-style-image: url(chrome://browser/content/sitepanel/insecure.svg) !important;
+     fill: var(--icon-color-critical);
++
++    /* pressed, the background would swallow the red */
++    &[open] {
++      background-color: transparent !important;
++    }
+   }
+   &.warning {
+     list-style-image: url(chrome://browser/content/sitepanel/warning.svg) !important;
+diff --git a/browser/components/aicontrol/ui/ai-control-active.svg b/browser/components/aicontrol/ui/ai-control-active.svg
+index adb6988cdbc1e5d29d3a13cf1607de8adac91a3f..83eaf66960739c4e4a11d13c8154038a01f1c57e 100644
+--- a/browser/components/aicontrol/ui/ai-control-active.svg
++++ b/browser/components/aicontrol/ui/ai-control-active.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+-  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z" fill="context-fill"/>
+-  <circle cx="12.5" cy="12.5" r="2" fill="context-fill" stroke="none"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M6.75 3.75Q7.96 8.04 12.25 9.25Q7.96 10.46 6.75 14.75Q5.54 10.46 1.25 9.25Q5.54 8.04 6.75 3.75z" fill="context-fill" fill-opacity="context-fill-opacity"/>
++  <path d="M12.5 1.25Q13.06 2.94 14.75 3.5Q13.06 4.06 12.5 5.75Q11.94 4.06 10.25 3.5Q11.94 2.94 12.5 1.25z" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-off.svg b/browser/components/aicontrol/ui/ai-control-off.svg
+index f4141e56bee6deb625ad8d7ac03ade5ae7dbaec1..e124005dbac2cc5879ca2684707f1762a8d00f38 100644
+--- a/browser/components/aicontrol/ui/ai-control-off.svg
++++ b/browser/components/aicontrol/ui/ai-control-off.svg
+@@ -1,6 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+-  <path d="M8 1.25 9.6 6.4 14.75 8 9.6 9.6 8 14.75 6.4 9.6 1.25 8 6.4 6.4z"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M6.75 3.75Q7.96 8.04 12.25 9.25Q7.96 10.46 6.75 14.75Q5.54 10.46 1.25 9.25Q5.54 8.04 6.75 3.75z"/>
++  <path d="M12.5 1.25Q13.06 2.94 14.75 3.5Q13.06 4.06 12.5 5.75Q11.94 4.06 10.25 3.5Q11.94 2.94 12.5 1.25z"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-on.svg b/browser/components/aicontrol/ui/ai-control-on.svg
+index 362c8980bb4e22b6e9c2429f1857a0545443a8ee..1206480d34be854bd4b785aeb65ef617bcea2abb 100644
+--- a/browser/components/aicontrol/ui/ai-control-on.svg
++++ b/browser/components/aicontrol/ui/ai-control-on.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+-  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z"/>
+-  <circle cx="12.5" cy="12.5" r="1.75" fill="context-fill" stroke="none"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M6.75 3.75Q7.96 8.04 12.25 9.25Q7.96 10.46 6.75 14.75Q5.54 10.46 1.25 9.25Q5.54 8.04 6.75 3.75z"/>
++  <path d="M12.5 1.25Q13.06 2.94 14.75 3.5Q13.06 4.06 12.5 5.75Q11.94 4.06 10.25 3.5Q11.94 2.94 12.5 1.25z" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-paused.svg b/browser/components/aicontrol/ui/ai-control-paused.svg
+index d852b7914cc8e4d2c60b4d5ca9af20bcb28e2b8f..5c537bbe6e8ab818f8f1a185374b50e0f72aaa77 100644
+--- a/browser/components/aicontrol/ui/ai-control-paused.svg
++++ b/browser/components/aicontrol/ui/ai-control-paused.svg
+@@ -1,7 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+-  <path d="M6.5 1.25 7.8 5.2 11.75 6.5 7.8 7.8 6.5 11.75 5.2 7.8 1.25 6.5 5.2 5.2z"/>
+-  <path d="M11 10.75v3.5M14 10.75v3.5"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M6.75 3.75Q7.96 8.04 12.25 9.25Q7.96 10.46 6.75 14.75Q5.54 10.46 1.25 9.25Q5.54 8.04 6.75 3.75z"/>
++  <path d="M11.25 1.75v3.5M14.25 1.75v3.5"/>
+ </svg>
+diff --git a/browser/components/aicontrol/ui/ai-control-tab.svg b/browser/components/aicontrol/ui/ai-control-tab.svg
+index 753896370babca0a36aabb046c9bce1e74041e5c..cf53c5ee65b6004a3c463795953b415cbf1db76f 100644
+--- a/browser/components/aicontrol/ui/ai-control-tab.svg
++++ b/browser/components/aicontrol/ui/ai-control-tab.svg
+@@ -2,5 +2,5 @@
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+ <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" fill="context-fill">
+-  <path d="M5 .5 6.05 3.95 9.5 5 6.05 6.05 5 9.5 3.95 6.05.5 5 3.95 3.95z"/>
++  <path d="M5 0.5Q5.99 4.01 9.5 5Q5.99 5.99 5 9.5Q4.01 5.99 0.5 5Q4.01 4.01 5 0.5z"/>
+ </svg>
+diff --git a/browser/components/customizableui/CustomizableWidgets.sys.mjs b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+index ee7b6b4d6e2b48f79120542ebee9e2278518b5b9..30fda0231bb1b0ea8e0f9c3166adac35c2fd8737 100644
+--- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
++++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
+@@ -1209,6 +1209,25 @@ CustomizableWidgets.push({
+   },
+ });
+ 
++// The tile's two colours; a person too close to its tile in brightness (contrast under 3:1,
++// possible with a theme of one's own) is drawn in black or white instead.
++function tileColours(win, back, front) {
++  const rgb = c => c && win.CSS.supports("color", c) && win.InspectorUtils.colorToRGBA(c);
++  const [b, f] = [rgb(back), rgb(front)];
++  if (!b || !f) {
++    return null;
++  }
++  const lum = c =>
++    [c.r, c.g, c.b].map(v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
++      .reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
++  const ratio = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
++  const lb = lum(b);
++  if (ratio(lb, lum(f)) >= 3) {
++    return [back, front];
++  }
++  return [back, ratio(lb, 0) >= ratio(lb, 1) ? "black" : "white"];
++}
++
+ export function paintProfilesButton(node) {
+   let look = {};
+   const kept = Services.prefs.getStringPref(PROFILE_LOOK_PREF, "");
+@@ -1217,14 +1236,16 @@ export function paintProfilesButton(node) {
+   } catch (e) {}
+   const own = typeof look.image == "string" && look.image;
+   // Always the person: a profile's picture can be a star, like the bookmark button beside it.
+-  node.setAttribute("image", "chrome://browser/content/firefoximport/profiles.svg");
++  // A copy from Firefox shows it on a tile in that profile's two colours.
++  node.setAttribute("image", `chrome://browser/content/firefoximport/${own ? "profiles-tile" : "profiles"}.svg`);
+   node.toggleAttribute("own-picture", !!own);
+   node.setAttribute("tooltiptext", look.name ? `Profiles: ${look.name}` : "Profiles");
++  const colours = own && tileColours(node.ownerDocument.defaultView, look.back, look.front);
+   for (const [name, colour] of [
+-    ["--picture-back", look.back],
+-    ["--picture-front", look.front],
++    ["--picture-back", colours?.[0]],
++    ["--picture-front", colours?.[1]],
+   ]) {
+-    if (own && node.ownerDocument.defaultView.CSS.supports("color", colour ?? "")) {
++    if (colour) {
+       node.style.setProperty(name, colour);
+     } else {
+       node.style.removeProperty(name);
+diff --git a/browser/components/firefoximport/jar.mn b/browser/components/firefoximport/jar.mn
+index ab7f68ffff175d83a2f2bbd2aa947e228419f0d3..b6b0574019f66a775946aea3ba2fc260fe0b9527 100644
+--- a/browser/components/firefoximport/jar.mn
++++ b/browser/components/firefoximport/jar.mn
+@@ -7,3 +7,4 @@ browser.jar:
+     content/browser/firefoximport/firefoxImport.mjs   (firefoxImport.mjs)
+     content/browser/firefoximport/firefoxImport.css   (firefoxImport.css)
+     content/browser/firefoximport/profiles.svg        (profiles.svg)
++    content/browser/firefoximport/profiles-tile.svg   (profiles-tile.svg)
+diff --git a/browser/components/firefoximport/profiles-tile.svg b/browser/components/firefoximport/profiles-tile.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..43aaf4f6c7dd3f697924334768d7b8d18bc68616
+--- /dev/null
++++ b/browser/components/firefoximport/profiles-tile.svg
+@@ -0,0 +1,8 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="context-fill">
++  <rect width="16" height="16" rx="3" fill="context-stroke"/>
++  <circle cx="8" cy="5.75" r="2.5"/>
++  <path d="M3.5 13.25a3.25 3.25 0 0 1 3.25-3.25h2.5a3.25 3.25 0 0 1 3.25 3.25z"/>
++</svg>
+diff --git a/browser/components/firefoximport/profiles.svg b/browser/components/firefoximport/profiles.svg
+index 3c3e56aa605ee418cf54ece27d35ef01db667a72..482ef4560335d0d783fad476fe4b5c3de2a8ffd9 100644
+--- a/browser/components/firefoximport/profiles.svg
++++ b/browser/components/firefoximport/profiles.svg
+@@ -1,6 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+-  <path d="M8 1.75a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5zM2.5 14.25v-1a3.5 3.5 0 0 1 3.5-3.5h4a3.5 3.5 0 0 1 3.5 3.5v1z"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="7.75" cy="5" r="2.75"/>
++  <path d="M2.75 14.25v-.5a3.5 3.5 0 0 1 3.5-3.5h3a3.5 3.5 0 0 1 3.5 3.5v.5"/>
+ </svg>
+diff --git a/browser/themes/shared/downloads/downloads.svg b/browser/themes/shared/downloads/downloads.svg
+index b978e9c4d3e5ea0de49c9d56312c761bec1f41f3..f4df406bf9e9d53385cfbc72b2deb39292f2bc9a 100644
+--- a/browser/themes/shared/downloads/downloads.svg
++++ b/browser/themes/shared/downloads/downloads.svg
+@@ -1,21 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M8.25.625a.625.625 0 0 0-1.25 0l0 8.323-3.308-3.309a.626.626 0 0 0-.885.885L7.285 11l.681 0 4.477-4.476a.626.626 0 0 0-.885-.885L8.25 8.947l0-8.322z"/>
+-  <path d="M12.25 15a2 2 0 0 0 2-2l0-1.375a.625.625 0 0 0-1.25 0l0 1.525-.6.6-9.55 0-.6-.6 0-1.525a.625.625 0 0 0-1.25 0L1 13a2 2 0 0 0 2 2l9.25 0z"/>
+-</g>
+-<g class="nova">
+-  <path d="M14.25 11a.75.75 0 0 1 .75.75v1.256c0 1.38-1.024 2.57-2.414 2.731a40 40 0 0 1-8.526.069l-.622-.067A2.76 2.76 0 0 1 1 13.003V11.75a.75.75 0 0 1 1.5 0v1.253c0 .635.48 1.174 1.11 1.246l.597.063a38.6 38.6 0 0 0 8.207-.065 1.24 1.24 0 0 0 1.086-1.241V11.75a.75.75 0 0 1 .75-.75" />
+-  <path d="M8 1a.75.75 0 0 1 .75.75v7.897l2.22-2.22a.75.75 0 0 1 1.062 1.061l-3.146 3.146c-.236.236-.55.366-.884.366H8c-.334 0-.648-.13-.884-.366L3.97 8.488a.75.75 0 0 1 1.06-1.061l2.22 2.219V1.75A.75.75 0 0 1 8 1" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M7.75 1.75v6.5M4.75 5.5l3 3 3-3"/>
++  <path d="M2.25 10.75v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/>
+ </svg>
+diff --git a/browser/themes/shared/fxa/avatar-empty.svg b/browser/themes/shared/fxa/avatar-empty.svg
+index b2b1b69ca551fcad233a4a68c9b6f6bd77a6fa64..e8a7597a928437d465f664d5ed1b44e28cdeed8f 100644
+--- a/browser/themes/shared/fxa/avatar-empty.svg
++++ b/browser/themes/shared/fxa/avatar-empty.svg
+@@ -1,18 +1,8 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton"><g clip-path="url(#a)"><path d="M8 4a2.38 2.38 0 0 0-2.293 3.008 2.35 2.35 0 0 0 1.661 1.661A2.376 2.376 0 1 0 8 4z"/><path d="M8 1.5c3.584 0 6.5 2.916 6.5 6.5s-2.916 6.5-6.5 6.5A6.508 6.508 0 0 1 1.5 8c0-3.584 2.916-6.5 6.5-6.5zM8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0z"/><path d="M8 13.5a5.498 5.498 0 0 0 4.667-2.603A2 2 0 0 0 11 10H5a2 2 0 0 0-1.667.897A5.498 5.498 0 0 0 8 13.5z"/></g><defs><clipPath id="a"><path fill="#fff" d="M0 0h16v16H0z"/></clipPath></defs></g>
+-<g class="nova">
+-  <path d="M7.999 9c1.018 0 1.951.076 2.784.19.636.087 1.161.47 1.456.997.174.31.133.71-.083.992A5.22 5.22 0 0 1 8 13.25l-.001.001a5.22 5.22 0 0 1-4.156-2.071.92.92 0 0 1-.083-.992 1.97 1.97 0 0 1 1.455-.998C6.049 9.076 6.98 9 7.999 9M8 3.75a2 2 0 0 1 2 2.001c0 1.278-1.2 2.276-2.533 1.93a1.98 1.98 0 0 1-1.398-1.398A2.004 2.004 0 0 1 8 3.75" />
+-  <path fill-rule="evenodd" d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0m0 1.5A6.51 6.51 0 0 0 1.5 8c0 3.584 2.916 6.5 6.5 6.5s6.5-2.916 6.5-6.5S11.584 1.5 8 1.5" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="7.75" cy="8" r="6.5"/>
++  <circle cx="7.75" cy="6.5" r="2.25"/>
++  <path d="M3.85 13.2a4.5 4.5 0 0 1 7.8 0"/>
+ </svg>
+diff --git a/browser/themes/shared/fxa/avatar.svg b/browser/themes/shared/fxa/avatar.svg
+index 6dea974531c66befce63017f9dbed5a124b1721e..2ba5e6c8c39940e1906ece361894aabc1086ce50 100644
+--- a/browser/themes/shared/fxa/avatar.svg
++++ b/browser/themes/shared/fxa/avatar.svg
+@@ -1,19 +1,8 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M8.5 1a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zm0 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm0 9.75c-1.912 0-3.571-1.038-4.489-2.569A1.993 1.993 0 0 1 5.505 11l5.99 0c.596 0 1.126.267 1.494.681-.918 1.531-2.577 2.569-4.489 2.569z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0m-.001 9c-1.018 0-1.95.076-2.784.19a1.97 1.97 0 0 0-1.455.999.92.92 0 0 0 .083.99 5.22 5.22 0 0 0 4.156 2.072L8 13.25a5.22 5.22 0 0 0 4.156-2.071.92.92 0 0 0 .083-.992 1.97 1.97 0 0 0-1.456-.997A20.5 20.5 0 0 0 8 9m0-5.25a2.004 2.004 0 0 0-1.93 2.533 1.98 1.98 0 0 0 1.397 1.399A2.004 2.004 0 0 0 10 5.75a2 2 0 0 0-2-2" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="7.75" cy="8" r="6.5"/>
++  <circle cx="7.75" cy="6.5" r="2.25" fill="context-fill" fill-opacity="context-fill-opacity"/>
++  <path d="M3.85 13.2a4.5 4.5 0 0 1 7.8 0" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/back.svg b/browser/themes/shared/icons/back.svg
+index 0b577709cb84862d42bbe57dcb0784542743e25b..eeb911800bd75924ada3fcb2cc7a6757c10cd70b 100644
+--- a/browser/themes/shared/icons/back.svg
++++ b/browser/themes/shared/icons/back.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M6.69 2.25 1.22 7.72a.75.75 0 0 0 0 1.06l5.47 5.47 1.06-1.061L3.56 9H15V7.5H3.56l4.19-4.19-1.06-1.06z"/>
+-</g>
+-<g class="nova">
+-  <path d="M6.055 2.219a.75.75 0 0 1 1.061 1.06L3.145 7.25H14.25a.75.75 0 0 1 0 1.5H3.147l3.97 3.969a.75.75 0 0 1-1.061 1.063L1.513 9.238A1.74 1.74 0 0 1 1 8c0-.467.182-.907.513-1.237z" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M13.25 7.75H2.75M6.75 3.75l-4 4 4 4"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/bookmark-hollow.svg b/browser/themes/shared/icons/bookmark-hollow.svg
+index 8ed5b3800a735c47458faa046f6c040513332bb4..8a409b8d4114ac5909883ab2dff06ba9d2d916f3 100644
+--- a/browser/themes/shared/icons/bookmark-hollow.svg
++++ b/browser/themes/shared/icons/bookmark-hollow.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M4.185 15.499c-.336 0-.671-.104-.957-.313a1.62 1.62 0 0 1-.621-1.72l.86-3.375-2.68-2.226A1.618 1.618 0 0 1 .279 6.11a1.621 1.621 0 0 1 1.444-1.122l3.475-.225 1.288-3.237C6.735.903 7.329.5 8 .5s1.265.403 1.514 1.026l1.288 3.237 3.475.225a1.62 1.62 0 0 1 1.444 1.122 1.62 1.62 0 0 1-.509 1.757l-2.68 2.225.86 3.375a1.62 1.62 0 0 1-.621 1.72 1.618 1.618 0 0 1-1.828.059L8 13.385l-2.944 1.861a1.63 1.63 0 0 1-.871.253zM8 1.75a.365.365 0 0 0-.352.239L6.214 5.592l-.541.393-3.87.251a.366.366 0 0 0-.336.261.364.364 0 0 0 .119.407L4.57 9.383l.206.635-.958 3.758a.364.364 0 0 0 .145.399c.063.047.23.139.426.014l3.278-2.071.668 0 3.278 2.071a.365.365 0 0 0 .426-.014.367.367 0 0 0 .143-.4l-.958-3.758.206-.635 2.984-2.478a.364.364 0 0 0 .119-.408.367.367 0 0 0-.336-.261l-3.869-.251-.541-.393-1.435-3.603A.367.367 0 0 0 8 1.75z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M6.465 1.48c.643-1.314 2.58-1.268 3.137.13h.001l1.184 2.974 3.598.235.134.013c1.364.192 2.031 1.92.957 2.939q-.33.314-.706.63a16 16 0 0 1-2.24 1.575l.855 3.351c.383 1.5-1.219 2.649-2.522 1.92a18 18 0 0 1-2.858-1.988 18 18 0 0 1-1.024.809l-.44.311a18 18 0 0 1-1.394.867c-1.303.73-2.906-.419-2.523-1.918l.852-3.352A16 16 0 0 1 .533 7.772c-1.11-1.053-.362-2.86 1.09-2.953l3.598-.235 1.185-2.973zm1.745.685a.22.22 0 0 0-.41 0L6.44 5.58a.75.75 0 0 1-.648.471l-4.072.265a.22.22 0 0 0-.2.15.2.2 0 0 0-.012.12c.006.029.02.061.057.097l.31.284q.159.144.33.287c.9.758 1.77 1.302 2.495 1.689a.75.75 0 0 1 .373.846l-.996 3.909a.2.2 0 0 0 .003.13.2.2 0 0 0 .074.096.23.23 0 0 0 .259.014c.414-.233.843-.496 1.279-.795l.403-.286q.588-.432 1.073-.854a1.27 1.27 0 0 1 1.58-.074l.094.074.335.284q.345.284.737.57l.402.285q.655.449 1.28.796c.096.054.187.04.26-.014a.2.2 0 0 0 .073-.095.2.2 0 0 0 .003-.13l-.996-3.91a.75.75 0 0 1 .373-.846 14.4 14.4 0 0 0 3.135-2.26l.04-.052a.2.2 0 0 0 .017-.045.2.2 0 0 0-.012-.12.22.22 0 0 0-.2-.15l-4.072-.265a.75.75 0 0 1-.648-.47L8.445 2.757z" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M7.75 1.75 9.43 6.04 14.03 6.31 10.46 9.23 11.63 13.69 7.75 11.2 3.87 13.69 5.04 9.23 1.47 6.31 6.07 6.04z"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/bookmark.svg b/browser/themes/shared/icons/bookmark.svg
+index 4831e45e67546f95f5022f07e35c54a6f04c21f1..1fdf2a3314841252d7376a84c1e86d413efa5b62 100644
+--- a/browser/themes/shared/icons/bookmark.svg
++++ b/browser/themes/shared/icons/bookmark.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M3.475 9.824.615 7.449A1.207 1.207 0 0 1 .237 6.14a1.205 1.205 0 0 1 1.074-.835l3.697-.239.501-.375 1.364-3.427C7.059.8 7.501.5 8 .5s.941.3 1.127.763l0 .001 1.364 3.427.501.375 3.697.239c.498.032.92.36 1.074.835.155.476.006.99-.378 1.309L12.53 9.82l-.18.592.91 3.575c.123.485-.059.986-.463 1.279a1.213 1.213 0 0 1-1.36.045L8.31 13.334l-.621 0-3.126 1.977c-.426.266-.96.247-1.361-.045a1.205 1.205 0 0 1-.463-1.279l.908-3.566-.172-.597z"/>
+-</g>
+-<g class="nova">
+-  <path d="M8 1.026c.516 0 .957.3 1.148.78l1.293 3.248 3.894.252c.501.033.918.348 1.09.823a1.2 1.2 0 0 1-.302 1.294 15.5 15.5 0 0 1-3.163 2.313l.942 3.698c.123.486-.045.978-.44 1.28-.403.311-.93.346-1.376.096a17.3 17.3 0 0 1-2.915-2.048.25.25 0 0 0-.339 0 18 18 0 0 1-2.915 2.048 1.3 1.3 0 0 1-.62.165h-.003c-.267 0-.53-.088-.756-.26a1.21 1.21 0 0 1-.44-1.28l.942-3.699A15.5 15.5 0 0 1 .877 7.423 1.2 1.2 0 0 1 .575 6.13c.173-.475.59-.79 1.09-.823l3.894-.252 1.293-3.249c.19-.48.632-.779 1.148-.779" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M7.75 1.75 9.43 6.04 14.03 6.31 10.46 9.23 11.63 13.69 7.75 11.2 3.87 13.69 5.04 9.23 1.47 6.31 6.07 6.04z" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/forward.svg b/browser/themes/shared/icons/forward.svg
+index 862b3da3a0b55343515490f948a474bfae5204c7..b6255dd7e2a6a4aade2b1054776401c317613c49 100644
+--- a/browser/themes/shared/icons/forward.svg
++++ b/browser/themes/shared/icons/forward.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M12.44 9H1V7.5h11.44L8.25 3.31l1.06-1.06 5.47 5.47a.75.75 0 0 1 0 1.06l-5.47 5.47-1.06-1.061L12.44 9z"/>
+-</g>
+-<g class="nova">
+-  <path d="M8.884 2.218a.75.75 0 0 1 1.061 0l4.543 4.543c.331.33.513.77.513 1.237s-.182.907-.513 1.238l-4.543 4.543a.75.75 0 0 1-.53.22V14a.751.751 0 0 1-.53-1.281L12.85 8.75H1.75a.75.75 0 0 1 0-1.5h11.105L8.884 3.28a.75.75 0 0 1 0-1.061" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M2.75 7.75h10.5M9.25 3.75l4 4-4 4"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/home.svg b/browser/themes/shared/icons/home.svg
+index b4e80ecfc03398b7e4e0a8411f8abdbcb9af466a..d776eaa8d049aba0e19b5c93452e3130176377b3 100644
+--- a/browser/themes/shared/icons/home.svg
++++ b/browser/themes/shared/icons/home.svg
+@@ -1,19 +1,8 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M14.817 7.507 8.852 1.542a1.918 1.918 0 0 0-2.703 0L.183 7.507A.618.618 0 0 0 1 8.436L1 14a2 2 0 0 0 2 2l9 0a2 2 0 0 0 2-2l0-5.564a.62.62 0 0 0 .375.139.626.626 0 0 0 .442-1.068zM8.75 14.75l-2.5 0 0-4 .5-.5 1.5 0 .5.5 0 4zm4-.581-.6.581-2.15 0L10 11a2 2 0 0 0-2-2L7 9a2 2 0 0 0-2 2l0 3.75-2.15 0-.6-.581-.001-6.96 4.783-4.783a.663.663 0 0 1 .936 0L12.75 7.21l0 6.959z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M6.41 1.138a2.75 2.75 0 0 1 3.183 0 36 36 0 0 1 6.223 5.617.75.75 0 0 1-1.13.988q-.091-.104-.185-.207v4.5a2.75 2.75 0 0 1-2.435 2.735 36.2 36.2 0 0 1-8.102.003A2.76 2.76 0 0 1 1.5 12.038V7.536l-.185.207a.74.74 0 0 1-.563.255L.75 8a.75.75 0 0 1-.563-1.245A36.2 36.2 0 0 1 6.41 1.138M8 9.5c-.397 0-.753.053-1.057.125l-.288.078a.24.24 0 0 0-.155.233v3.527q1.5.064 3 0V9.94a.26.26 0 0 0-.1-.206l-.06-.03A4.6 4.6 0 0 0 8 9.5m.724-7.14a1.245 1.245 0 0 0-1.445 0A35 35 0 0 0 3 5.954v6.084c0 .638.486 1.172 1.131 1.246q.433.048.87.084V9.936c0-.74.467-1.436 1.214-1.666a6.1 6.1 0 0 1 3.566-.002c.745.23 1.22.928 1.22 1.67v3.432q.448-.039.897-.09A1.25 1.25 0 0 0 13 12.037V5.953q-.299-.295-.603-.583a35 35 0 0 0-3.674-3.01" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M1.75 7.25 7.75 2l6 5.25"/>
++  <path d="M3.25 6.25v6.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-6.5"/>
++  <path d="M6.25 13.75v-3.5h3v3.5"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/menu-badged.svg b/browser/themes/shared/icons/menu-badged.svg
+index fdb63b9f902280842250d496e7a7769c86cdf849..d2ddb5f586c92d79d99fca9f3414b1053ecdbe13 100644
+--- a/browser/themes/shared/icons/menu-badged.svg
++++ b/browser/themes/shared/icons/menu-badged.svg
+@@ -1,21 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M2.625 4.25a.625.625 0 0 1 0-1.25l4.488 0a.625.625 0 0 1 0 1.25l-4.488 0z"/>
+-  <path d="m13.375 8.25-10.75 0a.625.625 0 0 1 0-1.25l10.75 0a.625.625 0 0 1 0 1.25z"/>
+-  <path d="m13.375 12.25-10.75 0a.625.625 0 0 1 0-1.25l10.75 0a.625.625 0 0 1 0 1.25z"/>
+-</g>
+-<g class="nova">
+-  <path d="M13.25 11a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5zm0-4a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5zm-6-4a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5z" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M2.25 3.75h6.5M2.25 7.75h11M2.25 11.75h11"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/menu.svg b/browser/themes/shared/icons/menu.svg
+index aa2b01f57a80eb1b82460897e4645ea262087fb5..0729ce8a98ca0c671665c3105fee727da8e5b456 100644
+--- a/browser/themes/shared/icons/menu.svg
++++ b/browser/themes/shared/icons/menu.svg
+@@ -1,21 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="m13.375 4.25-10.75 0a.625.625 0 0 1 0-1.25l10.75 0a.625.625 0 0 1 0 1.25z"/>
+-  <path d="m13.375 8.25-10.75 0a.625.625 0 0 1 0-1.25l10.75 0a.625.625 0 0 1 0 1.25z"/>
+-  <path d="m13.375 12.25-10.75 0a.625.625 0 0 1 0-1.25l10.75 0a.625.625 0 0 1 0 1.25z"/>
+-</g>
+-<g class="nova">
+-  <path d="M13.25 11a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5zm0-4a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5zm0-4a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5z" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M2.25 3.75h11M2.25 7.75h11M2.25 11.75h11"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/sidebar-collapsed-right.svg b/browser/themes/shared/icons/sidebar-collapsed-right.svg
+index 70eca7c1b6caa13ab001c25704adb084b905029c..63e99afdb29b2434163bff39bde71796001cc5fb 100644
+--- a/browser/themes/shared/icons/sidebar-collapsed-right.svg
++++ b/browser/themes/shared/icons/sidebar-collapsed-right.svg
+@@ -1,19 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity" xmlns="http://www.w3.org/2000/svg">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-<path fill-rule="evenodd" clip-rule="evenodd" d="M14 2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h12zm-2 10.5H2a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5h10v9z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8 2c2.001 0 3.858.113 5.546.288A2.746 2.746 0 0 1 16 5.025v5.95a2.76 2.76 0 0 1-2.477 2.74 53.6 53.6 0 0 1-11.069-.003A2.746 2.746 0 0 1 0 10.975v-5.95a2.76 2.76 0 0 1 2.478-2.74A54 54 0 0 1 8 2m0 1.5c-1.617 0-3.418.074-5.368.276v.001A1.26 1.26 0 0 0 1.5 5.025v5.95c0 .644.481 1.179 1.11 1.245a52 52 0 0 0 9.39.126V3.654A52 52 0 0 0 8 3.5" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="1.25" y="2.75" width="13.5" height="10.5" rx="1"/>
++  <path d="M10.75 2.75v10.5"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/sidebar-collapsed.svg b/browser/themes/shared/icons/sidebar-collapsed.svg
+index 97c060a16e9d0ce78fd2472bbd9c7f8511c5745d..5cb60490554c8aecfee20e4747a0d22cc1b07b93 100644
+--- a/browser/themes/shared/icons/sidebar-collapsed.svg
++++ b/browser/themes/shared/icons/sidebar-collapsed.svg
+@@ -1,19 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-<path fill-rule="evenodd" clip-rule="evenodd" d="M2 2C0.895786 2 0 2.89579 0 4V12C0 13.1042 0.895786 14 2 14H14C15.1042 14 16 13.1042 16 12V4C16 2.89579 15.1042 2 14 2H2ZM4 12.5H14C14.2758 12.5 14.5 12.2758 14.5 12V4C14.5 3.72421 14.2758 3.5 14 3.5H4V12.5Z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8 2c1.455 0 3.056.059 4.777.213l.746.072.258.04A2.76 2.76 0 0 1 16 5.024v5.95c0 1.4-1.049 2.59-2.454 2.737a53.6 53.6 0 0 1-11.068.003A2.76 2.76 0 0 1 0 10.975v-5.95c0-1.4 1.049-2.59 2.454-2.737A54 54 0 0 1 8 2m0 1.5c-1.41 0-2.746.058-4 .154v8.692a52 52 0 0 0 9.39-.126 1.246 1.246 0 0 0 1.11-1.245v-5.95c0-.638-.49-1.18-1.133-1.248A52 52 0 0 0 8 3.5" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="1.25" y="2.75" width="13.5" height="10.5" rx="1"/>
++  <path d="M5.25 2.75v10.5"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/sidebar-expanded-right.svg b/browser/themes/shared/icons/sidebar-expanded-right.svg
+index 0d2ea0e3ce7cc2e10b46071300c7e87ceccc4f48..ccc0fbcd048a97fc8588990457a2846c1221f481 100644
+--- a/browser/themes/shared/icons/sidebar-expanded-right.svg
++++ b/browser/themes/shared/icons/sidebar-expanded-right.svg
+@@ -1,19 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity" xmlns="http://www.w3.org/2000/svg">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-<path fill-rule="evenodd" clip-rule="evenodd" d="M2 2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H2zm-.5 2a.5.5 0 0 1 .5-.5h8v9H2a.5.5 0 0 1-.5-.5V4z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8 2c2.001 0 3.858.113 5.546.288A2.746 2.746 0 0 1 16 5.025v5.95a2.76 2.76 0 0 1-2.477 2.74 53.6 53.6 0 0 1-11.069-.003A2.746 2.746 0 0 1 0 10.975v-5.95a2.76 2.76 0 0 1 2.478-2.74A54 54 0 0 1 8 2m0 1.5c-1.617 0-3.418.074-5.368.276v.001A1.26 1.26 0 0 0 1.5 5.025v5.95c0 .644.481 1.179 1.11 1.245a52 52 0 0 0 7.39.24V3.54a52 52 0 0 0-2-.04" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="1.25" y="2.75" width="13.5" height="10.5" rx="1"/>
++  <path d="M14.75 3.75a1 1 0 0 0-1-1h-5v10.5h5a1 1 0 0 0 1-1z" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/browser/themes/shared/icons/sidebar-expanded.svg b/browser/themes/shared/icons/sidebar-expanded.svg
+index 02157f7d01f27cd694466bc276a06399379e2cc5..707d963f19e04d749d030e80a5224cc40c317373 100644
+--- a/browser/themes/shared/icons/sidebar-expanded.svg
++++ b/browser/themes/shared/icons/sidebar-expanded.svg
+@@ -1,19 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-<path fill-rule="evenodd" clip-rule="evenodd" d="M2 2C0.895786 2 0 2.89579 0 4V12C0 13.1042 0.895786 14 2 14H14C15.1042 14 16 13.1042 16 12V4C16 2.89579 15.1042 2 14 2H2ZM6 12.5H14C14.2758 12.5 14.5 12.2758 14.5 12V4C14.5 3.72421 14.2758 3.5 14 3.5H6V12.5Z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8 2c1.455 0 3.056.059 4.777.213l.746.072.258.04A2.76 2.76 0 0 1 16 5.024v5.95c0 1.4-1.049 2.59-2.454 2.737a53.6 53.6 0 0 1-11.068.003A2.76 2.76 0 0 1 0 10.975v-5.95c0-1.4 1.049-2.59 2.454-2.737A54 54 0 0 1 8 2m0 1.5q-1.026 0-2 .04v8.92a52 52 0 0 0 7.39-.24 1.246 1.246 0 0 0 1.11-1.245v-5.95c0-.638-.49-1.18-1.133-1.248A52 52 0 0 0 8 3.5" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <rect x="1.25" y="2.75" width="13.5" height="10.5" rx="1"/>
++  <path d="M1.25 3.75a1 1 0 0 1 1-1h5v10.5h-5a1 1 0 0 1-1-1z" fill="context-fill" fill-opacity="context-fill-opacity"/>
+ </svg>
+diff --git a/layout/style/res/close-12.svg b/layout/style/res/close-12.svg
+index b4eb2600f9e0d239e6ea99d16d80c7e4a2587daa..37534fca4730a13d2004314e00b2c43c576a851d 100644
+--- a/layout/style/res/close-12.svg
++++ b/layout/style/res/close-12.svg
+@@ -1,6 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="12" height="12" fill="context-fill" fill-opacity="context-fill-opacity" xmlns="http://www.w3.org/2000/svg">
+-  <path d="M5.116 6 2 9.116l.884.884L6 6.884 9.116 10 10 9.116 6.884 6 10 2.884 9.116 2 6 5.116 2.884 2 2 2.884 5.116 6z"/>
++<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M3 3l6 6M9 3 3 9"/>
+ </svg>
+diff --git a/toolkit/themes/shared/extensions/extension.svg b/toolkit/themes/shared/extensions/extension.svg
+index 71d5474a85b2249e1e8e0281945e88796ad1c137..7273c6d867d1811ddf1b7ccc6ce827373b51d351 100644
+--- a/toolkit/themes/shared/extensions/extension.svg
++++ b/toolkit/themes/shared/extensions/extension.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="m13.375 16-9.75 0A1.626 1.626 0 0 1 2 14.375L2 11.5a.75.75 0 0 1 .75-.75l1.75 0c.689 0 1.25-.561 1.25-1.25S5.189 8.25 4.5 8.25l-1.75 0A.75.75 0 0 1 2 7.5l0-1.875C2 4.728 2.728 4 3.625 4L6 4l0-1.352C6 1.341 6.938.147 8.238.014A2.502 2.502 0 0 1 11 2.5L11 4l2.375 0C14.272 4 15 4.728 15 5.625l0 8.75c0 .897-.728 1.625-1.625 1.625zM3.25 12l0 2.15.6.6 9.3 0 .6-.6 0-8.3-.6-.6-2.65 0a.75.75 0 0 1-.75-.75l0-2c0-.689-.561-1.25-1.25-1.25s-1.25.561-1.25 1.25l0 2a.75.75 0 0 1-.75.75l-2.75 0-.5.6 0 1.15 1.103 0c1.308 0 2.502.939 2.634 2.24A2.503 2.503 0 0 1 4.5 12l-1.25 0z"/>
+-</g>
+-<g class="nova">
+-  <path fill-rule="evenodd" d="M8.625.001a2.5 2.5 0 0 1 2.5 2.5v.603q.708.054 1.463.143A2.75 2.75 0 0 1 15 5.98v6.045a2.76 2.76 0 0 1-2.445 2.734 34 34 0 0 1-7.581.06l-.56-.063A2.755 2.755 0 0 1 2 12.023V10.75a.75.75 0 0 1 .75-.75h1.157c.56 0 1.006-.382 1.078-.826l.013-.117A1 1 0 0 0 4 8H2.75A.75.75 0 0 1 2 7.25V5.977c0-1.369 1.009-2.56 2.393-2.728q.71-.087 1.482-.146V2.5a2.5 2.5 0 0 1 2.5-2.5zm-.25 1.5a1 1 0 0 0-1 1v1.303a.75.75 0 0 1-.708.749c-.737.04-1.436.105-2.093.185A1.24 1.24 0 0 0 3.5 5.977V6.5H4a2.5 2.5 0 0 1 2.467 2.914c-.208 1.275-1.376 2.086-2.56 2.086H3.5v.522c0 .631.475 1.168 1.094 1.243a32.6 32.6 0 0 0 7.783.003l.12-.021a1.255 1.255 0 0 0 1.003-1.224V5.98c0-.633-.474-1.169-1.09-1.243a33 33 0 0 0-2.077-.182.75.75 0 0 1-.708-.75V2.502a1 1 0 0 0-1-1z" clip-rule="evenodd" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M2.25 4.75h3a1.75 1.75 0 1 1 2.5 0h3v3a1.75 1.75 0 1 1 0 2.5v3.5h-8.5z"/>
+ </svg>
+diff --git a/toolkit/themes/shared/icons/close.svg b/toolkit/themes/shared/icons/close.svg
+index dfb82010733faf0534777c341edf9198283d1f41..71d62a69a4ac63ec4cde6e40d2b5b9335193d815 100644
+--- a/toolkit/themes/shared/icons/close.svg
++++ b/toolkit/themes/shared/icons/close.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="m9.108 7.776 4.709-4.709a.626.626 0 0 0-.884-.885L8.244 6.871l-.488 0-4.689-4.688a.625.625 0 1 0-.884.885L6.87 7.754l0 .491-4.687 4.687a.626.626 0 0 0 .884.885L7.754 9.13l.491 0 4.687 4.687a.627.627 0 0 0 .885 0 .626.626 0 0 0 0-.885L9.108 8.223l0-.447z"/>
+-</g>
+-<g class="nova">
+-  <path d="M12.22 2.72a.75.75 0 1 1 1.06 1.06L9.06 8l4.22 4.22a.75.75 0 1 1-1.06 1.06L8 9.06l-4.22 4.22a.75.75 0 1 1-1.06-1.06L6.94 8 2.72 3.78a.75.75 0 1 1 1.06-1.06L8 6.94z" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M3.75 3.75l8.5 8.5M12.25 3.75l-8.5 8.5"/>
+ </svg>
+diff --git a/toolkit/themes/shared/icons/plus.svg b/toolkit/themes/shared/icons/plus.svg
+index be2a44d79d71dc1476d264c896e4bffa9007a49b..9277faaf9b1b56fc6562ac2f90ffdc84174db992 100644
+--- a/toolkit/themes/shared/icons/plus.svg
++++ b/toolkit/themes/shared/icons/plus.svg
+@@ -1,19 +1,6 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M7 9.75 7 14a.625.625 0 0 0 1.25 0l0-4.25.5-.5 4.25 0A.625.625 0 0 0 13 8L8.75 8l-.5-.5 0-4.25a.625.625 0 0 0-1.25 0L7 7.5l-.5.5-4.25 0a.625.625 0 0 0 0 1.25l4.137 0z"/>
+-</g>
+-<g class="nova">
+-  <path d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M7.75 2.75v10M2.75 7.75h10"/>
+ </svg>
+diff --git a/toolkit/themes/shared/icons/reload.svg b/toolkit/themes/shared/icons/reload.svg
+index 571228ec108f7b8a11e6b5cf7398fbec59bf8d47..d2e2b17a7d9591cec23a2d974b04662577825250 100644
+--- a/toolkit/themes/shared/icons/reload.svg
++++ b/toolkit/themes/shared/icons/reload.svg
+@@ -1,19 +1,7 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="context-fill" fill-opacity="context-fill-opacity">
+-<style>
+-.nova { display: none; }
+-
+-@media -moz-pref("browser.nova.enabled") {
+-  .proton { display: none; }
+-  .nova { display: revert; }
+-}
+-</style>
+-<g class="proton">
+-  <path d="M10.707 6 14.7 6l.3-.3 0-3.993a.5.5 0 0 0-.854-.354l-1.459 1.459A6.95 6.95 0 0 0 8 1C4.141 1 1 4.141 1 8s3.141 7 7 7a6.97 6.97 0 0 0 6.968-6.322.626.626 0 0 0-.562-.682.635.635 0 0 0-.682.562A5.726 5.726 0 0 1 8 13.75c-3.171 0-5.75-2.579-5.75-5.75S4.829 2.25 8 2.25a5.71 5.71 0 0 1 3.805 1.445l-1.451 1.451a.5.5 0 0 0 .353.854z"/>
+-</g>
+-<g class="nova">
+-  <path d="M7.49 2a6.48 6.48 0 0 1 4.495 1.807l1.161-1.16a.5.5 0 0 1 .854.354V6.5a.5.5 0 0 1-.5.5H10a.5.5 0 0 1-.353-.854l1.278-1.28a5 5 0 1 0 1.33 5.151.75.75 0 1 1 1.43.456A6.502 6.502 0 0 1 .99 8.5 6.5 6.5 0 0 1 7.49 2" />
+-</g>
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M13.25 8.25a5.25 5.25 0 1 1-1.5-3.5"/>
++  <path d="M11.75 1.75v3h-3"/>
+ </svg>

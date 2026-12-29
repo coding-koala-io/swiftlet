@@ -1,5 +1,39 @@
 # Changes
 
+## 0.6.0
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.5.0.
+
+- **The site panel** (the button at the left of the address bar) is one short list in plain words: how
+  private the connection is (click it for the certificate), which trackers and ads were blocked and which
+  were allowed, the AI services the page contacted and its AI marks, what the site keeps on your computer,
+  and **Check this site**. The button itself shows a closed lock, an open red lock with "Not secure", a
+  lock with a mark for problems, or a page for files. It asks nobody for anything.
+- **Read later**: right-click a page or a link, or press Ctrl+Shift+L. The list is under Menu,
+  Bookmarks, Read later: unread first, opens without the internet, Mark as read, Remove with Undo.
+  Stored as ordinary bookmarks, so Sync carries the addresses; the kept copies stay on this computer.
+- **Cookie pop-ups are hidden** on sites that use one of the common systems. Swiftlet never clicks
+  Accept. The switch, and Not on this site, are in Quick settings.
+- **Mouse gestures**, off until you switch them on in Quick settings: hold the right mouse button and
+  draw to go back or forward, reload, close or reopen a tab, or switch tabs. Not on this site keeps a
+  site's own right-drag. A plain right click opens the menu as before.
+- Mark AI content reads the label that Instagram, Threads and Facebook write next to a post
+  ("AI content", "AI-generated profile"): the post's pictures and videos get an orange mark with
+  the site's own words.
+- The Profiles button always shows a person, in the colours of the profile. Some profiles have a
+  star as their picture, and that looked like the bookmark button beside it.
+- **What's new**: a new version suggests a short tour once, in a small box at the main menu button
+  (Take the tour or Not now). It does not take the keyboard, block anything or open a tab. The tour
+  shows each new thing on its real button, one card at a time, with Back, Next and Done, and opens the
+  button's own panel where that helps. A new profile is offered every step. Help > What's new shows it
+  at any time. It changes no setting and sends nothing.
+- New, simpler pictures for the buttons you use all day (back, forward, reload, home, new tab,
+  downloads, bookmarks, extensions, account, AI control, Profiles, menu, sidebar): one thin, flat
+  family. The AI control and the Profiles button no longer look like the bookmark star.
+- Clearer pages when a page can't open: a small picture, what happened in plain words, at most
+  three things to try, and the main button first. The technical code is small at the bottom.
+  The "Go back" button on the deceptive-site page is readable again.
+
 ## 0.5.0
 
 Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.4.0.

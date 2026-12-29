@@ -1209,7 +1209,7 @@
  {
   "name": "profiles",
   "dir": "patches/35-profiles",
-  "sha256": "0b1ad44dfe914b9822c2580c680d300062a9feed3a57c0c6ade6843e6f4198bb",
+  "sha256": "3f1fa9201a18fb5323cad2f6bd2520003a7b2d4f79ba1ae415e2f6113133da15",
   "came_from": "profiles (Profiles menu, 28 Dec 2026)",
   "group": "import",
   "purpose": "A Profiles button right after AI control, with the picture of the profile in use (no row in the main menu): the first Swiftlet profile and every profile copied from Firefox, by the name it had in Firefox (STORE/names.json, written by move.py), the one in use ticked and named by the button (Profiles: NAME); one click opens a profile in its own window (a running one opens a new window); Copy from Firefox\u2026 opens about:import; Open Swiftlet with this profile makes the one in use the main one (undoable). Read from small files only, loaded at the first opening of the list, no program started for the list. The empty first profile's new tab says, while copies exist, Your Firefox profiles are here: Open one. about:import copies a profile that is open in Firefox (Copy, open in Firefox now; Copy all includes it) and, after the last copy, offers the profile used last as the main one.",
@@ -1231,6 +1231,12 @@
    },
    {
     "refit": "2026-12-29 09:27"
+   },
+   {
+    "refit": "2026-12-29 15:33"
+   },
+   {
+    "refit": "2026-12-29 15:33"
    }
   ]
  },
@@ -1345,10 +1351,10 @@
  {
   "name": "quicksettings",
   "dir": "patches/40-quicksettings",
-  "sha256": "afa0527434aa45bc10c4f196dbf30a6de032d38e768e87d6c068d99046af3ff2",
+  "sha256": "b6258cc0c3b99c5b067d5e24faf50ecfb9a36a99a52089124f3e0fd5761d9bc2",
   "came_from": "quicksettings (Quick settings and Mark AI content, 29 Dec 2026)",
   "group": "ai",
-  "purpose": "A Quick settings button right after Profiles. Its first switch, Mark AI content (off until switched on), marks pictures, videos and text that say they are made with AI: purple when the file itself says so (Content Credentials, IPTC digital source type, generator settings; read from the browser's own copy, never from the net), orange when the page says so (ai-disclosure, schema.org digitalSourceType) or the picture belongs to a site for AI pictures. The panel counts them. No guesses from how something looks or reads",
+  "purpose": "A Quick settings button right after Profiles. Its first switch, Mark AI content (off until switched on), marks pictures, videos and text that say they are made with AI: purple when the file itself says so (Content Credentials, IPTC digital source type, generator settings; read from the browser's own copy, never from the net), orange when the page says so (ai-disclosure, schema.org digitalSourceType, the label Instagram, Threads and Facebook write next to a post) or the picture belongs to a site for AI pictures. The panel counts them. No guesses from how something looks or reads",
   "achieves": "A person sees what is made with AI in small marks over the page that the page cannot see; switched off, nothing of it is loaded",
   "tests": [
    "a.quicksettings.marks",
@@ -1357,6 +1363,18 @@
   "history": [
    {
     "refit": "2026-12-29 09:52"
+   },
+   {
+    "refit": "2026-12-29 15:33"
+   },
+   {
+    "refit": "2026-12-29 15:33"
+   },
+   {
+    "refit": "2026-12-29 15:38"
+   },
+   {
+    "refit": "2026-12-29 15:41"
    }
   ]
  },
@@ -1381,6 +1399,152 @@
    },
    {
     "refit": "2026-12-29 11:09"
+   }
+  ]
+ },
+ {
+  "name": "tour",
+  "dir": "patches/42-tour",
+  "sha256": "5d730e62dc2c7c939cd26353d863f380c0574c8125ea5c1d33ceac91841f4f89",
+  "came_from": "tour (What's new tour, 29 Dec 2026)",
+  "group": "light",
+  "purpose": "What's new: at the first start of a version with steps the person has not seen, one small panel at the main menu button suggests a short tour (Take the tour, Not now; no focus taken, nothing blocked, once per version, never headless, under automation, in kiosk mode, in a private window or while an AI app is in control). The tour is a card on the real button or tab, with a flat line around it and Back, Next, Done; where it helps it opens the button's own panel beside it. Help, What's new shows it any time. The steps are one plain list (browser/components/tour/Tour.sys.mjs)",
+  "achieves": "A person learns what is new without being pushed; at a start with nothing to suggest one pref compare, nothing loaded",
+  "tests": [
+   "a.tour.suggest",
+   "a.tour.steps"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 16:12"
+   },
+   {
+    "refit": "2026-12-29 17:57"
+   },
+   {
+    "refit": "2026-12-29 18:02"
+   },
+   {
+    "refit": "2026-12-29 18:06"
+   },
+   {
+    "refit": "2026-12-29 18:11"
+   }
+  ]
+ },
+ {
+  "name": "sitepanel",
+  "dir": "patches/43-sitepanel",
+  "sha256": "d6f02d0c7a06db253fbd423667beb7aa9c6c8a62e48802bbff00576ddf718c6d",
+  "came_from": "sitepanel (clearer site panel at the left of the address bar, 29 Dec 2026)",
+  "group": "light",
+  "purpose": "The panel of the button at the left of the address bar (the trust panel) as one slim list, most important first: the connection in one sentence (details: certificate names, valid until, protocol, and that a private connection does not make a site honest), trackers and ads blocked on this site by host and kind and those seen but allowed, with the on/off switch, AI on this page (AI services the page contacted, from the browser's own list of loaded resources and a short list of API hosts; AI marks of Quick settings; whether an AI app can use this tab), what the site keeps with Clear, and Check this site. Address bar: closed lock, open red lock with Not secure, warning lock, page for a file. Built when the panel first opens; asks nobody",
+  "achieves": "One look at the panel says how private the connection is, what was blocked, what AI the page uses and what the site keeps, in plain words",
+  "tests": [
+   "a.sitepanel.facts",
+   "a.sitepanel.look",
+   "a.chromeflat.look"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 17:21"
+   }
+  ]
+ },
+ {
+  "name": "icons",
+  "dir": "patches/44-icons",
+  "sha256": "afbe5e1311f7031185f4e8fa50d50aecdc777b1b7653866ab2e47335e97462d4",
+  "came_from": "icons and error pages, 29 Dec 2026",
+  "group": "light",
+  "purpose": "One icon family for the buttons people use all day: back, forward, reload, stop, home, new tab, close tab, all tabs, downloads, bookmark star (empty and filled), extensions, account, AI control, Profiles, menu and sidebar drawn again on one 16 px grid with a 1.5 px line, round ends and joins and 1 px corners (the line pictures of chromeflat and Quick settings are already drawn so); the AI control a curved sparkle with a small one for its state, so that it no longer looks like the bookmark star; the Profiles tile part of the picture, with rounded corners and the person drawn solid, in black or white when the profile's two colours are too close. Mozilla's pictures are replaced in place (same files), so every menu, page and panel that uses them follows",
+  "achieves": "The toolbar reads as one calm family in light and dark, at 100 to 200 %; star, AI and Profiles cannot be mistaken for each other",
+  "tests": [
+   "a.icons.look",
+   "a.light.look",
+   "a.chromeflat.look"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 18:41"
+   },
+   {
+    "refit": "2026-12-29 18:50"
+   }
+  ],
+  "files": [
+   {
+    "to": "browser/omni.ja",
+    "entry": "chrome/browser/skin/classic/browser/search-tabs.svg",
+    "file": "files/browser/omni.ja/chrome/browser/skin/classic/browser/search-tabs.svg",
+    "sha256": "8698deb86b7df8c0ce5ed751c401dc576e6e63a642c7c1d0782d33bbc9758088"
+   }
+  ]
+ },
+ {
+  "name": "errorpages",
+  "dir": "patches/45-errorpages",
+  "sha256": "db2c0127996b4b40c7f658757b5c55905b209180a3892b2cba6d1c12497fe96b",
+  "came_from": "icons and error pages, 29 Dec 2026",
+  "group": "light",
+  "purpose": "Plain, calm pages when a page can't open: server not found, no internet, can't connect, too slow, connection cut off, proxy, untrusted certificate, unknown kind of address, missing file, blocked address or page, offline mode, a page stuck in a loop, a damaged page, a deceptive or harmful site, a stopped tab and an empty 404 or 500 answer. Each page has one small line picture for its case (two shared pictures files, the part after # picks one), a title that says what happened, one sentence why, at most three things to try, the main button first and focused (Try again where trying again can help, otherwise Go back), and the technical code small and selectable at the bottom; the certificate and blocked-site pages keep every step they had (Advanced, the delayed exception button, See details); the white Go back button of the blocked-site page has readable words again",
+  "achieves": "A person sees at once what went wrong and what to do; every case reads the same way, in light and dark, also in a narrow window",
+  "tests": [
+   "a.errorpages.look",
+   "a.pagesflat.look"
+  ],
+  "files": [
+   {
+    "to": "omni.ja",
+    "entry": "contentaccessible/illustrations/no-connection.svg",
+    "file": "files/omni.ja/contentaccessible/illustrations/no-connection.svg",
+    "sha256": "27ce8c0cace781d31aa339d868247a3d59b303b9b2626b8340b60c734d25b5c5"
+   }
+  ]
+ },
+ {
+  "name": "gestures",
+  "dir": "patches/46-gestures",
+  "sha256": "9f052d4bab9f9a612b16bcf5c6db36b9b8aff7db09cf30098d6da40ba5a16348",
+  "came_from": "gestures (mouse gestures, 29 Dec 2026)",
+  "group": "light",
+  "purpose": "Mouse gestures: hold the right mouse button, draw, let go (7 gestures in one data list); one switch in Quick settings, off by default",
+  "achieves": "Back, forward, reload, close, reopen and switch tabs without moving to the toolbar; a plain right click, selection, drag and drop, pens and touchpads stay as they were; switched off, nothing of it is loaded",
+  "tests": [
+   "a.gestures.browser",
+   "a.quicksettings.marks"
+  ]
+ },
+ {
+  "name": "readlater",
+  "dir": "patches/47-readlater",
+  "sha256": "a1930436a1fab15ca88f58f2f5359770ae124653941915b6c977038566bc38fb",
+  "came_from": "readlater (Read later on kept pages, 29 Dec 2026)",
+  "group": "light",
+  "purpose": "Read later: one action in the page and link menus and Ctrl+Shift+L; a Read later view of about:bookmarks, one click from the main menu",
+  "achieves": "Pages saved to read later open without the internet (their kept copy); stored as ordinary bookmarks, so Sync carries the addresses; nothing loads before use and a saved link is fetched only when it is opened",
+  "tests": [
+   "a.readlater.browser",
+   "a.keptpage.browser"
+  ]
+ },
+ {
+  "name": "cookiepopups",
+  "dir": "patches/48-cookiepopups",
+  "sha256": "480c3db914897dc19022d8a3ac87115c692c48a9880a4767c5dccdfad61157c8",
+  "came_from": "..\\trial\\cookie.patch",
+  "group": "ads",
+  "purpose": "Hide cookie pop-ups (browser/components/cookiepopups/CookiePopups.sys.mjs, on by default): one short user style sheet for web pages hides the box of the consent systems most sites use and lets the page scroll again. It clicks nothing, sets no cookie and agrees to nothing; no list is downloaded; a pop-up it does not know stays. Quick settings has the switch and Not on this site",
+  "achieves": "Hidden on 12 of 12 real sites that showed a pop-up on 29 Dec 2026; no page code, no request, nothing measurable in memory",
+  "tests": [
+   "a.cookies.hide"
+  ],
+  "history": [
+   {
+    "refit": "2026-12-29 18:41"
+   },
+   {
+    "refit": "2026-12-29 18:50"
    }
   ]
  }

@@ -1,0 +1,1013 @@
+diff --git a/browser/base/content/browser-trustPanel.js b/browser/base/content/browser-trustPanel.js
+index 9cf74950ba9b4ff40cafa463710cb4acb0c0ac62..25d15646f9af590e537f59b36d27a173713c8ba2 100644
+--- a/browser/base/content/browser-trustPanel.js
++++ b/browser/base/content/browser-trustPanel.js
+@@ -23,6 +23,8 @@ ChromeUtils.defineESModuleGetters(this, {
+     "moz-src:///browser/components/protections/PrivacyMetricsService.sys.mjs",
+   QWACs: "moz-src:///security/manager/ssl/QWACs.sys.mjs",
+   SiteDataManager: "resource:///modules/SiteDataManager.sys.mjs",
++  // Swiftlet (sitepanel): the panel's facts in plain words, loaded at the first opening.
++  SitePanel: "moz-src:///browser/components/sitepanel/SitePanel.sys.mjs",
+   TrustPanelTrackerLogs:
+     "moz-src:///browser/components/controlcenter/TrustPanelTrackerLogs.sys.mjs",
+   UIState: "resource://services-sync/UIState.sys.mjs",
+@@ -219,6 +221,8 @@ class TrustPanel {
+ 
+   #uri = null;
+   #uriHasHost = null;
++  // Swiftlet sitepanel: whether the site keeps data, asked once per drawing.
++  #siteData = null;
+   #pageExtensionPolicy = null;
+ 
+   #lastEvent = null;
+@@ -371,7 +375,8 @@ class TrustPanel {
+     }
+ 
+     this.#updateToolbarTrackerCount();
+-    if (this.#popup) {
++    // Swiftlet (sitepanel): a closed panel is not redrawn; it is drawn when it opens.
++    if (this.#popup?.state == "open") {
+       await this.#updatePopup();
+     }
+   }
+@@ -424,9 +429,30 @@ class TrustPanel {
+ 
+       this.#popup.addEventListener("popupshown", this);
+       this.#popup.addEventListener("popuphidden", this);
++      SitePanel.build(window, {
++        connection: event => this.#openSecurityInformationSubview(event),
++        trackers: event => this.#openBlockerSubview(event),
++      });
+     }
+   }
+ 
++  /** Swiftlet (sitepanel): what the site panel says, from what this panel knows. */
++  #siteFacts() {
++    const browser = gBrowser.selectedBrowser;
++    return {
++      siteData: this.#siteData,
++      connection: this.#connectionState(),
++      plainHttp: this.#popup.hasAttribute("plainhttp"),
++      blockedPage: this.#isAboutBlockedPage,
++      web: this.#isWebPage() && this.#uriHasHost && !this.#isAboutNetErrorPage,
++      etpOn: this.#trackingProtectionEnabled,
++      logs: this.#getTrackerLogs(),
++      uri: this.#uri,
++      isPrivate: PrivateBrowsingUtils.isWindowPrivate(window),
++      browser,
++    };
++  }
++
+   async showPopup(opts = {}) {
+     // Avoid flicker between the mouseup and panel shown by manually
+     // setting open attribute.
+@@ -453,6 +479,7 @@ class TrustPanel {
+     }
+ 
+     await this.#updatePopup();
++    await SitePanel.update(window, this.#siteFacts());
+ 
+     this.#openingReason = opts.reason ?? OPENING_REASONS.UNKNOWN;
+ 
+@@ -743,6 +770,10 @@ class TrustPanel {
+     if (this.#isAboutNetErrorPage || this.#isCertUserOverridden) {
+       targetClasses.add("warning");
+     }
++    // Swiftlet (sitepanel): a local file shows a page, not a lock.
++    if (this.#isURILoadedFromFile) {
++      targetClasses.add("file");
++    }
+     if (this.#sameTabNavigation && !this.#sameSiteNavigation) {
+       targetClasses.add("entry-page");
+     }
+@@ -953,10 +984,12 @@ class TrustPanel {
+       "hidden",
+       isPrivate
+     );
++    this.#siteData = null;
+     if (!isPrivate) {
+       try {
+         let baseDomain = SiteDataManager.getBaseDomainFromHost(this.#uri.host);
+-        SiteDataManager.hasSiteData(baseDomain).then(hasSiteData => {
++        this.#siteData = SiteDataManager.hasSiteData(baseDomain);
++        this.#siteData.then(hasSiteData => {
+           this.#updateAttribute(
+             document.getElementById("trustpanel-clear-cookies-button"),
+             "disabled",
+@@ -977,6 +1010,9 @@ class TrustPanel {
+     this.#updateToolbarTrackerCount();
+ 
+     this.#updateBlockerView();
++    if (this.#popup.state == "open") {
++      await SitePanel.update(window, this.#siteFacts());
++    }
+   }
+ 
+   #computeTrackerCount(log) {
+@@ -1206,6 +1242,10 @@ class TrustPanel {
+     document.getElementById("identity-popup-content-verifier").textContent =
+       verifier;
+     document.getElementById("identity-popup-content-owner").textContent = owner;
++    SitePanel.updateDetails(window, {
++      secInfo: this.#secInfo,
++      secure: this.#isSecureConnection && !this.#isCertUserOverridden,
++    });
+   }
+ 
+   #openSecurityInformationSubview(event) {
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index c91c07bd70167328d1c1610398095e1dfbe28637..b3fbc3a9edc2b17b863d66413c68715c111f6b94 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -514,3 +514,31 @@ menuitem[badge]::after {
+   outline-offset: -1px;
+   border-radius: 4px;
+ }
++
++/* sitepanel: the site button at the left of the address bar says the connection at a
++   glance: a closed lock (private), an open lock struck through in red with "Not secure"
++   (not private), a lock with a mark (a problem), a page (a file on this computer).
++   Swiftlet's own pages keep their name label; protection switched off for the site keeps
++   its struck-through shield, and a data breach its warning. No shield bounce on arrival. */
++#trust-icon-container {
++  &:is(.secure, .scanning) {
++    list-style-image: url(chrome://browser/content/sitepanel/lock.svg) !important;
++  }
++  &.insecure {
++    list-style-image: url(chrome://browser/content/sitepanel/insecure.svg) !important;
++    fill: var(--icon-color-critical);
++  }
++  &.warning {
++    list-style-image: url(chrome://browser/content/sitepanel/warning.svg) !important;
++    fill: var(--icon-color-warning);
++  }
++  &.inactive:not(.insecure, .warning) {
++    list-style-image: url(chrome://browser/skin/trust-icon-disabled.svg) !important;
++  }
++  &.file:not(.insecure, .warning) {
++    list-style-image: url(chrome://browser/content/sitepanel/file.svg) !important;
++  }
++  &.entry-page:not(.breached, .breach-animating) > #trust-icon {
++    animation: none !important;
++  }
++}
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index f3df0400bcceb5604a40b85e99cda8648bccbcc4..ce23855fa0680fbd5f8dda50fe4be7bf572b77d9 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -27,6 +27,7 @@ DIRS += [
+     "aboutwelcome",
+     "aicontrol",
+     "aimarks",
++    "sitepanel",
+     "tour",
+     "firefoximport",
+     "aiwindow",
+diff --git a/browser/components/sitepanel/AIHosts.sys.mjs b/browser/components/sitepanel/AIHosts.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e6a37b68840dd3af00e05cb7e2a78009491f7fa
+--- /dev/null
++++ b/browser/components/sitepanel/AIHosts.sys.mjs
+@@ -0,0 +1,47 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Hosts of AI chat, assistant and model services, exact host names only (no
++ * subdomains, no guesses). The site panel says "This page uses: NAME" when the
++ * page itself already asked one of these hosts for something (its own record of
++ * what it loaded, see SitePanelChild.sys.mjs). A host belongs here only when the
++ * provider's own public documentation names it as the address its programs
++ * call. Checked on 29 Dec 2026 on these pages:
++ *
++ *   api.openai.com                    developers.openai.com/api/reference/overview
++ *   api.anthropic.com                 platform.claude.com/docs/en/api/overview
++ *   generativelanguage.googleapis.com aistudio.google.com/api-reference
++ *   api.cohere.com                    docs.cohere.com/reference/chat
++ *   api.groq.com                      console.groq.com/docs/openai
++ *   api.perplexity.ai                 docs.perplexity.ai/getting-started/quickstart
++ *   api.deepseek.com                  api-docs.deepseek.com
++ *   api.grok.com                      docs.grok.com/docs/overview
++ *   openrouter.ai                     openrouter.ai/docs/quickstart
++ *   api.together.ai                   docs.together.ai/docs/openai-api-compatibility
++ *   api.fireworks.ai                  docs.fireworks.ai/tools-sdks/openai-compatibility
++ *   router.huggingface.co             huggingface.co/docs/inference-providers/index
++ *   api.replicate.com                 replicate.com/docs/reference/http
++ *   api.elevenlabs.io                 elevenlabs.io/docs/api-reference/text-to-speech/convert
++ *   api.stability.ai                  docs.stability.ai/api-reference
++ *
++ * Left out because its documentation page did not name a host: Mistral AI.
++ */
++export const AI_HOSTS = Object.freeze({
++  "api.openai.com": "OpenAI",
++  "api.anthropic.com": "Anthropic",
++  "generativelanguage.googleapis.com": "Google Gemini",
++  "api.cohere.com": "Cohere",
++  "api.groq.com": "Groq",
++  "api.perplexity.ai": "Perplexity",
++  "api.deepseek.com": "DeepSeek",
++  "api.grok.com": "xAI Grok",
++  "openrouter.ai": "OpenRouter",
++  "api.together.ai": "Together AI",
++  "api.fireworks.ai": "Fireworks AI",
++  "router.huggingface.co": "Hugging Face",
++  "api.replicate.com": "Replicate",
++  "api.elevenlabs.io": "ElevenLabs",
++  "api.stability.ai": "Stability AI",
++});
+diff --git a/browser/components/sitepanel/SitePanel.sys.mjs b/browser/components/sitepanel/SitePanel.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ad3ebd79c0bf6317426c436d04932d7ff8a43ed
+--- /dev/null
++++ b/browser/components/sitepanel/SitePanel.sys.mjs
+@@ -0,0 +1,419 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * The site panel (the button at the left of the address bar): what the browser
++ * already knows about the page in front, most important first, in plain words.
++ *
++ *   Connection        one sentence; certificate and protocol one click deeper
++ *   Trackers and ads  what tracking protection and the ad list blocked, by site
++ *                     and kind; trackers seen but allowed; the switch for the site
++ *   AI on this page   only when there is something to say: AI services the page
++ *                     contacted, AI marks (or the switch to mark them), whether an
++ *                     AI app can use this tab
++ *   This site keeps   cookies and site data, with Clear
++ *   Check this site   the fuller check in the developer tools
++ *
++ * Every fact comes from what the browser holds already: the security state and
++ * certificate of the page, the content blocking log, the cookie store, the
++ * page's own record of what it loaded, the AI marks. The panel sends nothing and
++ * watches nothing. browser-trustPanel.js loads this module the first time the
++ * panel opens; until then nothing of it exists.
++ */
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  AI_HOSTS: "moz-src:///browser/components/sitepanel/AIHosts.sys.mjs",
++  identifyType:
++    "moz-src:///toolkit/components/antitracking/TrackingDBService.sys.mjs",
++  privacyMetricsStatsCategories:
++    "moz-src:///browser/components/protections/PrivacyMetricsService.sys.mjs",
++  SiteDataManager: "resource:///modules/SiteDataManager.sys.mjs",
++});
++
++const STYLESHEET = "chrome://browser/content/sitepanel/sitepanel.css";
++const ICONS = "chrome://browser/content/sitepanel/";
++const ACTOR = "SwiftletSitePanel";
++const MARKS_PREF = "swiftlet.aimarks.enabled";
++const QUICK = "moz-src:///browser/components/aimarks/QuickSettings.sys.mjs";
++const AI_UI = "moz-src:///browser/components/aicontrol/ui/AIControlUI.sys.mjs";
++const DEVTOOLS = "moz-src:///browser/components/aicontrol/devtools/Panels.sys.mjs";
++/** Names shown per kind before "and N more". */
++const SHOWN = 3;
++
++const W = Ci.nsIWebProgressListener;
++/** Content blocking log states of a tracker that was loaded (seen, allowed). */
++const SEEN =
++  W.STATE_LOADED_LEVEL_1_TRACKING_CONTENT |
++  W.STATE_LOADED_LEVEL_2_TRACKING_CONTENT |
++  W.STATE_LOADED_SOCIALTRACKING_CONTENT |
++  W.STATE_LOADED_FINGERPRINTING_CONTENT |
++  W.STATE_LOADED_CRYPTOMINING_CONTENT;
++
++/** Kinds of the content blocking log, in plain words (the ad list counts as tracking content). */
++const KINDS = {
++  trackers: "Ads and tracking content",
++  socialTrackers: "Social media trackers",
++  cookies: "Tracking cookies",
++  fingerprinters: "Fingerprinters",
++  cryptominers: "Cryptominers",
++};
++
++/** The connection, by the trust panel's connection state: [icon, title, sentence]. */
++const CONNECTION = {
++  secure: ["lock", "Private connection", "Others on the network can’t read what you send or see here."],
++  "secure-ev": ["lock", "Private connection", "Others on the network can’t read what you send or see here."],
++  "secure-etsi": ["lock", "Private connection", "Others on the network can’t read what you send or see here."],
++  "secure-cert-user-overridden": ["warning", "Connection problem", "You made an exception for this site’s certificate, so Swiftlet can’t confirm who you are talking to."],
++  broken: ["warning", "Parts of this page are not private", "Some parts of it come over a plain connection. Others on the network could see or change them."],
++  blocked: ["warning", "Your connection isn’t secure", "The data you’re sending to this site isn’t encrypted. It could be viewed, stolen, or altered."],
++  "cert-error-page": ["warning", "Connection problem", "Swiftlet couldn’t confirm this site’s certificate, so the page did not open."],
++  "net-error-page": ["warning", "Connection problem", "This page did not open."],
++  "https-only-error-page": ["insecure", "No private connection", "This site doesn’t offer one, so Swiftlet stopped before opening it."],
++  chrome: ["swiftlet", "Swiftlet’s own page", "This page is part of Swiftlet. It doesn’t come from a website."],
++  extension: ["extension", "Extension page", "This page belongs to an extension you added."],
++  file: ["file", "File on this computer", "This page opens from a file stored on this computer."],
++  associated: ["file", "Page on this computer", "This page doesn’t come from a website."],
++};
++
++const MONTHS = { day: "numeric", month: "long", year: "numeric" };
++/** nsITransportSecurityInfo protocol versions. */
++const PROTOCOLS = ["SSL 3", "TLS 1.0", "TLS 1.1", "TLS 1.2", "TLS 1.3"];
++
++const plural = (n, one, many) => `${n} ${n == 1 ? one : many}`;
++
++function hostOf(origin) {
++  try {
++    return Services.io.newURI(origin).host || origin;
++  } catch (e) {
++    return origin;
++  }
++}
++
++function names(list) {
++  const shown = list.slice(0, SHOWN).join(", ");
++  return list.length > SHOWN ? `${shown} and ${list.length - SHOWN} more` : shown;
++}
++
++/**
++ * The trackers of the logs (one per page visited on this site in this tab, as the
++ * address bar counts them): blocked hosts by kind, and hosts seen but allowed.
++ *
++ * @param {object[]} logs Content blocking logs, {origin: [[state, blocked, count], ...]}.
++ * @returns {{blocked: Map<string, string[]>, seen: string[], count: number}}
++ */
++export function trackersOf(logs) {
++  const blocked = new Map();
++  const seen = new Set();
++  const counted = new Set();
++  for (const log of logs) {
++    for (const [origin, events] of Object.entries(log ?? {})) {
++      const host = hostOf(origin);
++      const kind = lazy.privacyMetricsStatsCategories[lazy.identifyType(events)];
++      if (kind) {
++        counted.add(host);
++        if (!blocked.has(kind)) {
++          blocked.set(kind, []);
++        }
++        if (!blocked.get(kind).includes(host)) {
++          blocked.get(kind).push(host);
++        }
++      } else if (events.some(([state]) => state & SEEN)) {
++        seen.add(host);
++      }
++    }
++  }
++  return { blocked, seen: [...seen].filter(h => !counted.has(h)), count: counted.size };
++}
++
++/** The AI services of AIHosts.sys.mjs the page in front (with its frames) already asked for something. */
++export async function aiServicesOf(browser) {
++  try {
++    ChromeUtils.registerWindowActor(ACTOR, {
++      child: { esModuleURI: "moz-src:///browser/components/sitepanel/SitePanelChild.sys.mjs" },
++      allFrames: true,
++      matches: ["http://*/*", "https://*/*", "file:///*"],
++      messageManagerGroups: ["browsers"],
++      // It only answers which of the listed hosts the page has loaded from.
++      safeForUntrustedWebProcess: true,
++    });
++  } catch (e) {} // registered at an earlier opening
++  const hosts = Object.keys(lazy.AI_HOSTS);
++  const found = new Set();
++  const all = browser.browsingContext?.getAllBrowsingContextsInSubtree() ?? [];
++  await Promise.all(all.map(async context => {
++    try {
++      for (const host of await context.currentWindowGlobal.getActor(ACTOR).sendQuery("Hosts", { hosts })) {
++        if (lazy.AI_HOSTS[host]) {
++          found.add(lazy.AI_HOSTS[host]);
++        }
++      }
++    } catch (e) {} // no page there, or one the actor is not for
++  }));
++  return [...found].sort();
++}
++
++/** What the AI control can do in this tab, in words, or "" while AI control is off. */
++function aiControlOf(win) {
++  if (!Services.prefs.getBoolPref("browser.aicontrol.enabled", false)) {
++    return "";
++  }
++  const container = Services.prefs.getIntPref("browser.aicontrol.containerId", 0);
++  const apps = Cu.isESModuleLoaded(AI_UI)
++    ? ChromeUtils.importESModule(AI_UI).AIControlUI.connectedApps().filter(a => !a.disconnected).map(a => a.name)
++    : [];
++  if (container && win.gBrowser.selectedTab.userContextId == container) {
++    return apps.length
++      ? `This is an AI tab. ${apps.join(", ")} can read it and act in it.`
++      : "This is an AI tab. No AI app is connected now.";
++  }
++  return apps.length
++    ? `${apps.join(", ")} ${apps.length == 1 ? "is" : "are"} connected, but AI apps work only in their own tabs. They can’t use this one.`
++    : "AI control is on. AI apps work only in their own tabs, not in this one.";
++}
++
++function el(doc, tag, props = {}, ...kids) {
++  const e = doc.createElement(tag);
++  Object.assign(e, props);
++  e.append(...kids);
++  return e;
++}
++
++function section(doc, id, heading) {
++  return el(doc, "section", { id, className: "sitepanel-section" },
++    el(doc, "h2", { className: "sitepanel-heading", textContent: heading, id: `${id}-heading` }));
++}
++
++/** A row that opens a subview: an icon, a title and a sentence. */
++function navRow(doc, id) {
++  const row = el(doc, "button", { id, className: "sitepanel-row sitepanel-nav" },
++    el(doc, "img", { className: "sitepanel-icon", alt: "" }),
++    el(doc, "span", { className: "sitepanel-text" },
++      el(doc, "span", { className: "sitepanel-title" }),
++      el(doc, "span", { className: "sitepanel-line" })));
++  return row;
++}
++
++function setRow(row, { icon, title, line, l10n }) {
++  const img = row.querySelector(".sitepanel-icon");
++  if (img) {
++    img.hidden = !icon;
++    img.src = icon ? `${ICONS}${icon}.svg` : "";
++    row.setAttribute("icon", icon || "");
++  }
++  const [t, s] = row.querySelectorAll(".sitepanel-title, .sitepanel-line");
++  if (l10n) {
++    row.ownerDocument.l10n.setAttributes(t, l10n[0]);
++    row.ownerDocument.l10n.setAttributes(s, l10n[1]);
++  } else {
++    t.removeAttribute("data-l10n-id");
++    s.removeAttribute("data-l10n-id");
++    t.textContent = title;
++    s.textContent = line ?? "";
++  }
++  s.hidden = !line && !l10n;
++}
++
++function line(doc, id) {
++  return el(doc, "p", { id, className: "sitepanel-line" });
++}
++
++/**
++ * Builds the panel's parts once, when the panel's template is first put in the
++ * window. The trust panel's own parts that stay (the switch for the site, the
++ * tracker count switch, Clear cookies and site data, Privacy settings, the
++ * breach alert) are moved into place; the drawing and the long texts are hidden.
++ *
++ * @param {Window} win
++ * @param {object} handlers {connection, trackers}: open the details subviews.
++ */
++export function build(win, handlers) {
++  const doc = win.document;
++  win.windowUtils.loadSheetUsingURIString(STYLESHEET, win.windowUtils.AUTHOR_SHEET);
++  const $ = id => doc.getElementById(id);
++  const popup = $("trustpanel-popup");
++  popup.setAttribute("sitepanel", "true");
++  const head = $("trustpanel-header-section");
++  const box = el(doc, "div", { id: "sitepanel" });
++
++  const connection = navRow(doc, "sitepanel-connection");
++  connection.addEventListener("click", handlers.connection);
++
++  const trackers = section(doc, "sitepanel-trackers", "Trackers and ads");
++  const summary = navRow(doc, "sitepanel-trackers-summary");
++  summary.addEventListener("click", handlers.trackers);
++  const kinds = el(doc, "dl", { id: "sitepanel-trackers-kinds", className: "sitepanel-list" });
++  trackers.append(summary, kinds, $("trustpanel-toggle-section"), $("trackercount-toggle-section"));
++
++  const ai = section(doc, "sitepanel-ai", "AI on this page");
++  const markSwitch = el(doc, "moz-toggle", { id: "sitepanel-ai-markswitch", label: "Mark AI content" });
++  markSwitch.addEventListener("toggle", () => {
++    Services.prefs.setBoolPref(MARKS_PREF, markSwitch.pressed);
++    // The marks need a moment to be drawn; the numbers follow at the next opening.
++    markSwitch.hidden = markSwitch.pressed;
++  });
++  ai.append(line(doc, "sitepanel-ai-services"), line(doc, "sitepanel-ai-marks"), markSwitch, line(doc, "sitepanel-ai-control"));
++
++  const keeps = section(doc, "sitepanel-keeps", "This site keeps");
++  keeps.append(line(doc, "sitepanel-keeps-text"), $("trustpanel-clear-cookies-button"));
++
++  box.append(connection, trackers, ai, keeps);
++  $("trustpanel-graphic-section").before(box);
++
++  const check = doc.createXULElement("toolbarbutton");
++  check.id = "sitepanel-check";
++  check.className = "subviewbutton";
++  check.setAttribute("label", "Check this site");
++  check.addEventListener("command", () => {
++    popup.hidePopup();
++    ChromeUtils.importESModule(DEVTOOLS).openTool(win, "sitecheck", "SystemMenu").catch(console.error);
++  });
++  $("trustpanel-privacy-link").before(check);
++
++  // Certificate details, at the top of the connection subview.
++  const facts = el(doc, "dl", { id: "sitepanel-cert", className: "sitepanel-list sitepanel-facts" });
++  const honest = el(doc, "p", { id: "sitepanel-honest", className: "sitepanel-line",
++    textContent: "A private connection keeps others from reading along. It doesn’t show that the site itself is honest." });
++  doc.getElementById("identity-popup-securityView-extended-info").before(facts, honest);
++}
++
++/** The connection row's words for the state the trust panel worked out. */
++function connectionWords(facts) {
++  if (facts.connection == "not-secure") {
++    if (facts.plainHttp) {
++      return { icon: "insecure", l10n: ["trustpanel-plainhttp-header", "trustpanel-plainhttp-description"] };
++    }
++    const [icon, title, line] = CONNECTION[facts.blockedPage ? "blocked" : "broken"];
++    return { icon, title, line };
++  }
++  const [icon, title, line] = CONNECTION[facts.connection] ?? CONNECTION.associated;
++  // A secure page with plain parts that Swiftlet blocked is still private: said in the details.
++  return { icon, title, line };
++}
++
++/**
++ * Fills the panel for the page in front. Called each time the panel is drawn.
++ *
++ * @param {Window} win
++ * @param {object} facts From browser-trustPanel.js: connection, plainHttp,
++ *   blockedPage, web, etpOn, logs, uri, isPrivate, siteData (a promise).
++ */
++export async function update(win, facts) {
++  const doc = win.document;
++  const $ = id => doc.getElementById(id);
++  setRow($("sitepanel-connection"), connectionWords(facts));
++
++  // Trackers and ads.
++  const t = trackersOf(facts.logs);
++  const trackers = $("sitepanel-trackers");
++  trackers.hidden = !facts.web;
++  const summary = $("sitepanel-trackers-summary");
++  const kinds = $("sitepanel-trackers-kinds");
++  kinds.replaceChildren();
++  for (const [kind, hosts] of t.blocked) {
++    kinds.append(el(doc, "dt", { textContent: KINDS[kind] ?? kind }), el(doc, "dd", { textContent: names(hosts) }));
++  }
++  if (t.seen.length) {
++    kinds.append(el(doc, "dt", { textContent: "Seen but allowed" }), el(doc, "dd", { textContent: names(t.seen) }));
++  }
++  kinds.hidden = !kinds.childElementCount;
++  summary.disabled = !t.count && !t.seen.length;
++  setRow(summary, {
++    title: t.count
++      ? `Blocked ${plural(t.count, "tracker", "trackers")} on this site`
++      : !facts.etpOn ? "Tracking protection is off on this site"
++      : t.seen.length ? "None blocked on this site" : "No trackers or ads found here",
++  });
++  summary.toggleAttribute("nav", !summary.disabled);
++
++  // This site keeps. Whether there is other site data is the answer the panel
++  // already asks for its Clear button (facts.siteData), not a second question.
++  const keeps = $("sitepanel-keeps");
++  keeps.hidden = !facts.web;
++  const keepsText = $("sitepanel-keeps-text");
++  // Clearing the data of a private window is not offered (as before).
++  $("trustpanel-clear-cookies-button").hidden = facts.isPrivate;
++  let cookies = 0;
++  if (facts.web && !facts.isPrivate) {
++    // Counted as Clear clears: every container of the site, no private window.
++    try {
++      const base = lazy.SiteDataManager.getBaseDomainFromHost(facts.uri.host);
++      cookies = Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ privateBrowsingId: 0 }), base).length;
++    } catch (e) {}
++  }
++
++  const asked = (keepsText.asked = {});
++  if (facts.web) {
++    keepsText.textContent = facts.isPrivate
++      ? "In a private window everything this site keeps is forgotten when you close the window."
++      : cookies ? `${plural(cookies, "cookie", "cookies")} on this computer.` : "No cookies.";
++    if (!facts.isPrivate && !cookies && facts.siteData) {
++      // The answer comes from the storage of all sites; the panel does not wait for it.
++      facts.siteData.then(hasData => {
++        if (keepsText.asked == asked) {
++          keepsText.textContent = hasData ? "No cookies, but other site data on this computer." : "No cookies or site data.";
++        }
++      }, () => {});
++    }
++  }
++
++  // The questions to the page, asked together.
++  const marking = Services.prefs.getBoolPref(MARKS_PREF, false);
++  const browser = win.gBrowser.selectedBrowser;
++  const [services, marks] = await Promise.all([
++    facts.web ? aiServicesOf(browser) : [],
++    marking && facts.web ? ChromeUtils.importESModule(QUICK).countMarks(browser) : { file: 0, site: 0 },
++  ]);
++
++  // AI on this page: only what there is to say.
++  const control = aiControlOf(win);
++  const servicesLine = $("sitepanel-ai-services");
++  servicesLine.textContent = services.length ? `This page uses: ${services.join(", ")}.` : "";
++  servicesLine.hidden = !services.length;
++  const marksLine = $("sitepanel-ai-marks");
++  const parts = [];
++  if (marks.file) {
++    parts.push(`${plural(marks.file, "item", "items")} the file itself labels as AI`);
++  }
++  if (marks.site) {
++    parts.push(`${plural(marks.site, "item", "items")} the site labels as AI`);
++  }
++  marksLine.textContent = parts.length ? `Marked: ${parts.join(", ")}.` : "";
++  marksLine.hidden = !parts.length;
++  const markSwitch = $("sitepanel-ai-markswitch");
++  markSwitch.hidden = marking || !facts.web;
++  markSwitch.pressed = marking;
++  const controlLine = $("sitepanel-ai-control");
++  controlLine.textContent = control;
++  controlLine.hidden = !control;
++  $("sitepanel-ai").hidden = servicesLine.hidden && marksLine.hidden && markSwitch.hidden && controlLine.hidden;
++
++  $("sitepanel-check").hidden = !facts.web;
++}
++
++/** Fills the certificate details of the connection subview. */
++export function updateDetails(win, { secInfo, secure }) {
++  const doc = win.document;
++  const list = doc.getElementById("sitepanel-cert");
++  list.replaceChildren();
++  const cert = secure ? secInfo?.serverCert : null;
++  if (cert) {
++    const until = new Date(cert.validity.notAfter / 1000);
++    const rows = [
++      ["Issued to", cert.commonName || cert.subjectName],
++      ["Issued by", cert.issuerOrganization || cert.issuerCommonName],
++      ["Valid until", until.toLocaleDateString(undefined, MONTHS)],
++      ["Protocol", PROTOCOLS[secInfo.protocolVersion] ?? ""],
++    ];
++    for (const [term, value] of rows) {
++      if (value) {
++        list.append(el(doc, "dt", { textContent: term }), el(doc, "dd", { textContent: value }));
++      }
++    }
++  }
++  list.hidden = !list.childElementCount;
++  doc.getElementById("sitepanel-honest").hidden = !cert;
++}
++
++export const SitePanel = { build, update, updateDetails };
+diff --git a/browser/components/sitepanel/SitePanelChild.sys.mjs b/browser/components/sitepanel/SitePanelChild.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed71a2f362ed2e457ad107379f9d853407b64b11
+--- /dev/null
++++ b/browser/components/sitepanel/SitePanelChild.sys.mjs
+@@ -0,0 +1,33 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Answers the site panel's one question: which of the given hosts did this
++ * page (one frame) already ask for something? Read from the page's own record
++ * of what it loaded (resource timing, which every page keeps anyway). Nothing is
++ * watched, nothing is sent, the page sees nothing. Registered by SitePanel.sys.mjs
++ * when the panel first needs it; it exists only while asked.
++ */
++export class SwiftletSitePanelChild extends JSWindowActorChild {
++  receiveMessage(message) {
++    if (message.name != "Hosts") {
++      return null;
++    }
++    const wanted = new Set(message.data.hosts);
++    const found = new Set();
++    const win = this.contentWindow;
++    if (!win) {
++      return [];
++    }
++    for (const entry of win.performance.getEntriesByType("resource")) {
++      try {
++        const host = new URL(entry.name).hostname;
++        if (wanted.has(host)) {
++          found.add(host);
++        }
++      } catch (e) {} // not an address with a host
++    }
++    return [...found];
++  }
++}
+diff --git a/browser/components/sitepanel/extension.svg b/browser/components/sitepanel/extension.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..d27cb3199e1f2a408fae5fb08605bcfde1fd7afa
+--- /dev/null
++++ b/browser/components/sitepanel/extension.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M2.75 5.75h2.5a1.5 1.5 0 1 1 3 0h2.5v2.5a1.5 1.5 0 1 1 0 3v2.5h-8z"/>
++</svg>
+diff --git a/browser/components/sitepanel/file.svg b/browser/components/sitepanel/file.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..66208d1d50e0980727b29aa9258412377a8ced01
+--- /dev/null
++++ b/browser/components/sitepanel/file.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M3.75 1.75h5.5l3 3v9.5h-8.5z"/><path d="M9.25 1.75v3h3M6 8.75h4M6 11.25h4"/>
++</svg>
+diff --git a/browser/components/sitepanel/insecure.svg b/browser/components/sitepanel/insecure.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..7869af2857aa6887c6c321f985594972245b84dc
+--- /dev/null
++++ b/browser/components/sitepanel/insecure.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <rect x="2.75" y="7.25" width="10.5" height="7" rx="1"/><path d="M5 7.25V5a3 3 0 0 1 5.6-1.5"/><path d="M1.25 1.25l13.5 13.5"/>
++</svg>
+diff --git a/browser/components/sitepanel/jar.mn b/browser/components/sitepanel/jar.mn
+new file mode 100644
+index 0000000000000000000000000000000000000000..63ae9f9446dc7f1d964ab617e4b7f6842e451483
+--- /dev/null
++++ b/browser/components/sitepanel/jar.mn
+@@ -0,0 +1,12 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++browser.jar:
++    content/browser/sitepanel/sitepanel.css        (sitepanel.css)
++    content/browser/sitepanel/lock.svg            (lock.svg)
++    content/browser/sitepanel/insecure.svg        (insecure.svg)
++    content/browser/sitepanel/warning.svg         (warning.svg)
++    content/browser/sitepanel/file.svg            (file.svg)
++    content/browser/sitepanel/swiftlet.svg        (swiftlet.svg)
++    content/browser/sitepanel/extension.svg       (extension.svg)
+diff --git a/browser/components/sitepanel/lock.svg b/browser/components/sitepanel/lock.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e194780b0797cbbcfe3bf46b3a606ff7d61b9de
+--- /dev/null
++++ b/browser/components/sitepanel/lock.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <rect x="2.75" y="7.25" width="10.5" height="7" rx="1"/><path d="M5 7.25V5a3 3 0 0 1 6 0v2.25"/>
++</svg>
+diff --git a/browser/components/sitepanel/moz.build b/browser/components/sitepanel/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c94ea2dac6c02caa8c2305eeb174369279cce5d
+--- /dev/null
++++ b/browser/components/sitepanel/moz.build
+@@ -0,0 +1,11 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++JAR_MANIFESTS += ["jar.mn"]
++
++MOZ_SRC_FILES += [
++    "AIHosts.sys.mjs",
++    "SitePanel.sys.mjs",
++    "SitePanelChild.sys.mjs",
++]
+diff --git a/browser/components/sitepanel/sitepanel.css b/browser/components/sitepanel/sitepanel.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e147aac19851644c785b17d7b27bdfb553bca0e
+--- /dev/null
++++ b/browser/components/sitepanel/sitepanel.css
+@@ -0,0 +1,205 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* The site panel (SitePanel.sys.mjs), loaded with it at the panel's first opening.
++   Flat and slim: one column, plain text, a thin line between the parts. */
++
++#trustpanel-popup[sitepanel] {
++  --sitepanel-inline: calc(var(--panel-menuitem-margin-inline) + var(--panel-menuitem-padding-inline));
++  --sitepanel-quiet: var(--text-color-deemphasized);
++
++  /* Replaced by the parts below: the drawing card and its long texts, the
++     second connection button of the header, the empty footer of Clear,
++     and in the details the issuer, which the list of the certificate names. */
++  #trustpanel-graphic-section,
++  #trustpanel-popup-connection,
++  #trustpanel-clear-cookies-footer,
++  #identity-popup-content-verifier-label,
++  #identity-popup-content-verifier {
++    display: none;
++  }
++
++  #trustpanel-header-section {
++    padding-block-end: 0;
++  }
++}
++
++#sitepanel {
++  display: flex;
++  flex-direction: column;
++  margin-block-start: var(--space-small);
++
++  [hidden] {
++    display: none !important;
++  }
++}
++
++.sitepanel-section {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-xsmall);
++  border-block-start: 1px solid var(--panel-separator-color);
++  padding-block: var(--space-medium);
++  padding-inline: var(--sitepanel-inline);
++}
++
++.sitepanel-heading {
++  margin: 0;
++  font-size: inherit;
++  font-weight: var(--font-weight-semibold, 600);
++}
++
++.sitepanel-line {
++  margin: 0;
++  color: var(--sitepanel-quiet);
++  overflow-wrap: anywhere;
++}
++
++/* A row with a title and a sentence; with "nav" it opens the details. */
++.sitepanel-row {
++  appearance: none;
++  display: flex;
++  align-items: flex-start;
++  gap: var(--space-small);
++  margin: 0;
++  margin-inline: calc(-1 * var(--panel-menuitem-padding-inline));
++  padding-block: var(--space-xsmall);
++  padding-inline: var(--panel-menuitem-padding-inline);
++  border: 0;
++  border-radius: var(--border-radius-small, 4px);
++  background: none;
++  color: inherit;
++  font: inherit;
++  text-align: start;
++
++  &:disabled {
++    color: inherit;
++    opacity: 1;
++  }
++
++  &.sitepanel-nav:not(:disabled) {
++    padding-inline-end: calc(var(--panel-menuitem-padding-inline) + 16px + var(--space-small));
++    background: url(chrome://global/skin/icons/arrow-right.svg) no-repeat right var(--panel-menuitem-padding-inline) center / 16px;
++    -moz-context-properties: fill;
++    fill: currentColor;
++
++    &:-moz-locale-dir(rtl) {
++      background-image: url(chrome://global/skin/icons/arrow-left.svg);
++      background-position-x: left var(--panel-menuitem-padding-inline);
++    }
++
++    &:hover {
++      background-color: var(--panel-item-hover-bgcolor);
++    }
++
++    &:hover:active {
++      background-color: var(--panel-item-active-bgcolor);
++    }
++  }
++
++  &:focus-visible {
++    outline: var(--focus-outline);
++    outline-offset: calc(-1 * var(--focus-outline-width, 2px));
++  }
++}
++
++#sitepanel-connection {
++  margin-inline: var(--panel-menuitem-margin-inline);
++  margin-block-end: var(--space-small);
++}
++
++.sitepanel-icon {
++  flex: none;
++  width: 16px;
++  height: 16px;
++  margin-block-start: 1px;
++  -moz-context-properties: fill;
++  fill: currentColor;
++
++  .sitepanel-row[icon="insecure"] > & {
++    fill: var(--icon-color-critical);
++  }
++
++  .sitepanel-row[icon="warning"] > & {
++    fill: var(--icon-color-warning);
++  }
++}
++
++.sitepanel-text {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.sitepanel-title {
++  font-weight: var(--font-weight-semibold, 600);
++}
++
++/* Kind and names, two short columns. */
++.sitepanel-list {
++  display: grid;
++  grid-template-columns: max-content 1fr;
++  column-gap: var(--space-medium);
++  row-gap: 2px;
++  margin: 0;
++
++  > dt {
++    color: var(--sitepanel-quiet);
++  }
++
++  > dd {
++    margin: 0;
++    overflow-wrap: anywhere;
++  }
++}
++
++/* The switches of the trust panel, inside their part. */
++#sitepanel-trackers {
++  #trustpanel-toggle-section,
++  #trackercount-toggle-section {
++    margin: 0;
++    margin-block-start: var(--space-small);
++    padding: 0;
++  }
++
++  #trustpanel-etp-label {
++    margin-block-end: 0;
++    font-weight: normal;
++  }
++
++  #trustpanel-etp-description {
++    color: var(--sitepanel-quiet);
++  }
++}
++
++#sitepanel-ai-markswitch {
++  margin-block-start: var(--space-xsmall);
++}
++
++#sitepanel-keeps > #trustpanel-clear-cookies-button {
++  margin-inline: calc(-1 * var(--panel-menuitem-padding-inline));
++}
++
++/* Details of the connection: the certificate in two columns. */
++#sitepanel-cert {
++  padding-block: var(--space-small);
++  padding-inline: var(--sitepanel-inline);
++}
++
++#sitepanel-honest {
++  padding-block-end: var(--space-small);
++  padding-inline: var(--sitepanel-inline);
++}
++
++@media (prefers-contrast) {
++  .sitepanel-section {
++    border-block-start-color: currentColor;
++  }
++
++  .sitepanel-line,
++  .sitepanel-list > dt {
++    color: inherit;
++  }
++}
+diff --git a/browser/components/sitepanel/swiftlet.svg b/browser/components/sitepanel/swiftlet.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..32572b7f1f6320ab4d063ec5b2c2a3b736caaed1
+--- /dev/null
++++ b/browser/components/sitepanel/swiftlet.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1"/><path d="M1.75 5.75h12.5"/>
++</svg>
+diff --git a/browser/components/sitepanel/warning.svg b/browser/components/sitepanel/warning.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..724748c1460b122dfad74d6698505ea021027f9e
+--- /dev/null
++++ b/browser/components/sitepanel/warning.svg
+@@ -0,0 +1,6 @@
++<!-- This Source Code Form is subject to the terms of the Mozilla Public
++   - License, v. 2.0. If a copy of the MPL was not distributed with this
++   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
++  <path d="M8.5 14.25H3.75a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h8.5"/><path d="M5 7.25V5a3 3 0 0 1 6 0v1"/><path d="M13.25 9.25v2.5M13.25 14.25v.01"/>
++</svg>
+diff --git a/browser/locales/en-US/browser/browser.ftl b/browser/locales/en-US/browser/browser.ftl
+index 2c9732789acecad6c7112a74a5de86b901f3562e..8f354105770d2925aee92ef83878958049f014ec 100644
+--- a/browser/locales/en-US/browser/browser.ftl
++++ b/browser/locales/en-US/browser/browser.ftl
+@@ -1740,7 +1740,7 @@ onboarding-checklist-button-label = Finish setup
+ # LOCALIZATION NOTE (trustpanel-urlbar-notsecure-label):
+ # Keep this string as short as possible, this is displayed in the URL bar
+ # use a synonym for "safe" or "private" if "secure" is too long.
+-urlbar-trust-icon-notsecure-label = Not Secure
++urlbar-trust-icon-notsecure-label = Not secure
+ 
+ # Keep this string as short as possible, this is displayed in the URL bar
+ # Variables

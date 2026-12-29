@@ -1,0 +1,1665 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index 9c5352b90090f6b3fd5f9165ef025384b3d91f2d..b2346e9773650d52f5ac5471c2201829bb9d44ad 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4210,11 +4210,10 @@ pref("browser.compactmode.show", true);
+ pref("extensions.unifiedExtensions.button.always_visible", false);
+ // Flat look: no promotion boxes and no pictures in place of words. The main menu shows its
+ // plain "Sign in" row instead of the sync promotion; the history sidebar has no import
+-// promotion (import stays in Bookmarks > Manage bookmarks > Import and Backup); error
+-// pages have no picture.
++// promotion (import stays in Bookmarks > Manage bookmarks > Import and Backup). Error
++// pages show one small line picture beside their words (errorpages).
+ pref("identity.fxaccounts.toolbar.appMenuSignInPromo.dismissed", true);
+ pref("browser.tabs.firefox-view.importHistory.dismissed", true);
+-pref("browser.netError.illustration.enabled", false);
+ // Backup is off (see lean): its rows in Settings go too. No "save passwords" advert on the
+ // protections page.
+ pref("browser.backup.archive.enabled", false);
+diff --git a/browser/base/content/aboutTabCrashed.js b/browser/base/content/aboutTabCrashed.js
+index 602f7fe79f0bcb9e34d975eb7f5347132c4969bc..f5a9759cfdf8acd2ba3353207044b8953de2cbf7 100644
+--- a/browser/base/content/aboutTabCrashed.js
++++ b/browser/base/content/aboutTabCrashed.js
+@@ -208,6 +208,8 @@ var AboutTabCrashed = {
+       restoreTab.classList.remove("primary");
+     } else {
+       restoreTab.classList.add("primary");
++      // Swiftlet: the main button has the keyboard focus (Restore all has it when shown).
++      restoreTab.focus();
+     }
+   },
+ 
+diff --git a/browser/base/content/aboutTabCrashed.xhtml b/browser/base/content/aboutTabCrashed.xhtml
+index 96fb6e06eaa9572214522548039f684b49035361..4432ffb127b751c58dcfb1e640b40f2f234eba22 100644
+--- a/browser/base/content/aboutTabCrashed.xhtml
++++ b/browser/base/content/aboutTabCrashed.xhtml
+@@ -39,22 +39,56 @@
+ 
+   <body>
+     <div id="main" class="container" multiple="false">
++      <!-- Swiftlet: the torn page of the error pages' pictures (no-connection.svg#broken), drawn
++           in the page: its rules let it load nothing but chrome: files -->
++      <svg
++        xmlns="http://www.w3.org/2000/svg"
++        class="line-picture"
++        width="48"
++        height="48"
++        viewBox="0 0 48 48"
++        fill="none"
++        stroke="currentColor"
++        stroke-width="2"
++        stroke-linecap="round"
++        stroke-linejoin="round"
++        aria-hidden="true"
++      >
++        <path d="M13 23V6h15l9 9v8M28 6v9h9" />
++        <path d="M13 29v13h24V29" />
++        <path d="M10 26l5-3 5 3 5-3 5 3 5-3 3 2" />
++      </svg>
+       <div class="title">
+         <h1 class="title-text" data-l10n-id="crashed-header"></h1>
+       </div>
+ 
+       <div class="offers">
+-        <h2 data-l10n-id="crashed-offer-help"></h2>
+         <p
+           id="offerHelpMessageSingle"
++          class="intro"
+           data-l10n-id="crashed-single-offer-help-message"
+         ></p>
+         <p
+           id="offerHelpMessageMultiple"
++          class="intro"
+           data-l10n-id="crashed-multiple-offer-help-message"
+         ></p>
+       </div>
+ 
++      <div class="button-container">
++        <button
++          id="restoreTab"
++          class="primary"
++          data-l10n-id="crashed-restore-tab-button"
++        ></button>
++        <button
++          id="restoreAll"
++          autofocus="true"
++          data-l10n-id="crashed-restore-all-button"
++        />
++        <button id="closeTab" data-l10n-id="crashed-close-tab-button"></button>
++      </div>
++
+       <div id="reportBox">
+         <h2 data-l10n-id="crashed-request-help"></h2>
+         <p data-l10n-id="crashed-request-help-message"></p>
+@@ -94,19 +128,6 @@
+ 
+       <p id="reportSent" data-l10n-id="crashed-report-sent"></p>
+ 
+-      <div class="button-container">
+-        <button id="closeTab" data-l10n-id="crashed-close-tab-button"></button>
+-        <button
+-          id="restoreTab"
+-          class="primary"
+-          data-l10n-id="crashed-restore-tab-button"
+-        ></button>
+-        <button
+-          id="restoreAll"
+-          autofocus="true"
+-          data-l10n-id="crashed-restore-all-button"
+-        />
+-      </div>
+     </div>
+   </body>
+   <script src="chrome://browser/content/aboutTabCrashed.js" />
+diff --git a/browser/base/content/blockedSite.js b/browser/base/content/blockedSite.js
+index 14f0cf03a65eb4f8f753f56a91d280c733d1cc8d..1ecbdd2092809e2741f6230885fa41b4eec4b99a 100644
+--- a/browser/base/content/blockedSite.js
++++ b/browser/base/content/blockedSite.js
+@@ -197,6 +197,14 @@ function initPage() {
+   let errorSitename = document.getElementById("error_desc_sitename");
+   errorSitename.setAttribute("class", "sitename");
+ 
++  // Swiftlet: the code small at the bottom; Go back, the main button, has the keyboard focus.
++  document.l10n.setAttributes(
++    document.getElementById("errorCode"),
++    "safeb-error-code",
++    { error: getErrorCode() }
++  );
++  document.getElementById("goBackButton").focus();
++
+   let titleEl = document.createElement("title");
+   document.l10n.setAttributes(titleEl, messageIDs[error].title);
+   document.head.appendChild(titleEl);
+diff --git a/browser/base/content/blockedSite.xhtml b/browser/base/content/blockedSite.xhtml
+index 3f9b3a0e3625b1a35696a1b0744f988513a2684d..6c914a82421fd19d873388002b8ab9b042061bbb 100644
+--- a/browser/base/content/blockedSite.xhtml
++++ b/browser/base/content/blockedSite.xhtml
+@@ -27,6 +27,26 @@
+   </head>
+   <body>
+     <div id="errorPageContainer" class="container">
++      <!-- Swiftlet: the shield of the error pages' pictures (security-error.svg), drawn in the page -->
++      <svg
++        xmlns="http://www.w3.org/2000/svg"
++        class="line-picture"
++        width="48"
++        height="48"
++        viewBox="0 0 48 48"
++        fill="none"
++        stroke="currentColor"
++        stroke-width="2"
++        stroke-linecap="round"
++        stroke-linejoin="round"
++        aria-hidden="true"
++      >
++        <path
++          d="M24 5.5l14 5v11.5c0 9.5-6 16.5-14 20.5-8-4-14-11-14-20.5V10.5z"
++        />
++        <path d="M24 15v11" />
++        <circle cx="24" cy="32" r="1.25" fill="currentColor" stroke="none" />
++      </svg>
+       <!-- Error Title -->
+       <div id="errorTitle" class="title">
+         <h1 class="title-text" id="errorTitleText"></h1>
+@@ -58,6 +78,7 @@
+             data-l10n-id="safeb-palm-see-details-label"
+           ></button>
+         </div>
++        <p id="errorCode" class="error-code"></p>
+       </div>
+       <div id="errorDescriptionContainer" hidden="true">
+         <!-- Error Descriptions Handled in blockedSite.js -->
+diff --git a/browser/locales/en-US/browser/aboutTabCrashed.ftl b/browser/locales/en-US/browser/aboutTabCrashed.ftl
+index 33f5098de49ae78fc0f8ed5f7c757ff94936b09f..a2ae2f8ff8e234dd30ae29a41fdfc5bef618ec31 100644
+--- a/browser/locales/en-US/browser/aboutTabCrashed.ftl
++++ b/browser/locales/en-US/browser/aboutTabCrashed.ftl
+@@ -2,21 +2,20 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-crashed-title = Tab crash reporter
+-crashed-close-tab-button = Close Tab
+-crashed-restore-tab-button = Restore This Tab
+-crashed-restore-all-button = Restore All Crashed Tabs
+-crashed-header = Gah. Your tab just crashed.
+-crashed-offer-help = We can help!
+-crashed-single-offer-help-message = Choose { crashed-restore-tab-button } to reload the page.
+-crashed-multiple-offer-help-message = Choose { crashed-restore-tab-button } or { crashed-restore-all-button } to reload the page/pages.
+-crashed-request-help = Will you help us?
+-crashed-request-help-message = Crash reports help us diagnose problems and make { -brand-short-name } better.
++crashed-title = Tab stopped working
++crashed-close-tab-button = Close tab
++crashed-restore-tab-button = Restore this tab
++crashed-restore-all-button = Restore all stopped tabs
++crashed-header = This tab stopped working
++crashed-single-offer-help-message = The page in this tab ran into a problem and had to stop; your other tabs are fine.
++crashed-multiple-offer-help-message = The pages in some of your tabs ran into a problem and had to stop; your other tabs are fine.
++crashed-request-help = Crash report
++crashed-request-help-message = A crash report helps fix problems like this one.
+ crashed-request-report-title = Report this tab
+-crashed-send-report-2 = Send an automated crash report so we can fix issues like this
++crashed-send-report-2 = Send a crash report about this tab
+ crashed-comment =
+-    .placeholder = Optional comments (comments are publicly visible)
+-crashed-include-URL-2 = Include the URLs of the sites you were on when { -brand-short-name } crashed
+-crashed-report-sent = Crash report already submitted; thank you for helping make { -brand-short-name } better!
++    .placeholder = Comments (optional, anyone can read them)
++crashed-include-URL-2 = Include the addresses of the sites you were on when { -brand-short-name } crashed
++crashed-report-sent = The crash report was sent.
+ crashed-request-auto-submit-title = Report background tabs
+-crashed-auto-submit-checkbox-2 = Update preferences to automatically submit reports when { -brand-short-name } crashes
++crashed-auto-submit-checkbox-2 = Send crash reports automatically when { -brand-short-name } crashes
+diff --git a/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl b/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
+index 1a849102575d7de3bb08137952eaef2ec1c980fe..7b5479d921df51a0c229aa08cf15344357b760b2 100644
+--- a/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
++++ b/browser/locales/en-US/browser/safebrowsing/blockedSite.ftl
+@@ -2,16 +2,16 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-safeb-blocked-phishing-page-title = Deceptive site ahead
+-safeb-blocked-malware-page-title = Visiting this website may harm your computer
+-safeb-blocked-unwanted-page-title = The site ahead may contain harmful programs
+-safeb-blocked-harmful-page-title = The site ahead may contain malware
+-safeb-blocked-addon-page-title = Site blocked for your safety
+-safeb-blocked-phishing-page-short-desc = { -brand-short-name } blocked this page because it may trick you into doing something dangerous like installing software or revealing personal information like passwords or credit cards.
+-safeb-blocked-malware-page-short-desc = { -brand-short-name } blocked this page because it might attempt to install malicious software that may steal or delete personal information on your computer.
+-safeb-blocked-unwanted-page-short-desc = { -brand-short-name } blocked this page because it might try to trick you into installing programs that harm your browsing experience (for example, by changing your homepage or showing extra ads on sites you visit).
+-safeb-blocked-harmful-page-short-desc = { -brand-short-name } blocked this page because it might try to install dangerous apps that steal or delete your information (for example, photos, passwords, messages and credit cards).
+-safeb-blocked-addon-page-short-desc = { -brand-short-name } blocked this page because one of your add-ons tried to open it. This site could be used to steal your info — like passwords or credit card numbers.
++safeb-blocked-phishing-page-title = This site may trick you
++safeb-blocked-malware-page-title = This site may harm your computer
++safeb-blocked-unwanted-page-title = This site may install unwanted programs
++safeb-blocked-harmful-page-title = This site may install harmful apps
++safeb-blocked-addon-page-title = This site was blocked for your safety
++safeb-blocked-phishing-page-short-desc = { -brand-short-name } blocked this page because it may try to get you to install software or give away things like passwords or card numbers.
++safeb-blocked-malware-page-short-desc = { -brand-short-name } blocked this page because it may try to install software that steals or deletes the information on your computer.
++safeb-blocked-unwanted-page-short-desc = { -brand-short-name } blocked this page because it may try to get you to install programs that change your browser or show you extra ads.
++safeb-blocked-harmful-page-short-desc = { -brand-short-name } blocked this page because it may try to install apps that steal or delete things like photos, passwords and messages.
++safeb-blocked-addon-page-short-desc = { -brand-short-name } blocked this page because one of your add-ons tried to open it, and the site may be used to steal things like passwords.
+ # Variables:
+ #   $advisoryname (string) - Name of the advisory entity
+ safeb-palm-advisory-desc = Advisory provided by <a data-l10n-name='advisory_provider'>{ $advisoryname }</a>.
+@@ -51,3 +51,5 @@ safeb-blocked-addon-page-learn-more3 = <a data-l10n-name='firefox_support_harmfu
+ 
+ safeb-report-false-deceptive-error-title = This isn’t a deceptive site
+ safeb-report-false-deceptive-error-message = It’s not possible to report this error at this time.
++
++safeb-error-code = Error code: { $error }
+diff --git a/browser/themes/shared/aboutTabCrashed.css b/browser/themes/shared/aboutTabCrashed.css
+index d511811c732cbe1f737b370a9892a5e85a37e574..edd9519413ad8f661c802d6d7f840d0b05c87763 100644
+--- a/browser/themes/shared/aboutTabCrashed.css
++++ b/browser/themes/shared/aboutTabCrashed.css
+@@ -7,11 +7,13 @@
+ }
+ 
+ #reportBox {
+-  background-color: var(--background-color-box-info);
+-  margin: var(--space-xlarge) 0;
+-  padding: var(--space-large);
+-  border: 1px solid var(--border-color);
+-  border-radius: var(--border-radius-xsmall);
++  margin: var(--space-xxlarge) 0 var(--space-xlarge);
++  padding-block-start: var(--space-large);
++  border-top: 1px solid var(--border-color);
++
++  h2 {
++    font-size: var(--font-size-large);
++  }
+ }
+ 
+ #reportBox > h2:first-child {
+@@ -38,3 +40,20 @@ input[type="text"] {
+ #email {
+   margin-top: var(--space-medium);
+ }
++
++/* Swiftlet: the same narrow column as the other error pages: a small line picture, what
++   happened, the buttons (Restore first), then the optional crash report. */
++#main {
++  max-width: 36rem;
++}
++
++.line-picture {
++  display: block;
++  margin-block-end: var(--space-large);
++  color: var(--text-color-deemphasized);
++}
++
++.button-container {
++  justify-content: start;
++  gap: var(--space-small);
++}
+diff --git a/browser/themes/shared/blockedSite.css b/browser/themes/shared/blockedSite.css
+index 807c8cb1b4b572d0432c021ca5a8592b6c80384e..136fe9e43adf426e39fe1a486bee23754a001d98 100644
+--- a/browser/themes/shared/blockedSite.css
++++ b/browser/themes/shared/blockedSite.css
+@@ -14,16 +14,43 @@
+     --button-background-color-primary: var(--color-white);
+     --button-background-color-primary-hover: var(--color-white-alpha-80);
+     --button-background-color-primary-active: var(--color-white-alpha-70);
++    /* Swiftlet: dark words on the white main button (they were white on white) */
++    --button-text-color-primary: var(--background-color-critical);
++    --button-text-color-primary-hover: var(--background-color-critical);
++    --button-text-color-primary-active: var(--background-color-critical);
+   }
+ }
+ 
++/* Swiftlet: the same narrow column as the other error pages: a small line picture, what
++   happened, why, the buttons (Go back first), the code. */
++#errorPageContainer {
++  max-width: 36rem;
++}
++
++.line-picture {
++  display: block;
++  margin-block-end: var(--space-large);
++}
++
+ .title {
+-  background-image: url("chrome://global/skin/icons/blocked.svg");
++  margin-inline-start: 0;
++  padding-inline-start: 0;
++  background-image: none;
++}
++
++.button-container {
++  justify-content: start;
++  gap: var(--space-small);
+ }
+ 
+ .button-container button {
+-  margin-inline-end: 0;
+-  margin-top: 1.5em;
++  margin: var(--space-large) 0 0;
++}
++
++.error-code {
++  margin-block: var(--space-xlarge) 0;
++  font-size: var(--font-size-small);
++  user-select: text;
+ }
+ 
+ #advisory_provider {
+diff --git a/toolkit/content/errors/net-error-illustrations.mjs b/toolkit/content/errors/net-error-illustrations.mjs
+index 6db706d3c37953812e34a914c3497b670ff09815..06991e959e3f876adc2a92967019014066cc1776 100644
+--- a/toolkit/content/errors/net-error-illustrations.mjs
++++ b/toolkit/content/errors/net-error-illustrations.mjs
+@@ -2,12 +2,21 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++// Swiftlet: one small line picture per kind of problem. The pictures share two files; the part
++// after # picks one (see the files).
++const pictures = "resource://content-accessible/illustrations/";
++const picture = name => ({ src: `${pictures}no-connection.svg#${name}`, className: "line-picture" });
++
+ export const NET_ERROR_ILLUSTRATIONS = {
+-  noConnection: {
+-    src: "resource://content-accessible/illustrations/no-connection.svg",
+-    className: "no-connection",
+-  },
++  noConnection: picture("unreachable"),
++  offline: picture("offline"),
++  slow: picture("clock"),
++  missing: picture("missing"),
++  broken: picture("broken"),
++  loop: picture("loop"),
++  blocked: picture("blocked"),
+   securityError: {
+-    src: "resource://content-accessible/illustrations/security-error.svg",
++    src: `${pictures}security-error.svg#shield`,
++    className: "line-picture",
+   },
+ };
+diff --git a/toolkit/content/errors/net-errors.mjs b/toolkit/content/errors/net-errors.mjs
+index 40d3ffac7e5bc52bf943dadfba3311d7fe431a81..7593610edc2b531baee48338251555bf1d6183c8 100644
+--- a/toolkit/content/errors/net-errors.mjs
++++ b/toolkit/content/errors/net-errors.mjs
+@@ -82,7 +82,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "neterror-offline-body-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-no-internet-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     buttons: {
+@@ -91,12 +91,14 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "fp-neterror-offline-body-title",
+-      whatCanYouDoL10nId: "fp-neterror-offline-what-can-you-do-body",
+-      whatCanYouDoL10nArgs: { hostname: null },
+-      showErrorCode: true,
++      whatCanYouDoItems: [
++        "swiftlet-neterror-no-internet-wifi",
++        "neterror-dns-not-found-offline-hint-modem",
++        "neterror-dns-not-found-offline-hint-different-device",
++      ],
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.offline,
+   },
+   {
+     id: "blockedByCOOP",
+@@ -116,9 +118,9 @@ export const NET_ERRORS = [
+       titleL10nId: "fp-certerror-body-title",
+       whyDidThisHappenL10nId: "fp-neterror-coop-coep-why-did-this-happen-body",
+       whyDidThisHappenL10nArgs: { hostname: null },
+-      showErrorCode: true,
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "blockedByConnectionAllowlist",
+@@ -139,9 +141,9 @@ export const NET_ERRORS = [
+       titleL10nId: "fp-certerror-body-title",
+       whyDidThisHappenL10nId: "fp-neterror-coop-coep-why-did-this-happen-body",
+       whyDidThisHappenL10nArgs: { hostname: null },
+-      showErrorCode: true,
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "blockedByCOEP",
+@@ -161,9 +163,9 @@ export const NET_ERRORS = [
+       titleL10nId: "fp-certerror-body-title",
+       whyDidThisHappenL10nId: "fp-neterror-coop-coep-why-did-this-happen-body",
+       whyDidThisHappenL10nArgs: { hostname: null },
+-      showErrorCode: true,
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "basicHttpAuthDisabled",
+@@ -194,6 +196,7 @@ export const NET_ERRORS = [
+       },
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   {
+     id: "nssBadCert",
+@@ -229,6 +232,7 @@ export const NET_ERRORS = [
+       showDateTime: true,
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   // Legacy URL parameter error codes (used in aboutNetError.mjs)
+   {
+@@ -237,7 +241,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "connectionFailure-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-refused-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: DESCRIPTION_PARTS_MAP.connectionFailureDescription,
+@@ -283,7 +287,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "netInterrupt-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-reset-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: DESCRIPTION_PARTS_MAP.connectionFailureDescription,
+@@ -314,7 +318,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "netReset-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-reset-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: DESCRIPTION_PARTS_MAP.connectionFailureDescription,
+@@ -368,7 +372,7 @@ export const NET_ERRORS = [
+       },
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.slow,
+   },
+   {
+     id: "dnsNotFound",
+@@ -387,9 +391,9 @@ export const NET_ERRORS = [
+     customNetError: {
+       titleL10nId: "neterror-dns-not-found-title",
+       whatCanYouDoItems: [
+-        "neterror-http-empty-response",
++        "swiftlet-neterror-check-address",
+         "neterror-dns-not-found-hint-check-network-2",
+-        "neterror-dns-not-found-hint-firewall-2",
++        "neterror-load-error-try-again",
+       ],
+       learnMoreL10nId: "neterror-learn-more-link",
+       learnMoreSupportPage: "server-not-found-connection-problem",
+@@ -409,20 +413,21 @@ export const NET_ERRORS = [
+     descriptionParts: [],
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "neterror-blocked-by-policy-page-title",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "httpErrorPage",
+     errorCode: "httpErrorPage",
+     category: "net",
+-    bodyTitleL10nId: "problem-with-this-site-title",
++    bodyTitleL10nId: "swiftlet-http-error-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-http-error-intro",
++      dataL10nId: "swiftlet-neterror-http-error-intro",
+       dataL10nArgs: {
+         hostname: null,
+         responsestatus: null,
+@@ -435,22 +440,22 @@ export const NET_ERRORS = [
+       showGoBack: false,
+     },
+     customNetError: {
+-      titleL10nId: "problem-with-this-site-title",
++      titleL10nId: "swiftlet-http-error-title",
+       whatCanYouDoItems: [
+-        "neterror-http-error-page",
+-        "neterror-load-error-try-again",
++        "swiftlet-neterror-check-address",
++        "swiftlet-neterror-http-home",
+       ],
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.missing,
+   },
+   {
+     id: "serverError",
+     errorCode: "serverError",
+     category: "net",
+-    bodyTitleL10nId: "problem-with-this-site-title",
++    bodyTitleL10nId: "swiftlet-server-error-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-http-error-intro",
++      dataL10nId: "swiftlet-neterror-server-error-intro",
+       dataL10nArgs: {
+         hostname: null,
+         responsestatus: null,
+@@ -465,14 +470,13 @@ export const NET_ERRORS = [
+       showGoBack: false,
+     },
+     customNetError: {
+-      titleL10nId: "problem-with-this-site-title",
++      titleL10nId: "swiftlet-server-error-title",
+       whatCanYouDoItems: [
+-        "neterror-http-error-page",
+         "neterror-load-error-try-again",
+       ],
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "invalidHeaderValue",
+@@ -485,18 +489,17 @@ export const NET_ERRORS = [
+     },
+     descriptionParts: [{ tag: "li", dataL10nId: "neterror-http-error-page" }],
+     buttons: {
+-      showTryAgain: false,
++      showTryAgain: true,
+       showGoBack: false,
+     },
+     customNetError: {
+       titleL10nId: "problem-with-this-site-title",
+       whatCanYouDoItems: [
+         "neterror-load-error-try-again",
+-        "neterror-http-error-page",
+       ],
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "deniedPortAccess",
+@@ -509,12 +512,13 @@ export const NET_ERRORS = [
+     descriptionParts: [],
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "deniedPortAccess-title",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "malformedURI",
+@@ -528,13 +532,16 @@ export const NET_ERRORS = [
+     descriptionParts: [],
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "malformedURI-title",
+-      whatCanYouDoL10nId: "neterror-http-error-page",
++      whatCanYouDoItems: [
++        "swiftlet-neterror-check-address",
++      ],
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.missing,
+   },
+   {
+     id: "captivePortal",
+@@ -557,6 +564,7 @@ export const NET_ERRORS = [
+     },
+     hasNoUserFix: false,
+     isCaptivePortal: true,
++    image: NET_ERROR_ILLUSTRATIONS.noConnection,
+   },
+   {
+     id: "contentEncodingError",
+@@ -564,7 +572,8 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "contentEncodingError-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-content-encoding-intro",
++      dataL10nId: "swiftlet-neterror-content-encoding-intro",
++      dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [
+       { tag: "li", dataL10nId: "neterror-content-encoding-error" },
+@@ -575,10 +584,13 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "contentEncodingError-title",
+-      showResponseStatus: true,
+-      whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
++      whatCanYouDoItems: [
++        "neterror-load-error-try-again",
++        "neterror-corrupted-content-contact-website",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "corruptedContentErrorv2",
+@@ -586,7 +598,8 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "corruptedContentErrorv2-title",
+     introContent: {
+-      dataL10nId: "neterror-corrupted-content-intro",
++      dataL10nId: "swiftlet-neterror-corrupted-intro",
++      dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [
+       { tag: "p", dataL10nId: "neterror-corrupted-content-intro" },
+@@ -598,9 +611,13 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "corruptedContentErrorv2-title",
+-      whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
++      whatCanYouDoItems: [
++        "neterror-load-error-try-again",
++        "neterror-corrupted-content-contact-website",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "fileAccessDenied",
+@@ -608,19 +625,22 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "fileAccessDenied-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-file-denied-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [{ tag: "li", dataL10nId: "neterror-access-denied" }],
+     buttons: {
+-      showTryAgain: false,
++      showTryAgain: true,
+       showGoBack: false,
+     },
+     customNetError: {
+       titleL10nId: "fileAccessDenied-title",
+-      whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
++      whatCanYouDoItems: [
++        "neterror-access-denied",
++      ],
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "fileNotFound",
+@@ -636,14 +656,18 @@ export const NET_ERRORS = [
+       { tag: "li", dataL10nId: "neterror-file-not-found-moved" },
+     ],
+     buttons: {
+-      showTryAgain: false,
++      showTryAgain: true,
+       showGoBack: false,
+     },
+     customNetError: {
+       titleL10nId: "fileNotFound-title",
+-      whatCanYouDoL10nId: "neterror-file-not-found-what-can-you-do",
++      whatCanYouDoItems: [
++        "neterror-file-not-found-filename",
++        "neterror-file-not-found-moved",
++      ],
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.missing,
+   },
+   {
+     id: "inadequateSecurityError",
+@@ -671,6 +695,7 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   {
+     id: "MOZILLA_PKIX_ERROR_MITM_DETECTED",
+@@ -707,6 +732,7 @@ export const NET_ERRORS = [
+     },
+     hasNoUserFix: false,
+     checkMitm: true,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   {
+     id: "netOffline",
+@@ -714,7 +740,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "netOffline-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-offline-mode-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [{ tag: "li", dataL10nId: "neterror-net-offline" }],
+@@ -724,10 +750,9 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "netOffline-title",
+-      whatCanYouDoL10nId: "neterror-net-offline",
+     },
+     hasNoUserFix: false,
+-    image: NET_ERROR_ILLUSTRATIONS.noConnection,
++    image: NET_ERROR_ILLUSTRATIONS.offline,
+   },
+   {
+     id: "networkProtocolError",
+@@ -750,9 +775,13 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "networkProtocolError-title",
+-      whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
++      whatCanYouDoItems: [
++        "neterror-load-error-try-again",
++        "neterror-corrupted-content-contact-website",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "notCached",
+@@ -776,6 +805,7 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nId: "neterror-not-cached-try-again",
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.missing,
+   },
+   {
+     id: "nssFailure2",
+@@ -800,6 +830,7 @@ export const NET_ERRORS = [
+     },
+     hasNoUserFix: false,
+     checkNSSFailure: true,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   {
+     id: "proxyConnectFailure",
+@@ -807,7 +838,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "proxyConnectFailure-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-proxy-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [
+@@ -820,9 +851,14 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "proxyConnectFailure-title",
+-      whatCanYouDoL10nId: "neterror-proxy-connect-failure-contact-admin",
++      whatCanYouDoItems: [
++        "neterror-proxy-connect-failure-settings",
++        "neterror-proxy-connect-failure-contact-admin",
++        "neterror-load-error-try-again",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.noConnection,
+   },
+   {
+     id: "vpnFailure",
+@@ -848,7 +884,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "proxyResolveFailure-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-proxy-resolve-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [
+@@ -862,9 +898,14 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "proxyResolveFailure-title",
+-      whatCanYouDoL10nId: "fp-neterror-offline-what-can-you-do-body",
++      whatCanYouDoItems: [
++        "neterror-proxy-resolve-failure-settings",
++        "neterror-proxy-resolve-failure-connection",
++        "neterror-proxy-resolve-failure-firewall",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.noConnection,
+   },
+   {
+     id: "redirectLoop",
+@@ -872,7 +913,7 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "redirectLoop-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-redirect-loop-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [{ tag: "li", dataL10nId: "neterror-redirect-loop" }],
+@@ -882,9 +923,13 @@ export const NET_ERRORS = [
+     },
+     customNetError: {
+       titleL10nId: "redirectLoop-title",
+-      whatCanYouDoL10nId: "neterror-load-error-try-again",
++      whatCanYouDoItems: [
++        "neterror-redirect-loop",
++        "neterror-load-error-try-again",
++      ],
+     },
+     hasNoUserFix: false,
++    image: NET_ERROR_ILLUSTRATIONS.loop,
+   },
+   {
+     id: "sslv3Used",
+@@ -905,6 +950,7 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.securityError,
+   },
+   {
+     id: "unknownProtocolFound",
+@@ -912,19 +958,23 @@ export const NET_ERRORS = [
+     category: "net",
+     bodyTitleL10nId: "unknownProtocolFound-title",
+     introContent: {
+-      dataL10nId: "fp-neterror-offline-intro",
++      dataL10nId: "swiftlet-neterror-unknown-protocol-intro",
+       dataL10nArgs: { hostname: null },
+     },
+     descriptionParts: [{ tag: "li", dataL10nId: "neterror-unknown-protocol" }],
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "unknownProtocolFound-title",
+-      whatCanYouDoL10nId: "neterror-unknown-protocol",
++      whatCanYouDoItems: [
++        "swiftlet-neterror-check-address",
++        "neterror-unknown-protocol",
++      ],
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "unknownSocketType",
+@@ -947,6 +997,7 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.broken,
+   },
+   {
+     id: "unsafeContentType",
+@@ -962,13 +1013,14 @@ export const NET_ERRORS = [
+     ],
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "unsafeContentType-title",
+       whatCanYouDoL10nId: "certerror-bad-cert-domain-what-can-you-do-about-it",
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "cspBlocked",
+@@ -981,7 +1033,7 @@ export const NET_ERRORS = [
+     },
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "csp-xfo-error-title",
+@@ -989,6 +1041,7 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nArgs: { hostname: null },
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+   {
+     id: "xfoBlocked",
+@@ -1001,7 +1054,7 @@ export const NET_ERRORS = [
+     },
+     buttons: {
+       showTryAgain: false,
+-      showGoBack: false,
++      showGoBack: true,
+     },
+     customNetError: {
+       titleL10nId: "csp-xfo-error-title",
+@@ -1009,5 +1062,6 @@ export const NET_ERRORS = [
+       whatCanYouDoL10nArgs: { hostname: null },
+     },
+     hasNoUserFix: true,
++    image: NET_ERROR_ILLUSTRATIONS.blocked,
+   },
+ ];
+diff --git a/toolkit/content/net-error-card.mjs b/toolkit/content/net-error-card.mjs
+index e99b35bb695c48ca3e847708f0b1e9d6a231e507..ad43a888ac1e99343f25b62663f87efb15397a64 100644
+--- a/toolkit/content/net-error-card.mjs
++++ b/toolkit/content/net-error-card.mjs
+@@ -519,12 +519,14 @@ export class NetErrorCard extends MozLitElement {
+       return;
+     }
+ 
+-    if (!this.tryAgainButton) {
++    // Swiftlet: where there is no Try again, Go back is the main button.
++    const target = this.tryAgainButton ?? this.returnButton;
++    if (!target) {
+       return;
+     }
+ 
+-    await this.tryAgainButton.updateComplete;
+-    this.tryAgainButton.focus();
++    await target.updateComplete;
++    target.focus();
+   }
+ 
+   async focusPrefResetButton() {
+@@ -852,6 +854,7 @@ export class NetErrorCard extends MozLitElement {
+       if (config.buttons?.showAdvanced) {
+         const content = this.customNetErrorSectionTemplate({
+           titleL10nId: config.bodyTitleL10nId || "fp-certerror-body-title",
++          errorCode: this.errorInfo?.errorCodeString || config.errorCode,
+           buttons: {
+             goBack: config.buttons?.showGoBack && window.self === window.top,
+             tryAgain: config.buttons?.showTryAgain,
+@@ -874,7 +877,6 @@ export class NetErrorCard extends MozLitElement {
+   mapCustomNetErrorConfigToParams(customNetError, config) {
+     const params = {
+       titleL10nId: customNetError.titleL10nId,
+-      showResponseStatus: customNetError.showResponseStatus,
+       whyDangerousL10nId: customNetError.whyDangerousL10nId,
+       whyDangerousL10nArgs: customNetError.whyDangerousL10nArgs,
+       whyDidThisHappenL10nId: customNetError.whyDidThisHappenL10nId,
+@@ -884,9 +886,7 @@ export class NetErrorCard extends MozLitElement {
+       whatCanYouDoItems: customNetError.whatCanYouDoItems,
+       learnMoreL10nId: customNetError.learnMoreL10nId,
+       learnMoreSupportPage: customNetError.learnMoreSupportPage,
+-      errorCode:
+-        this.errorInfo?.errorCodeString ||
+-        (customNetError.showErrorCode ? config.errorCode : null),
++      errorCode: this.errorInfo?.errorCodeString || config.errorCode,
+       buttons: {
+         tryAgain: config.buttons?.showTryAgain,
+         goBack: config.buttons?.showGoBack && window.self === window.top,
+@@ -911,6 +911,28 @@ export class NetErrorCard extends MozLitElement {
+     return params;
+   }
+ 
++  // Swiftlet: the technical code goes last, small and selectable.
++  errorCodeLineTemplate(errorCode) {
++    if (this.errorInfo?.responseStatus >= 400) {
++      return html`<p
++        class="error-code"
++        id="response-status-label"
++        data-l10n-id="neterror-response-status-code"
++        data-l10n-args=${JSON.stringify({
++          responsestatus: this.errorInfo.responseStatus,
++          responsestatustext: this.errorInfo.responseStatusText ?? "",
++        })}
++      ></p>`;
++    }
++    return errorCode
++      ? html`<p
++          class="error-code"
++          data-l10n-id="fp-cert-error-code"
++          data-l10n-args=${JSON.stringify({ error: errorCode })}
++        ></p>`
++      : null;
++  }
++
+   returnButtonTemplate() {
+     return html`<moz-button
+       type="primary"
+@@ -1025,7 +1047,6 @@ export class NetErrorCard extends MozLitElement {
+   customNetErrorSectionTemplate(params) {
+     const {
+       titleL10nId,
+-      showResponseStatus,
+       whyDangerousL10nId,
+       whyDangerousL10nArgs,
+       whyDidThisHappenL10nId,
+@@ -1058,7 +1079,7 @@ export class NetErrorCard extends MozLitElement {
+       whatCanYouDoSection = html`<div>
+         <h3 data-l10n-id="fp-certerror-what-can-you-do"></h3>
+         <ul class="what-can-you-do-list">
+-          ${whatCanYouDoItems.map(item => {
++          ${whatCanYouDoItems.slice(0, 3).map(item => {
+             const { id, args } = typeof item === "string" ? { id: item } : item;
+             return html`<li
+               data-l10n-id=${id}
+@@ -1111,16 +1132,10 @@ export class NetErrorCard extends MozLitElement {
+             ></a>
+           </p>`
+         : null}
+-      ${errorCode
+-        ? html`<p
+-            data-l10n-id="fp-cert-error-code"
+-            data-l10n-args=${JSON.stringify({ error: errorCode })}
+-          ></p>`
+-        : null}
+-      ${tryAgain
++      ${tryAgain || goBack
+         ? html`<moz-button-group>
+-            ${this.tryAgainButtonTemplate()}
+-            ${this.showTrrSettingsButton
++            ${tryAgain ? this.tryAgainButtonTemplate() : null}
++            ${tryAgain && this.showTrrSettingsButton
+               ? html`<moz-button
+                   id="trrSettingsButton"
+                   type="default"
+@@ -1129,27 +1144,30 @@ export class NetErrorCard extends MozLitElement {
+                   @click=${this.handleTRRSettingsClick}
+                 ></moz-button>`
+               : null}
++            ${goBack
++              ? html`<moz-button
++                  id="returnButton"
++                  type=${tryAgain ? "default" : "primary"}
++                  data-l10n-id=${gIsCertError
++                    ? "fp-certerror-return-to-previous-page-recommended-button-2"
++                    : "neterror-return-to-previous-page-button"}
++                  data-telemetry-id="return_button_adv"
++                  @click=${this.handleGoBackClick}
++                ></moz-button>`
++              : null}
+           </moz-button-group>`
+         : null}
+-      ${goBack
+-        ? html`<moz-button-group
+-            >${this.returnButtonTemplate()}</moz-button-group
+-          >`
+-        : null}
++      ${this.errorCodeLineTemplate(errorCode)}
+     `;
+ 
+-    return html`<h1 id="error-title" data-l10n-id=${titleL10nId}></h1>
++    return html`<h1
++        id="error-title"
++        data-l10n-id=${titleL10nId}
++        data-l10n-args=${JSON.stringify({
++          responsestatus: this.errorInfo?.responseStatus ?? 0,
++        })}
++      ></h1>
+       ${this.introContentTemplate()}
+-      ${showResponseStatus && this.errorInfo?.responseStatus >= 400
+-        ? html`<p
+-            id="response-status-label"
+-            data-l10n-id="neterror-response-status-code"
+-            data-l10n-args=${JSON.stringify({
+-              responsestatus: this.errorInfo.responseStatus,
+-              responsestatustext: this.errorInfo.responseStatusText ?? "",
+-            })}
+-          ></p>`
+-        : null}
+       ${useAdvancedSection
+         ? html`<moz-button-group>
+             ${goBack ? this.returnButtonTemplate() : null}
+@@ -1164,7 +1182,10 @@ export class NetErrorCard extends MozLitElement {
+             ></moz-button
+           ></moz-button-group>`
+         : content}
+-      ${useAdvancedSection ? this.advancedContainerTemplate() : null} `;
++      ${useAdvancedSection ? this.advancedContainerTemplate() : null}
++      ${useAdvancedSection && !this.advancedShowing
++        ? this.errorCodeLineTemplate(errorCode)
++        : null}`;
+   }
+ 
+   async getDomainMismatchNames() {
+@@ -1399,7 +1420,12 @@ export class NetErrorCard extends MozLitElement {
+               @click=${this.toggleAdvancedShowing}
+             ></moz-button>`}</moz-button-group
+       >
+-      ${this.advancedContainerTemplate()} ${this.certErrorDebugInfoTemplate()}`;
++      ${this.advancedContainerTemplate()} ${this.certErrorDebugInfoTemplate()}
++      ${this.advancedShowing
++        ? null
++        : this.errorCodeLineTemplate(
++            this.errorInfo?.errorCodeString || this.errorConfig?.errorCode
++          )}`;
+   }
+ 
+   render() {
+@@ -1417,7 +1443,10 @@ export class NetErrorCard extends MozLitElement {
+     } = this.shouldShowSearchCTA()
+       ? NET_ERROR_ILLUSTRATIONS.securityError
+       : (image ?? NET_ERROR_ILLUSTRATIONS.securityError);
+-    const title = bodyTitleL10nId ?? "fp-certerror-body-title";
++    // Swiftlet: a certificate page says what happened.
++    const title =
++      bodyTitleL10nId ??
++      (gIsCertError ? "swiftlet-certerror-title" : "fp-certerror-body-title");
+ 
+     return html`<link
+         rel="stylesheet"
+diff --git a/toolkit/locales/en-US/toolkit/neterror/certError.ftl b/toolkit/locales/en-US/toolkit/neterror/certError.ftl
+index 67a2c6da9b6dddaa4aaf87cfd7dfc864c295e296..9fe39632c026c8308d185d74bdcfea1fcf591134 100644
+--- a/toolkit/locales/en-US/toolkit/neterror/certError.ftl
++++ b/toolkit/locales/en-US/toolkit/neterror/certError.ftl
+@@ -114,44 +114,44 @@ csp-xfo-blocked-long-desc = To protect your security, { $hostname } will not all
+ 
+ ## Messages used for certificate error titles
+ 
+-connectionFailure-title = Unable to connect
+-deniedPortAccess-title = This address is restricted
++connectionFailure-title = Can’t connect to this site
++deniedPortAccess-title = This address is blocked for safety
+ # "Hmm" is a sound made when considering or puzzling over something.
+ # You don't have to include it in your translation if your language does not have a written word like this.
+-dnsNotFound-title = Hmm. We’re having trouble finding that site.
+-internet-connection-offline-title = Looks like there’s a problem with your internet connection.
++dnsNotFound-title = Can’t find this site
++internet-connection-offline-title = You’re not connected to the internet
+ 
+-fileNotFound-title = File not found
+-fileAccessDenied-title = Access to the file was denied
+-generic-title = Oops.
++fileNotFound-title = This file isn’t there
++fileAccessDenied-title = { -brand-short-name } can’t open this file
++generic-title = Something went wrong
+ captivePortal-title = Log in to network
+ # "Hmm" is a sound made when considering or puzzling over something.
+ # You don't have to include it in your translation if your language does not have a written word like this.
+-malformedURI-title = Hmm. That address doesn’t look right.
+-netInterrupt-title = The connection was interrupted
+-notCached-title = Document Expired
+-netOffline-title = Offline mode
+-contentEncodingError-title = Content Encoding Error
+-unsafeContentType-title = Unsafe File Type
+-netReset-title = The connection was reset
+-netTimeout-title = The connection has timed out
+-httpErrorPage-title = Looks like there’s a problem with this site
+-serverError-title = Looks like there’s a problem with this site
+-unknownProtocolFound-title = The address wasn’t understood
+-proxyConnectFailure-title = The proxy server is refusing connections
+-proxyResolveFailure-title = Unable to find the proxy server
+-redirectLoop-title = The page isn’t redirecting properly
+-unknownSocketType-title = Unexpected response from server
+-nssFailure2-title = Secure Connection Failed
+-csp-xfo-error-title = { -brand-short-name } Can’t Open This Page
+-corruptedContentErrorv2-title = Corrupted Content Error
+-sslv3Used-title = Unable to Connect Securely
+-inadequateSecurityError-title = Your connection is not secure
+-blockedByPolicy-title = Blocked Page
+-clockSkewError-title = Your Computer Clock is Wrong
+-networkProtocolError-title = Network Protocol Error
+-nssBadCert-title = Warning: Potential Security Risk Ahead
+-nssBadCert-sts-title = Did Not Connect: Potential Security Issue
++malformedURI-title = This address doesn’t look right
++netInterrupt-title = The connection was cut off
++notCached-title = This page has expired
++netOffline-title = { -brand-short-name } is in offline mode
++contentEncodingError-title = This page arrived damaged
++unsafeContentType-title = This kind of file isn’t safe to open
++netReset-title = The connection was cut off
++netTimeout-title = This site is taking too long
++httpErrorPage-title = This site has a problem
++serverError-title = This site has a problem
++unknownProtocolFound-title = { -brand-short-name } can’t open this kind of address
++proxyConnectFailure-title = Can’t reach the proxy server
++proxyResolveFailure-title = Can’t find the proxy server
++redirectLoop-title = This page is stuck in a loop
++unknownSocketType-title = The site sent an answer { -brand-short-name } can’t read
++nssFailure2-title = Can’t connect securely
++csp-xfo-error-title = { -brand-short-name } can’t open this page
++corruptedContentErrorv2-title = This page arrived damaged
++sslv3Used-title = Can’t connect securely
++inadequateSecurityError-title = This connection isn’t secure enough
++blockedByPolicy-title = This page is blocked
++clockSkewError-title = Your computer’s clock is wrong
++networkProtocolError-title = The site sent a broken answer
++nssBadCert-title = Warning: possible security risk ahead
++nssBadCert-sts-title = Did not connect: possible security problem
+ certerror-mitm-title = Software is Preventing { -brand-short-name } From Safely Connecting to This Site
+ 
+ ## Felt Privacy V1 Strings
+@@ -160,7 +160,7 @@ fp-certerror-page-title = Warning: Security Risk
+ fp-certerror-body-title = Be careful. Something doesn’t look right.
+ 
+ fp-certerror-why-site-dangerous = What makes the site look dangerous?
+-fp-certerror-what-can-you-do = What can you do about it?
++fp-certerror-what-can-you-do = Things to try
+ 
+ fp-certerror-advanced-title = Advanced
+ 
+@@ -172,14 +172,14 @@ fp-certerror-hide-advanced-button = Hide advanced
+ 
+ fp-certerror-override-exception-button-2 = Proceed to { $hostname } (Risky)
+     .accesskey = P
+-fp-certerror-intro = { -brand-short-name } spotted a potentially serious security issue with <strong>{ $hostname }</strong>. Someone pretending to be the site could try to steal things like credit card info, passwords, or emails.
++fp-certerror-intro = Someone could be pretending to be <strong>{ $hostname }</strong> to steal things like passwords, card numbers or emails.
+ fp-certerror-expired-into = { -brand-short-name } spotted a security issue with <strong>{ $hostname }</strong>. Either the site isn’t set up right or your device’s clock is set to the wrong date/time.
+ fp-certerror-transparency-intro = Someone pretending to be <strong>{ $hostname }</strong> could try to steal things like credit card info, passwords, or emails.
+ 
+ ##
+ 
+ fp-certerror-view-certificate-link = View the site’s certificate
+-fp-certerror-return-to-previous-page-recommended-button-2 = Go back (Recommended)
++fp-certerror-return-to-previous-page-recommended-button-2 = Go back (recommended)
+     .accesskey = G
+ 
+ # This string appears after the following string: "What makes the site look dangerous?" (fp-certerror-why-site-dangerous)
+@@ -232,7 +232,7 @@ fp-certerror-expired-what-can-you-do-body = Your device’s clock is set to { DA
+ 
+ # Variables:
+ #   $error (string) - NSS error code string that specifies type of cert error. e.g. unknown issuer, invalid cert, etc.
+-fp-cert-error-code = Error Code: { $error }
++fp-cert-error-code = Error code: { $error }
+ 
+ # Variables:
+ #   $datetime (Date) - Current datetime.
+@@ -273,3 +273,6 @@ fp-certerror-clock-skew-intro = Your computer thinks it is { DATETIME($now, date
+ # Variables:
+ #   $now (Date) - The current datetime, to be formatted as a date
+ fp-certerror-clock-skew-what-can-you-do-body = Update your computer clock in your system settings to the current date, time, and time zone. Your computer thinks it is { DATETIME($now, dateStyle: "medium") }.
++
++
++swiftlet-certerror-title = { -brand-short-name } can’t confirm this is the real site
+diff --git a/toolkit/locales/en-US/toolkit/neterror/netError.ftl b/toolkit/locales/en-US/toolkit/neterror/netError.ftl
+index eeb6be5bdd83b6860d99ac9e935471937d3f62c3..172da14eddc5fda0082815b1b935cc5135382775 100644
+--- a/toolkit/locales/en-US/toolkit/neterror/netError.ftl
++++ b/toolkit/locales/en-US/toolkit/neterror/netError.ftl
+@@ -7,12 +7,12 @@
+ neterror-page-title = Problem loading page
+ certerror-page-title = Warning: potential security risk ahead
+ certerror-sts-page-title = Did not connect: potential security issue
+-neterror-blocked-by-policy-page-title = Blocked page
++neterror-blocked-by-policy-page-title = This page is blocked
+ neterror-captive-portal-page-title = Log in to network
+-neterror-dns-not-found-title = Server not found
+-neterror-malformed-uri-page-title = Invalid URL
++neterror-dns-not-found-title = Can’t find this site
++neterror-malformed-uri-page-title = This address doesn’t look right
+ general-body-title = Be careful. Something doesn’t look right.
+-problem-with-this-site-title = Looks like there’s a problem with this site
++problem-with-this-site-title = This site has a problem
+ 
+ ## Error page actions
+ 
+@@ -89,16 +89,16 @@ neterror-sslkeylogging-warning =
+ 
+ ## Specific error messages
+ 
+-neterror-generic-error = { -brand-short-name } can’t load this page for some reason.
++neterror-generic-error = { -brand-short-name } can’t load this page.
+ 
+-neterror-load-error-try-again = The site could be temporarily unavailable or too busy. Try again in a few moments.
+-neterror-load-error-connection = If you are unable to load any pages, check your computer’s network connection.
+-neterror-load-error-firewall = If your computer or network is protected by a firewall or proxy, make sure that { -brand-short-name } is permitted to access the web.
++neterror-load-error-try-again = Wait a few minutes, then try again.
++neterror-load-error-connection = Check that you’re connected to the internet.
++neterror-load-error-firewall = If you use a firewall or proxy, check that it lets { -brand-short-name } reach the web.
+ # This warning is only shown on macOS Sequoia and later (see bug 1929377)
+ neterror-load-osx-permission = If you are trying to load a local network page, please check that { -brand-short-name } has been granted Local Network permissions in the macOS Privacy & Security settings.
+ 
+-neterror-http-error-page = Check to make sure you’ve typed the website address correctly.
+-neterror-http-empty-response = Check to make sure you’ve typed the website address correctly and try again in a few moments.
++neterror-http-error-page = Check the address for typing mistakes.
++neterror-http-empty-response = Check the address for typing mistakes, then try again in a few minutes.
+ 
+ neterror-captive-portal = You must log in to this network before you can access the internet.
+ 
+@@ -109,11 +109,11 @@ neterror-dns-not-found-hint-header = <strong>If you entered the right address, y
+ neterror-dns-not-found-hint-try-again = Try again later
+ neterror-dns-not-found-hint-check-network = Check your network connection
+ neterror-dns-not-found-hint-firewall = Check that { -brand-short-name } has permission to access the web (you might be connected but behind a firewall)
+-neterror-dns-not-found-hint-check-network-2 = Check your network connection.
++neterror-dns-not-found-hint-check-network-2 = Check that you’re connected to the internet.
+ neterror-dns-not-found-hint-firewall-2 = Check that { -brand-short-name } has permission to access the web (you might be connected but behind a firewall).
+ neterror-dns-not-found-offline-hint-header = <strong>What can you do about it?</strong>
+-neterror-dns-not-found-offline-hint-different-device = Try connecting on a different device.
+-neterror-dns-not-found-offline-hint-modem = Check your modem or router.
++neterror-dns-not-found-offline-hint-different-device = Check whether another device can connect.
++neterror-dns-not-found-offline-hint-modem = Restart your modem or router.
+ neterror-dns-not-found-offline-hint-reconnect = Disconnect and reconnect to Wi-Fi.
+ 
+ ## Hints shown, as one list of steps, when a connection to this computer
+@@ -147,19 +147,19 @@ neterror-dns-not-found-trr-unknown-problem = Unexpected problem.
+ 
+ ##
+ 
+-neterror-file-not-found-filename = Check the file name for capitalization or other typing errors.
+-neterror-file-not-found-moved = Check to see if the file was moved, renamed or deleted.
++neterror-file-not-found-filename = Check the file name and folder for typing mistakes.
++neterror-file-not-found-moved = Check whether the file was moved, renamed or deleted.
+ 
+ # Variables:
+ #   $path (String) - Path of the local file that could not be found.
+-neterror-file-not-found-intro = { -brand-short-name } can’t find the file at <strong>{ $path }</strong>. It either doesn’t exist or the path is incorrect.
++neterror-file-not-found-intro = { -brand-short-name } can’t find the file at <strong>{ $path }</strong>.
+ neterror-file-not-found-what-can-you-do = If you typed the address manually, check for capitalization mistakes or typos in the file name or path. If you followed a saved bookmark or link, the file may have been moved, renamed, or deleted since it was saved. Try locating it using your file manager or a recent search.
+ 
+-neterror-access-denied = It may have been removed, moved, or file permissions may be preventing access.
++neterror-access-denied = Check that the file is still there and that you’re allowed to open it.
+ 
+-neterror-unknown-protocol = You might need to install other software to open this address.
++neterror-unknown-protocol = Install an app that opens this kind of address.
+ 
+-neterror-redirect-loop = This problem can sometimes be caused by disabling or refusing to accept cookies.
++neterror-redirect-loop = Allow cookies for this site if you blocked them, then try again.
+ 
+ neterror-unknown-socket-type-client-config = This might be due to a configuration error with your client.
+ 
+@@ -167,14 +167,14 @@ neterror-not-cached-intro = The requested document is not available in { -brand-
+ neterror-not-cached-sensitive = As a security precaution, { -brand-short-name } does not automatically re-request sensitive documents.
+ neterror-not-cached-try-again = Click Try again to re-request the document from the website.
+ 
+-neterror-net-offline = Press “Try again” to switch to online mode and reload the page.
++neterror-net-offline = Try again turns offline mode off and loads the page.
+ 
+-neterror-proxy-resolve-failure-settings = Check the proxy settings to make sure that they are correct.
+-neterror-proxy-resolve-failure-connection = Check to make sure your computer has a working network connection.
+-neterror-proxy-resolve-failure-firewall = If your computer or network is protected by a firewall or proxy, make sure that { -brand-short-name } is permitted to access the web.
++neterror-proxy-resolve-failure-settings = Check the proxy settings in { -brand-short-name }’s network settings.
++neterror-proxy-resolve-failure-connection = Check that you’re connected to the internet.
++neterror-proxy-resolve-failure-firewall = If you use a firewall, check that it lets { -brand-short-name } reach the web.
+ 
+-neterror-proxy-connect-failure-settings = Check the proxy settings to make sure that they are correct.
+-neterror-proxy-connect-failure-contact-admin = Contact your network administrator to make sure the proxy server is working.
++neterror-proxy-connect-failure-settings = Check the proxy settings in { -brand-short-name }’s network settings.
++neterror-proxy-connect-failure-contact-admin = Ask your network administrator whether the proxy server is working.
+ 
+ neterror-content-encoding-error = Please contact the website owners to inform them of this problem.
+ 
+@@ -201,8 +201,8 @@ certerror-expired-cert-intro = { -brand-short-name } detected an issue and did n
+ # $mitm (String) - The name of the software intercepting communications between you and the website (or “man in the middle”)
+ certerror-mitm = <b>{ $hostname }</b> is most likely a safe site, but a secure connection could not be established. This issue is caused by <b>{ $mitm }</b>, which is either software on your computer or your network.
+ 
+-neterror-corrupted-content-intro = The page you are trying to view cannot be shown because an error in the data transmission was detected.
+-neterror-corrupted-content-contact-website = Please contact the website owners to inform them of this problem.
++neterror-corrupted-content-intro = The page arrived damaged, so { -brand-short-name } won’t show it.
++neterror-corrupted-content-contact-website = Tell the site’s owner about the problem.
+ 
+ # Do not translate "SSL_ERROR_UNSUPPORTED_VERSION".
+ neterror-sslv3-used = Advanced info: SSL_ERROR_UNSUPPORTED_VERSION
+@@ -264,15 +264,15 @@ neterror-response-status-code = Error code: { $responsestatus } { $responsestatu
+ 
+ ## Felt Privacy V1 Strings
+ 
+-fp-neterror-offline-body-title = Looks like there’s a problem with your internet connection
++fp-neterror-offline-body-title = You’re not connected to the internet
+ 
+ ## Variables:
+ ##   $hostname (String) - Hostname of the website to which the user was trying to connect.
+ 
+ fp-neterror-connection-intro = { -brand-short-name } can’t create a secure connection to the server at { $hostname }.
+ fp-neterror-offline-intro = { -brand-short-name } can’t connect to the server at <strong>{ $hostname }</strong>
+-fp-neterror-offline-intro-2 = { -brand-short-name } can’t connect to the server at <strong>{ $hostname }</strong>.
+-fp-neterror-net-timeout-intro = The server at <strong>{ $hostname }</strong> is taking too long to respond.
++fp-neterror-offline-intro-2 = { -brand-short-name } couldn’t find a server for <strong>{ $hostname }</strong>.
++fp-neterror-net-timeout-intro = <strong>{ $hostname }</strong> took too long to answer.
+ # Variables:
+ #   $hostname (String) - Hostname of the website to which the user was trying to connect.
+ #   $responsestatus (Number) - HTTP response status code (e.g., 404).
+@@ -283,7 +283,7 @@ fp-neterror-http-error-intro = The server at <strong>{ $hostname }</strong> sent
+ fp-neterror-invalid-header-value-intro = <strong>{ $hostname }</strong> sent back a header with empty characters not allowed by web security standards.
+ fp-neterror-content-encoding-intro = The page you are trying to view cannot be shown because it uses an invalid or unsupported form of compression.
+ fp-neterror-coop-coep-intro = { -brand-short-name } didn’t load this page because it looks like the security configuration doesn’t match the previous page.
+-fp-neterror-blocked-by-policy-intro = Your organization has blocked access to this page or website.
++fp-neterror-blocked-by-policy-intro = Your organization has blocked this page.
+ fp-neterror-http-auth-disabled-intro = Someone pretending to be the site could try to steal things like your username, password, or email.
+ fp-neterror-http-auth-disabled-secure-connection = This site requires a secure connection, and you can’t add an exception to visit it.
+ 
+@@ -304,4 +304,31 @@ fp-learn-more-about-https-connections = Learn about HTTPS connections
+ fp-neterror-vpn-error-title = Couldn’t connect to VPN
+ fp-neterror-vpn-error-description = Try again in a few minutes.
+ 
+-fp-neterror-denied-port-access = This address uses a network port which is normally used for purposes other than Web browsing. { -brand-short-name } has canceled the request for your protection.
++fp-neterror-denied-port-access = This address uses a network port meant for other uses, so { -brand-short-name } won’t open it.
++
++
++swiftlet-neterror-no-internet-intro = { -brand-short-name } can’t reach <strong>{ $hostname }</strong> because this computer isn’t connected to a network.
++swiftlet-neterror-no-internet-wifi = Check your Wi-Fi or network cable.
++swiftlet-neterror-refused-intro = <strong>{ $hostname }</strong> didn’t answer when { -brand-short-name } tried to connect.
++swiftlet-neterror-reset-intro = The connection to <strong>{ $hostname }</strong> was closed before the page finished loading.
++swiftlet-neterror-check-address = Check the address for typing mistakes.
++swiftlet-neterror-http-error-intro = <strong>{ $hostname }</strong> answered with an error and sent no page.
++swiftlet-neterror-http-home = Open the site’s home page and look for the page from there.
++swiftlet-neterror-server-error-intro = <strong>{ $hostname }</strong> had a problem on its side and sent no page.
++swiftlet-neterror-content-encoding-intro = <strong>{ $hostname }</strong> sent the page packed in a way { -brand-short-name } can’t unpack.
++swiftlet-neterror-corrupted-intro = The page from <strong>{ $hostname }</strong> arrived damaged, so { -brand-short-name } won’t show it.
++swiftlet-neterror-file-denied-intro = { -brand-short-name } isn’t allowed to read this file.
++swiftlet-neterror-offline-mode-intro = { -brand-short-name } is set to work offline, so it doesn’t load pages from the internet.
++swiftlet-neterror-proxy-intro = { -brand-short-name } is set to use a proxy server, and the proxy server isn’t answering.
++swiftlet-neterror-proxy-resolve-intro = { -brand-short-name } is set to use a proxy server, and can’t find it.
++swiftlet-neterror-redirect-loop-intro = <strong>{ $hostname }</strong> keeps sending { -brand-short-name } from one address to another, so the page never loads.
++swiftlet-neterror-unknown-protocol-intro = Addresses like this one need another app, and none is set up to open them.
++swiftlet-server-error-title = The site had a problem
++swiftlet-http-error-title =
++    { $responsestatus ->
++        [404] This page isn’t there
++        [410] This page isn’t there any more
++        [401] You need to sign in to see this page
++        [403] You don’t have access to this page
++       *[other] The site can’t show this page
++    }
+diff --git a/toolkit/themes/shared/aboutNetError.css b/toolkit/themes/shared/aboutNetError.css
+index c46224c0c7464958ce53259182363774fccfd9ee..4402e9a1c49017441447575725cb78321f995fcc 100644
+--- a/toolkit/themes/shared/aboutNetError.css
++++ b/toolkit/themes/shared/aboutNetError.css
+@@ -256,44 +256,47 @@ button:disabled {
+     }
+   }
+ 
++  /* Swiftlet: one narrow column, as the page is read: a small line picture, what happened,
++     why, at most three things to try, the buttons (main one first), the code. */
++  net-error-card {
++    width: min(100%, 36rem);
++    margin-block-start: max(6vh, var(--space-xxlarge));
++  }
++
+   .felt-privacy-container {
+     display: flex;
+-    flex-direction: row;
++    flex-direction: column;
++    align-items: start;
+ 
+     > .container {
+       width: 100%;
+     }
+-
+-    /* Without the illustration, shrink the text to its widest line and center
+-       it, so short messages do not sit left of center in the full-width card. */
+-    @media not -moz-pref("browser.netError.illustration.enabled") {
+-      justify-content: center;
+-
+-      > .container {
+-        width: fit-content;
+-      }
+-    }
+-
+-    /* Stack the illustration above the text, both left aligned. */
+-    @media (max-width: 640px) {
+-      flex-direction: column;
+-      align-items: start;
+-    }
+   }
+ 
+   .img-container > img {
+-    width: 8.75em;
+-    margin-block-start: 2em;
+-    margin-inline-end: 2.5em;
++    display: block;
++    width: 48px;
++    height: 48px;
++    margin-block-end: var(--space-large);
++    -moz-context-properties: fill;
++    fill: var(--text-color-deemphasized);
++  }
+ 
+-    &.no-connection {
+-      width: 13em;
+-    }
++  h1 {
++    font-size: var(--font-size-xlarge);
++    font-weight: var(--font-weight-semibold);
++  }
+ 
+-    @media (max-width: 640px) {
+-      margin-block: 0 var(--space-large);
+-      margin-inline-end: 0;
+-    }
++  moz-button-group {
++    justify-content: flex-start;
++    margin-block-start: var(--space-large);
++  }
++
++  .error-code {
++    margin-block: var(--space-xlarge) 0;
++    font-size: var(--font-size-small);
++    color: var(--text-color-deemphasized);
++    user-select: text;
+   }
+ 
+   #viewCertificate {
+diff --git a/toolkit/themes/shared/illustrations/security-error.svg b/toolkit/themes/shared/illustrations/security-error.svg
+index 28c18fab2f258ceaee803464c3ace290694738bc..069e06f8f217234cbdb46a26996269cb6b74ce49 100644
+--- a/toolkit/themes/shared/illustrations/security-error.svg
++++ b/toolkit/themes/shared/illustrations/security-error.svg
+@@ -1,107 +1,8 @@
+ <!-- This Source Code Form is subject to the terms of the Mozilla Public
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+-<svg xmlns="http://www.w3.org/2000/svg" width="162" height="159" fill="none" viewBox="28 15 162 159">
+-  <path fill="url(#a)" d="M101.963 142.831c-34.048 0-62.65 6.414-70.75 15.103-1.505-1.613-2.302-3.298-2.302-5.047 0-11.153 32.707-20.195 73.052-20.195 40.345 0 73.053 9.042 73.053 20.195 0 1.74-.798 3.434-2.293 5.047-8.1-8.689-36.712-15.103-70.751-15.103h-.009Z"/>
+-  <path fill="#000" d="M101.964 173.091c-34.048 0-62.651-6.442-70.751-15.149 8.1-8.689 36.712-15.103 70.751-15.103 34.048 0 62.651 6.414 70.751 15.103-8.1 8.716-36.712 15.149-70.751 15.149Z"/>
+-  <path fill="url(#b)" d="M44.197 108.439c.49-.371.661-.634.634-.842 28.213-7.394 45.962-6.17 68.096.135 6.332 1.814 49.759-5.29 45.247-14.315 5.101 2.727 10.555-10.283 22.841-12.775 1.911.96 7.474-.425 8.489 3.416.897 3.425-5.826 3.298-5.5 4.884.444 2.156 5.283 2.147 5.681 4.321 1.024 5.455-1.386.834-17.712 19.036-8.698 9.694-18.239 28.757-20.467 42.601-.635 3.932-1.966 13.327-1.985 13.336-2.391.644-8.444 1.975-16.87 3.045-15.619 1.984-39.683 3.297-65.713-.644a157.016 157.016 0 0 1-9.432-1.703c1.867-5.5 4.286-9.948 6.415-14.496 4.929-10.519 10.7-19.806.879-26.012-5.608-3.543-15.792 1.114-18.41-3.434-1.369-2.374 2.754-3.823 2.138-5.817-.716-2.31-9.35 1.432-9.495-3.388-.118-3.869 3.814-6.315 5.155-7.339l.009-.009Z"/>
+-  <path fill="url(#c)" d="M44.176 108.446c.49-.371.662-.634.635-.842 28.218-7.393 45.97-6.17 68.111.136 1.678.48 49.362-5.427 45.507-13.826-.082-.172-.164-.326-.245-.49 5.106 2.728 10.549-10.283 22.849-12.774 1.913.96 7.483-.426 8.49 3.415.898 3.425-5.824 3.298-5.497 4.884.444 2.156 5.279 2.147 5.687 4.322 1.025 5.454-1.388.833-17.724 19.035-8.699 9.694-18.241 28.757-20.472 42.601-.626 3.878-2.032 13.309-2.032 13.309s-.626.191-1.76.435c-.734.163-2.721.625-5.741 1.169-2.44.444-5.561.933-9.261 1.395-16.473 2.084-44.356 3.751-74.252-2.029-.408-.082-1.08-.29-1.08-.29s.744-2.093 1.996-4.956c1.379-3.153 3.338-7.203 4.454-9.568 4.934-10.519 10.503-19.678.97-25.948-5.542-3.642-15.8 1.114-18.413-3.434-1.37-2.374 2.748-3.823 2.131-5.816-.716-2.311-9.351 1.431-9.496-3.389-.118-3.869 3.81-6.315 5.16-7.339h-.017Z" opacity=".6"/>
+-  <path fill="#FFB029" d="M107.2 173.073c4.865-15.085 15.438-21.545 15.438-21.545s8.173 6.324 10.13 19.706c-8.227 1.115-20.331 1.803-25.568 1.839Z"/>
+-  <path fill="url(#d)" d="M41.531 104.352c1.051-5.509 11.126-8.3 16.209-14.47 2.98-3.614 2.618-14.803 2.772-18.99v-.19c.245-6.36.77-11.415 2.084-23.121 1.241-11.09 4.367-20.069 9.078-22.098 4.367-1.884 10.51 3.37 19 13.065 5.019 5.735 9.794 12.168 10.084 12.494.462.525 1.159.86 2.98.779a3.213 3.213 0 0 0 1.015-.19c2.22-.861 1.124-4.856 2.727-16.979 1.54-11.733 4.503-18.7 9.93-18.664 4.711.027 13.618 9.667 20.666 18.592 5.835 7.393 6.288 8.163 8.553 10.808 2.637 3.09 7.085 8.97 11.561 14.306 4.077 4.856 8.163 9.269 10.899 10.718 7.294 3.851 11.471 1.631 13.926 5.464 2.192 3.434-3.198 3.533-2.41 4.466.109.127.254.218.417.3-12.286 2.482-17.74 15.501-22.841 12.774-9.969 23.834-27.762 19.331-42.121 15.239-22.134-6.305-43.027-8.453-71.24-1.06-.118-.86-3.787-.715-3.307-3.234l.018-.009Z"/>
+-  <path fill="url(#e)" d="M94.862 86.421S108.706 79.055 113.4 77c4.784-2.093 8.209-4.503 10.465-5.835 5.536-3.244.471-14.614 11.715-18.048 10.763-3.289 37.871 12.766 20.729 31.203-17.142 18.429-51.842 21.301-58.112 15.403-6.27-5.899-3.524-12.576-3.334-13.31v.01Z" opacity=".7"/>
+-  <path fill="url(#f)" d="M150.735 58.769c-4.947-4.947-12.068-8.68-18.492-4.793-6.433 3.887-6.442 12.594-5.246 16.635 1.196 4.04 3.742 11.035 5.382 12.684 1.649 1.649 12.313-3.787 18.138-7.973 5.835-4.186 9.033-7.728.218-16.544v-.009Z" opacity=".7"/>
+-  <path fill="url(#g)" d="M141.717 52.972c-3.107-.96-6.369-.87-9.476 1.005-.345.209-.662.435-.97.67-9.93-1.793-22.36-2.726-26.528-2.998 2.22-.86 1.123-4.856 2.727-16.979 1.549-11.751 4.512-18.718 9.939-18.682 4.711.027 13.617 9.667 20.666 18.592 5.835 7.393 6.288 8.163 8.553 10.808 2.637 3.09 7.085 8.97 11.561 14.306l-2.872-.108c-3.959-3.48-9.106-5.853-13.6-6.614Z"/>
+-  <path fill="url(#h)" d="M60.523 70.701c.245-6.36.77-11.416 2.084-23.121 1.241-11.09 4.367-20.069 9.078-22.098 4.367-1.885 10.51 3.37 19 13.065 5.019 5.735 6.278 7.429 9.259 11.334.326.426.526.833.815 1.16a995.658 995.658 0 0 0-16.435 6.45C73.697 61.777 64.8 67.657 60.532 70.701h-.009Z"/>
+-  <path fill="url(#i)" d="M110.281 93.108c-2.718.906-6.233-.399-7.882-6.75-.245-.942-.861-2.69-.371-3.216.969-1.051 3.288-2.02 6.804-3.66 1.141-.535 2.401-1.396 2.917-1.196.861.326 1.359 2.002 2.22 5.472 1.558 6.27-1.667 8.68-3.688 9.36v-.01Z"/>
+-  <path fill="#fff" d="M109.558 86.775a2.059 2.059 0 0 1 1.64-2.401 2.058 2.058 0 0 1 2.401 1.64 2.059 2.059 0 0 1-1.64 2.4 2.058 2.058 0 0 1-2.401-1.64Z"/>
+-  <path fill="url(#j)" d="M143.514 62.719c3.252-.109 5.843 3.515 7.619 8.78.372 1.095.571 2.047.644 2.88.326 3.706-1.903 5.056-3.507 5.581-.96.317-2.79.689-4.648-.38-1.422-.816-2.854-2.474-3.932-5.636-2.355-6.94-1.621-11.035 3.815-11.225h.009Z"/>
+-  <path fill="#fff" d="M147.866 72.377a1.974 1.974 0 1 1 1.051 3.805 1.974 1.974 0 0 1-1.051-3.805Z"/>
+-  <path fill="#FFC635" d="M120.22 101.67c6.378-7.538 14.641-13.862 21.581-15.13 4.666-.852 8.335-.734 11.253.915 2.047 1.15 3.759 3.057 5.163 5.938.081.163.163.317.245.489 3.85 8.399 1.885 21.714-16.924 25.827-9.763 2.136-32.273-6.148-21.309-18.039h-.009Z"/>
+-  <path fill="#00073A" d="M146.604 96.125c-4.322.362-7.085-2.98-6.678-5.028.29-1.459 1.84-3.28 5.11-3.552 3.697-.299 5.844 1.105 6.542 2.537.861 1.758-.426 5.672-4.965 6.052l-.009-.009Z"/>
+-  <defs>
+-    <linearGradient id="a" x1="194.205" x2="-7.565" y1="139.161" y2="158.831" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#E752FF"/>
+-      <stop offset=".14" stop-color="#C648FF"/>
+-      <stop offset=".44" stop-color="#8234FF"/>
+-      <stop offset=".7" stop-color="#5126FF"/>
+-      <stop offset=".89" stop-color="#321DFF"/>
+-      <stop offset="1" stop-color="#271AFF"/>
+-    </linearGradient>
+-    <linearGradient id="b" x1="115.029" x2="112.918" y1="37.054" y2="292.913" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#F60"/>
+-      <stop offset=".21" stop-color="#FF9C00"/>
+-      <stop offset=".52" stop-color="#F60"/>
+-      <stop offset=".86" stop-color="#FB2872"/>
+-    </linearGradient>
+-    <linearGradient id="c" x1="112.268" x2="133.962" y1="86.249" y2="235.133" gradientUnits="userSpaceOnUse">
+-      <stop offset=".15" stop-color="#FFEB49"/>
+-      <stop offset=".34" stop-color="#FFC735" stop-opacity=".73"/>
+-      <stop offset=".58" stop-color="#FF9D1E" stop-opacity=".42"/>
+-      <stop offset=".78" stop-color="#FF7F0E" stop-opacity=".19"/>
+-      <stop offset=".92" stop-color="#FF6D03" stop-opacity=".05"/>
+-      <stop offset="1" stop-color="#F60" stop-opacity="0"/>
+-    </linearGradient>
+-    <linearGradient id="d" x1="112.056" x2="113.532" y1="35.957" y2="214.324" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#FE5B15"/>
+-      <stop offset=".07" stop-color="#FE6F0E"/>
+-      <stop offset=".21" stop-color="#FE8F03"/>
+-      <stop offset=".29" stop-color="#FF9C00"/>
+-      <stop offset=".52" stop-color="#F60"/>
+-      <stop offset=".86" stop-color="#FB2872"/>
+-    </linearGradient>
+-    <linearGradient id="g" x1="129.631" x2="117.273" y1="49.031" y2="4.382" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#F60" stop-opacity="0"/>
+-      <stop offset=".02" stop-color="#F60" stop-opacity=".17"/>
+-      <stop offset=".04" stop-color="#F60" stop-opacity=".36"/>
+-      <stop offset=".06" stop-color="#F60" stop-opacity=".53"/>
+-      <stop offset=".08" stop-color="#F60" stop-opacity=".68"/>
+-      <stop offset=".1" stop-color="#F60" stop-opacity=".8"/>
+-      <stop offset=".13" stop-color="#F60" stop-opacity=".89"/>
+-      <stop offset=".15" stop-color="#F60" stop-opacity=".95"/>
+-      <stop offset=".18" stop-color="#F60" stop-opacity=".99"/>
+-      <stop offset=".22" stop-color="#F60"/>
+-      <stop offset=".61" stop-color="#FD4737"/>
+-      <stop offset="1" stop-color="#FB2872"/>
+-    </linearGradient>
+-    <linearGradient id="h" x1="79.233" x2="64.084" y1="57.337" y2="19.067" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#F60" stop-opacity="0"/>
+-      <stop offset=".03" stop-color="#F60" stop-opacity=".17"/>
+-      <stop offset=".07" stop-color="#F60" stop-opacity=".36"/>
+-      <stop offset=".11" stop-color="#F60" stop-opacity=".53"/>
+-      <stop offset=".15" stop-color="#F60" stop-opacity=".68"/>
+-      <stop offset=".19" stop-color="#F60" stop-opacity=".8"/>
+-      <stop offset=".23" stop-color="#F60" stop-opacity=".89"/>
+-      <stop offset=".28" stop-color="#F60" stop-opacity=".95"/>
+-      <stop offset=".34" stop-color="#F60" stop-opacity=".99"/>
+-      <stop offset=".41" stop-color="#F60"/>
+-      <stop offset=".71" stop-color="#FD4737"/>
+-      <stop offset="1" stop-color="#FB2872"/>
+-    </linearGradient>
+-    <linearGradient id="i" x1="106.141" x2="109.674" y1="74.58" y2="93.099" gradientUnits="userSpaceOnUse">
+-      <stop offset=".16" stop-color="#A030B9"/>
+-      <stop offset=".88" stop-color="#00073A"/>
+-    </linearGradient>
+-    <linearGradient id="j" x1="143.061" x2="146.277" y1="57.799" y2="79.145" gradientUnits="userSpaceOnUse">
+-      <stop offset=".16" stop-color="#A030B9"/>
+-      <stop offset=".88" stop-color="#00073A"/>
+-    </linearGradient>
+-    <radialGradient id="e" cx="0" cy="0" r="1" gradientTransform="matrix(-26.2383 0 0 -33.0602 104.294 60.175)" gradientUnits="userSpaceOnUse">
+-      <stop stop-color="#D81F60" stop-opacity=".5"/>
+-      <stop offset=".22" stop-color="#D81F60" stop-opacity=".49"/>
+-      <stop offset=".39" stop-color="#D81F60" stop-opacity=".44"/>
+-      <stop offset=".54" stop-color="#D81F60" stop-opacity=".37"/>
+-      <stop offset=".68" stop-color="#D81F60" stop-opacity=".26"/>
+-      <stop offset=".81" stop-color="#D81F60" stop-opacity=".12"/>
+-      <stop offset=".91" stop-color="#D81F60" stop-opacity="0"/>
+-    </radialGradient>
+-    <radialGradient id="f" cx="0" cy="0" r="1" gradientTransform="rotate(180 70.91 38.988) scale(26.1024)" gradientUnits="userSpaceOnUse">
+-      <stop offset=".63" stop-color="#D81F60" stop-opacity="0"/>
+-      <stop offset=".7" stop-color="#D81F60" stop-opacity=".02"/>
+-      <stop offset=".77" stop-color="#D81F60" stop-opacity=".07"/>
+-      <stop offset=".84" stop-color="#D81F60" stop-opacity=".16"/>
+-      <stop offset=".91" stop-color="#D81F60" stop-opacity=".28"/>
+-      <stop offset=".98" stop-color="#D81F60" stop-opacity=".43"/>
+-      <stop offset="1" stop-color="#D81F60" stop-opacity=".5"/>
+-    </radialGradient>
+-  </defs>
++
++<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
++<style>g{display:none}g.first,g:target{display:inline}svg:has(:target) g.first:not(:target){display:none}</style>
++<g id="shield" class="first"><path d="M24 5.5l14 5v11.5c0 9.5-6 16.5-14 20.5-8-4-14-11-14-20.5V10.5z"/><path d="M24 15v11"/><circle cx="24" cy="32" r="1.25" fill="context-fill" stroke="none"/></g>
+ </svg>

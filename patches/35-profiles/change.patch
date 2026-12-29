@@ -86,10 +86,10 @@ index 5b43869638189a3af8f57bda632f224f42d7b615..34a86a7e02025f190ad6c51538cd812e
      const a = document.createElement("a");
      a.href = site.url;
 diff --git a/browser/base/content/light.css b/browser/base/content/light.css
-index d3943f116b1b352b4f2780f1e23de2c97c801cb6..08fd2c28a547bed88a47d1605348ad656107c73b 100644
+index d3943f116b1b352b4f2780f1e23de2c97c801cb6..712dfb2fecfb54fee6e8cec7a479c57a8ec5cf22 100644
 --- a/browser/base/content/light.css
 +++ b/browser/base/content/light.css
-@@ -70,3 +70,30 @@
+@@ -70,3 +70,29 @@
    ~ #alltabs-button {
    display: none;
  }
@@ -104,12 +104,11 @@ index d3943f116b1b352b4f2780f1e23de2c97c801cb6..08fd2c28a547bed88a47d1605348ad65
 +  border-radius: 3px;
 +}
 +
-+/* Its toolbar button: the same picture for a profile copied from Firefox. The tile is as
-+   large as the picture; the button's own hover colour stays around it. */
++/* Its toolbar button: always the person, in the two colours of a profile copied from
++   Firefox. The tile is as large as the icon; the button's own hover colour stays around it. */
 +#swiftlet-profiles-button[own-picture] > .toolbarbutton-icon {
-+  -moz-context-properties: fill, stroke;
-+  fill: var(--picture-back, transparent);
-+  stroke: var(--picture-front, currentColor);
++  -moz-context-properties: fill;
++  fill: var(--picture-front, currentColor);
 +  background-image: linear-gradient(var(--picture-back, transparent) 0 0), none;
 +  background-origin: content-box, padding-box;
 +  background-clip: content-box, border-box;
@@ -134,17 +133,17 @@ index 51d479ddf399c2e3390fc779849d1551353df1e9..bb886ccda1ceadcfcc7f1d6c6a870f8b
        lazy.fireButtonEnabled ? "fire-button" : null,
      ].filter(name => name);
 diff --git a/browser/components/customizableui/CustomizableWidgets.sys.mjs b/browser/components/customizableui/CustomizableWidgets.sys.mjs
-index 29843e21f798f4d85a57b46f7f67927726719218..2358216eec8fb12bef78f99e04740ddf599bc021 100644
+index 29843e21f798f4d85a57b46f7f67927726719218..776af2f89789c80930ba58b05ebd36abb2f976de 100644
 --- a/browser/components/customizableui/CustomizableWidgets.sys.mjs
 +++ b/browser/components/customizableui/CustomizableWidgets.sys.mjs
-@@ -1169,3 +1169,51 @@ CustomizableWidgets.push({
+@@ -1169,3 +1169,52 @@ CustomizableWidgets.push({
      ChromeUtils.importESModule(AI_CONTROL_UI_URL).AIControlUI.showPanel(event);
    },
  });
 +
 +// Swiftlet's profiles (browser/components/firefoximport). Only this definition
 +// loads at startup; the list loads when the button is pressed. The button shows
-+// the picture of the profile in use as last read, kept in a pref. Only a profile
++// the colours of the profile in use as last read, kept in a pref. Only a profile
 +// copied from Firefox that has none yet reads it once, when the browser is idle.
 +const PROFILES_URL =
 +  "moz-src:///browser/components/firefoximport/Profiles.sys.mjs";
@@ -170,7 +169,8 @@ index 29843e21f798f4d85a57b46f7f67927726719218..2358216eec8fb12bef78f99e04740ddf
 +    look = JSON.parse(kept || "{}");
 +  } catch (e) {}
 +  const own = typeof look.image == "string" && look.image;
-+  node.setAttribute("image", own || "chrome://browser/content/firefoximport/profiles.svg");
++  // Always the person: a profile's picture can be a star, like the bookmark button beside it.
++  node.setAttribute("image", "chrome://browser/content/firefoximport/profiles.svg");
 +  node.toggleAttribute("own-picture", !!own);
 +  node.setAttribute("tooltiptext", look.name ? `Profiles: ${look.name}` : "Profiles");
 +  for (const [name, colour] of [

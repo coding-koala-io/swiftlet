@@ -3,103 +3,41 @@
 **Based on Mozilla Firefox source code. Not made by, affiliated with or endorsed by Mozilla.**
 "Firefox" is Mozilla's trademark and is used here only to say what Swiftlet is built from.
 
-**Version 0.5.0, an early version.** 0.5.0 needs Firefox 162.0.2. Expect rough edges; please
+**Version 0.6.0, an early version.** 0.6.0 needs Firefox 162.0.2. Expect rough edges; please
 report problems (see "Report a problem" below).
 
 Swiftlet is a web browser built from Mozilla Firefox. It uses less memory and less processor
 time, blocks ads, and has a built-in AI control that an AI app on your own computer can use, but
 only when you turn it on.
 
-![Swiftlet with its slim bars on a shop page](docs/images/hero.png)
+![Swiftlet on a made-up shop page, with the Quick settings panel open: hide cookie pop-ups, mark AI content, mouse gestures](docs/images/hero.png)
 
 Download: the [Releases page](https://github.com/coding-koala-io/swiftlet/releases) has
-`swiftlet-0.5.0-windows-x64.zip`, `swiftlet-0.5.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
+`swiftlet-0.6.0-windows-x64.zip`, `swiftlet-0.6.0-linux-x86_64.tar.xz` and `SHA256SUMS`.
 
-## The main features in pictures
+## What it can do
 
-The shop in these pictures is made up. The AI app "Demo AI app" is our test program; it uses Swiftlet
-the same way Claude Code or Codex does. Window pictures leave out open menus, so the menu and the
-question were placed back where they were open.
-
-### See a page the way an AI sees it: AI view
-
-On the left the page as you see it, on the right the text an AI app gets: headings, prices and links
-instead of a picture, and how long it is. Press F12 and choose **AI view**, or right-click the page.
+**See a page the way an AI sees it.** On the left the page as you see it, on the right the text an AI
+app gets: headings, prices and links. Press F12 and choose **AI view**, or right-click the page. The
+shop in the pictures is made up.
 
 ![AI view beside a shop page: the same page as plain text, 81 words, 6 links, 564 bytes](docs/images/ai-view.png)
 
-### See what is made with AI
+- **An AI app can use the browser, and you see everything it does.** Connect Claude Code or Codex with
+  one click. It works in its own tab with a purple frame and a **Stop** button, is not signed in to your
+  accounts, asks before it pays or sends, and every step is listed afterwards. Off until you turn it on.
+- **Less in the way.** Ads and cookie pop-ups are hidden, tabs you have not used for a while sleep, and
+  the bars are low and flat.
+- **What is made with AI is marked**, when the picture, video or site says so. Off until you switch it
+  on in Quick settings.
+- **Keep it for later.** Read later and kept pages open without the internet.
+- **Check a site.** What is broken and how to improve it: search engines, AI answers, speed and
+  accessibility, in the developer tools (F12, **Site check**).
+- **Bring everything from Firefox:** passwords, bookmarks, history, sign-ins, add-ons and open tabs, for
+  each of your profiles.
 
-Small marks on pictures, videos and text that say they are made with AI. Off until you switch it on
-under **Quick settings**, beside the Profiles button.
-
-![A page with small AI marks on pictures and a video, a thin line beside text written with AI, and the Quick settings panel with the switch and the numbers](docs/images/ai-marks.png)
-
-### Check a site: Site check
-
-What is broken, what to improve and how, by topic: search engines, AI answers, speed, accessibility,
-security and what the site is built with. Press F12 and choose **Site check**, or right-click the page.
-
-![Site check in the developer tools: 5 to improve, 8 good to know, 6 fine, grouped by topic](docs/images/site-check.png)
-
-### An AI app can use the browser, and you see everything it does
-
-**1. Connect it with one click.** The AI control button lists the AI apps on your computer. It is off
-until you turn it on.
-
-![The AI control menu: a Connect button for each AI app, Site check, AI view, AI settings](docs/images/ai-menu.png)
-
-**2. It works in its own tab.** Here it filled in a checkout form. The purple frame and the bar at the
-top show that an AI is at work; **Stop** ends it at once. AI tabs have their own cookies, so
-the AI is not signed in to your accounts.
-
-![An AI app filling in a checkout form in its own tab, with a purple frame, a Stop button and Show AI tab](docs/images/ai-working.png)
-
-**3. It asks before it pays or sends.** The AI pressed "Pay now", and Swiftlet asks you first. No
-answer means no.
-
-![Swiftlet asks: Demo AI app wants to press Pay now, which may spend money. Don't allow, or Allow once](docs/images/ai-asks.png)
-
-**4. You can look back at every step.** The list shows each action and its result; here nobody
-answered the question, so the payment was not done. What the AI typed is not stored.
-
-![The list What the AI did, with the payment marked Not done: no answer](docs/images/ai-activity.png)
-
-### On the phone: a first test app for Android
-
-It has Swiftlet's name and look, blocks ads, and has no usage reports and no sponsored tiles or stories.
-It is tested in a phone emulator only and **is not in the downloads yet**. AI control, AI view and
-Site check are on the computer only.
-
-![Swiftlet on Android: the start page, a shop page, and the same page in dark mode](docs/images/phone.png)
-
-The same made-up news page in both apps. The three ads come from another address, as most ads do;
-Swiftlet does not load them.
-
-![A news page on Android: three ads in Firefox, none in Swiftlet](docs/images/phone-ads.png)
-
-### Bring everything from Firefox
-
-Passwords, bookmarks, history, website sign-ins, add-ons and open tabs, for each of your profiles.
-
-![The page that lists your Firefox profiles, each with a Copy button](docs/images/import.png)
-
-### Your profiles, one click away
-
-The button beside AI control shows the profile you are in. Its list has the same profiles as in
-Firefox, with their names, pictures and colours.
-
-![The Profiles button beside AI control and its list, with a picture for each profile](docs/images/profiles.png)
-
-### Keep a whole page with a bookmark
-
-The page stays readable when the site is gone.
-
-![The Bookmarks page showing a kept page](docs/images/kept-pages.png)
-
-### Dark mode
-
-![A shop page and the AI control menu in dark mode](docs/images/dark.png)
+A first test app for Android exists; it is tested in a phone emulator only and **is not in the
+downloads yet**.
 
 ## What it is, and what it is not
 
@@ -118,10 +56,6 @@ The page stays readable when the site is gone.
   - the AI control (off until you turn it on);
   - a lighter look: lower, flat bars and fewer buttons;
   - its own name and icon.
-
-The same page in Firefox and in Swiftlet:
-
-![The top bars of Firefox and Swiftlet compared](docs/images/bars-compared.png)
 
 Firefox's size and the sidebar button are one choice away: right-click the toolbar, Customize
 Toolbar.
@@ -167,7 +101,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 ## What you need
 
 - **Windows 10 or 11, 64-bit**, or **Linux x86_64**.
-- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.5.0 needs
+- **Mozilla Firefox, the exact version this release is made for.** Swiftlet 0.6.0 needs
   Firefox 162.0.2. Each release says its Firefox version in its release notes and in
   `CHANGELOG.md`; the file name holds only Swiftlet's own version.
   - Windows: the normal installed Firefox (`C:\Program Files\Mozilla Firefox`).
@@ -187,7 +121,7 @@ In our tests this took about 0.1 to 0.2 s for local pages and 0.2 to 2.3 s for p
 `SHA256SUMS` (on the Releases page) holds the SHA-256 of each release file. Put it in the same
 folder as the file you downloaded, then:
 
-- Windows (PowerShell): `Get-FileHash .\swiftlet-0.5.0-windows-x64.zip -Algorithm SHA256`
+- Windows (PowerShell): `Get-FileHash .\swiftlet-0.6.0-windows-x64.zip -Algorithm SHA256`
   and compare the result with the line for that file in `SHA256SUMS` (the case of the letters
   does not matter).
 - Linux: `sha256sum -c --ignore-missing SHA256SUMS` must print `OK` for your file.
@@ -351,8 +285,6 @@ Tested with the real apps (27 Dec 2026, Windows): Claude Code and Codex each rea
 in and sent a form, read a public site, and were refused a payment, after one click on Connect
 and a restart of Swiftlet. Claude Desktop and Antigravity are not tested with the real apps yet. Codex needs Swiftlet 0.1.1 or newer.
 
-![The AI control page](docs/images/ai-control.png)
-
 Without a window: `docs/HEADLESS.md`.
 
 ## Keep a whole page with a bookmark
@@ -363,6 +295,46 @@ whole page and its text next to the bookmark, in your profile on this computer. 
 finds words inside kept pages. Older bookmarks: **Keep page**; **Remove kept page** keeps the
 bookmark. Removing the bookmark removes the kept page. A page takes about 0.3 to 3 MB. Not kept: videos, and what a page only loads while you scroll;
 of a very long page the picture has the first 40,000 pixels.
+
+## Read later
+
+Right-click a page and choose **Read later**, or press **Ctrl+Shift+L**. The page is saved with its
+kept copy at once, so it opens later without the internet. On a link, **Read later** in the link's
+menu saves its address; the page is kept the first time you open it from the list (nothing is
+loaded before). Menu, **Bookmarks**, **Read later** shows the list: unread first, newest first, with
+the site, the date and the reading time. **Open page** opens it, the kept text is shown in a reading
+column, **Mark as read** moves it down, **Remove** has **Undo**. The search finds words inside the
+kept text. The list is ordinary bookmarks in the folder Other bookmarks > Read later (read ones in
+its folder Read), so Firefox Sync carries the addresses and the read state. The kept copies stay on
+this computer and are not synced.
+
+## Cookie pop-ups
+
+Swiftlet hides the cookie pop-ups of the systems most sites use and lets the page scroll. It never
+clicks Accept and agrees to nothing. A pop-up it does not know stays. Some sites want an answer
+before a video or a comment box works: **Quick settings**, **Hide cookie pop-ups**, **Not on this
+site** brings the question back at once.
+
+## Mouse gestures
+
+Switch them on under **Quick settings**: **Mouse gestures**. Hold the right mouse button, draw, let
+go. While you draw, a thin line and the name of the action show. Esc or drawing back to the start
+does nothing, and a plain right click opens the menu as before.
+
+| Draw | Does |
+| --- | --- |
+| ← | Back |
+| → | Forward |
+| ↓ | Reload |
+| ↓ then → | Close tab |
+| ↓ then ← | Reopen closed tab |
+| ↑ then ← | Previous tab |
+| ↑ then → | Next tab |
+
+A site that uses the right mouse button itself (maps, games, 3D) keeps it with **Not on this site**
+in the same place. Gestures work on every page, also built-in pages and the new tab. Switched off,
+nothing of it is loaded. On Linux, with gestures on, the menu opens when the button is let go, as on
+Windows.
 
 ## Site check and AI view (developer tools)
 
@@ -407,6 +379,28 @@ names and versions of the JavaScript libraries it found to osv.dev, and nothing 
 It gives no score, it does not attack the site, and "nothing found" does not prove that a site is
 safe or accessible. It is not Lighthouse, which needs Chrome; layout shifts are not measured.
 
+## The site panel
+
+The button at the left of the address bar shows at a glance how you are connected: a closed lock
+(private), an open red lock with **Not secure** (not private), a lock with a mark (a problem), a page
+(a file on this computer), or **Swiftlet** on its own pages. Click it for one short list:
+
+- **The connection** in one sentence. Click it for the certificate: who it is for, who issued it, until
+  when, and the protocol. A private connection keeps others from reading along; it does not show that
+  the site itself is honest.
+- **Trackers and ads**: what was blocked on this site, by host and kind, and what was seen but allowed,
+  or that none were found. The switch turns the protection off for the site.
+- **AI on this page**, only when there is something to say: the AI services the page contacted
+  ("This page uses: OpenAI."), the AI marks of Quick settings (or a switch to turn them on), and whether
+  an AI app connected to Swiftlet can use this tab.
+- **This site keeps**: its cookies and other data on this computer, with **Clear**.
+- **Check this site** opens Site check.
+
+It uses only what the browser already knows: it asks no site and no service for anything, and nothing
+of it is loaded before you first open it. The AI services are a short list of exact addresses of AI
+providers (from their own documentation); a page that reaches an AI through its own server is not seen.
+No scores, no guesses.
+
 ## Mark AI content
 
 Switch it on under **Quick settings** (the button with the two sliders). It then marks:
@@ -414,7 +408,8 @@ Switch it on under **Quick settings** (the button with the two sliders). It then
 - **Purple: the file says so.** The picture or video carries a label: Content Credentials (C2PA),
   the IPTC "digital source type", or the settings some picture generators write into their files.
   "Edited with AI" means that only a part was made with AI.
-- **Orange: the site says so.** The page declares it (`ai-disclosure`, or `digitalSourceType` in its
+- **Orange: the site says so.** Instagram, Threads or Facebook writes a label next to the post ("AI content"),
+  the page declares it (`ai-disclosure`, or `digitalSourceType` in its
   schema.org data), or the picture belongs to a site known for AI pictures. Text gets a thin line at
   its side.
 
@@ -426,6 +421,14 @@ from how something looks or reads: such guesses are too often wrong.
 Everything happens on your computer. Files are read from the copy the browser has already loaded;
 nothing is sent and nothing is loaded again. The page cannot see the marks. Switched off, nothing of
 it is loaded. Pictures smaller than 64 pixels are skipped, and so are streamed videos (most video sites).
+
+## What's new
+
+When a new version brings something new, Swiftlet suggests a short tour once: a small box at the
+main menu button with **Take the tour** and **Not now**. It takes nothing away from you: keep typing,
+or click elsewhere. The tour shows each new thing on its own button, one card at a time, with
+**Back** and **Next**. **Help > What's new** shows the whole tour at any time. It changes no setting
+and sends nothing.
 
 ## What it still contacts
 

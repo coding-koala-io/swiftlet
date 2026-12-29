@@ -16,7 +16,9 @@ command downloads the files and checks them. A failed test means no tag and no r
 1. **A new Firefox version?** First move the project to it as `UPDATE.md` says (update, build,
    tests (a) and (b), accept). Otherwise go on.
 2. **Changes.** Add a `## 0.2.0` section at the top of `CHANGELOG.md`: what changed, and the
-   Firefox version it needs. Commit. (The command writes `VERSION` itself.)
+   Firefox version it needs. Something new for people gets one step in the What's new tour
+   (`STEPS` in `browser/components/tour/Tour.sys.mjs`, `since` the new version). Commit. (The
+   command writes `VERSION` itself.)
 3. **Tests on your PC.** Build and run tests (a) (`CONTRIBUTING.md`). GitHub cannot run the tests
    that need a window, nor the private words check: those words are not published.
 4. **Release.** Run the command above. Add `--rehearse` to do everything except tag and publish.

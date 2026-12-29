@@ -1,0 +1,14 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<style>g{display:none}g.first,g:target{display:inline}svg:has(:target) g.first:not(:target){display:none}</style>
+<g id="unreachable" class="first"><circle cx="20" cy="20" r="14"/><path d="M6 20h28M20 6c-4.5 4-6.5 9-6.5 14s2 10 6.5 14M20 6c4.5 4 6.5 9 6.5 14s-2 10-6.5 14"/><path d="M34 34l8 8M42 34l-8 8"/></g>
+<g id="offline"><path d="M8.5 19.5a22 22 0 0 1 31 0M14 25a14 14 0 0 1 20 0M19.5 30.5a6.5 6.5 0 0 1 9 0"/><circle cx="24" cy="36.5" r="1.25" fill="context-fill" stroke="none"/><path d="M9 9l30 30"/></g>
+<g id="clock"><circle cx="24" cy="24" r="16"/><path d="M24 14v10l6.5 4"/></g>
+<g id="missing"><path d="M13 6h15l9 9v27H13z" stroke-dasharray="4 4"/><path d="M28 6v9h9"/></g>
+<g id="broken"><path d="M13 23V6h15l9 9v8M28 6v9h9"/><path d="M13 29v13h24V29"/><path d="M10 26l5-3 5 3 5-3 5 3 5-3 3 2"/></g>
+<g id="loop"><path d="M37 21a13.5 13.5 0 0 0-24.5-4.5"/><path d="M38 12v9h-9"/><path d="M11 27a13.5 13.5 0 0 0 24.5 4.5"/><path d="M10 36v-9h9"/></g>
+<g id="blocked"><circle cx="24" cy="24" r="16"/><path d="M12.7 12.7l22.6 22.6"/></g>
+</svg>

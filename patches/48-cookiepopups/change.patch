@@ -1,0 +1,271 @@
+diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
+index c2ce02d15255783809bdbbf4727d64879ce5e577..8e5f105e8e906bf2ee4dac4236f772a9bb8aa52a 100644
+--- a/browser/app/profile/firefox.js
++++ b/browser/app/profile/firefox.js
+@@ -4343,3 +4343,5 @@ pref("swiftlet.version", "@SWIFTLET_VERSION@");
+ // Swiftlet (chromeflat): solid pop-ups. Windows 11 would otherwise draw right-click menus
+ // see-through with its own round corners, unlike every other panel.
+ pref("widget.windows.mica.popups", 0);
++// Swiftlet (cookiepopups): hide the pop-ups that ask about cookies; Quick settings has the switch.
++pref("swiftlet.cookiepopups.hide", true);
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index 81dba2010e4accefe79b0af70d2c70a7de9a23c8..b6e0f0e5c3a02d104ac2c6ac83a154bf262c54cc 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -414,6 +414,17 @@ menuitem[badge]::after {
+ }
+ .swiftlet-quick-body {
+   padding: var(--space-medium) var(--space-large) !important;
++
++  > moz-toggle:not(:first-child) {
++    margin-top: var(--space-large);
++  }
++  > .swiftlet-quick-site {
++    margin-top: var(--space-small);
++
++    &[hidden] {
++      display: none;
++    }
++  }
+ }
+ .swiftlet-quick-counts {
+   display: grid;
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index f5b3b17b9cef64ee832fdd3528b03d54a2da5a92..27763c972a38944c5a130491602991d45707d661 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -487,6 +487,12 @@ BrowserGlue.prototype = {
+   _beforeUIStartup: function BG__beforeUIStartup() {
+     lazy.SessionStartup.init();
+ 
++    if (Services.prefs.getBoolPref("swiftlet.cookiepopups.hide", false)) {
++      ChromeUtils.importESModule(
++        "moz-src:///browser/components/cookiepopups/CookiePopups.sys.mjs"
++      ).CookiePopups.apply();
++    }
++
+     // AI control: tabs of the AI agent's container (restored ones too) get
+     // their protections before any window opens, whether AI control is on
+     // or not. Nothing is loaded when the profile has no AI container.
+diff --git a/browser/components/aimarks/QuickSettings.sys.mjs b/browser/components/aimarks/QuickSettings.sys.mjs
+index 7ed7cf2d73e57076e5889902b7565802f0423ef0..20712814aab39532c553c1ce8674511fbae33817 100644
+--- a/browser/components/aimarks/QuickSettings.sys.mjs
++++ b/browser/components/aimarks/QuickSettings.sys.mjs
+@@ -4,7 +4,8 @@
+ 
+ /**
+  * The Quick settings button in the toolbar, beside Profiles: switches for the page in
+- * view, each off until switched on (ROWS below): Mark AI content (AIMarksChild.sys.mjs;
++ * view (ROWS below): Hide cookie pop-ups (browser/components/cookiepopups; on), and off
++ * until switched on: Mark AI content (AIMarksChild.sys.mjs;
+  * with it on, the panel counts the marks of the page in view) and Mouse gestures
+  * (browser/components/gestures; with it on, the panel lists them).
+  *
+@@ -15,6 +16,7 @@
+ 
+ const lazy = {};
+ ChromeUtils.defineESModuleGetters(lazy, {
++  CookiePopups: "moz-src:///browser/components/cookiepopups/CookiePopups.sys.mjs",
+   CustomizableUI: "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
+   PanelMultiView: "moz-src:///browser/components/customizableui/PanelMultiView.sys.mjs",
+ });
+@@ -62,6 +64,21 @@ function marksCounts(doc, win) {
+   return { node: counts, update };
+ }
+ 
++/** The box "Not on this site" of a feature: {siteOf, notOnSites, setNotOn}. */
++function siteBox(doc, win, feature) {
++  const node = doc.createXULElement("checkbox");
++  node.className = "swiftlet-quick-site";
++  node.addEventListener("command", () => feature().setNotOn(node.value, node.checked));
++  function update() {
++    const host = feature().siteOf(win.gBrowser.selectedBrowser);
++    node.value = host;
++    node.label = host ? `Not on this site (${host})` : "Not on this site";
++    node.checked = feature().notOnSites().includes(host);
++    node.disabled = !host;
++  }
++  return { node, update };
++}
++
+ /** What Mouse gestures shows while it is on: the gestures, and the switch for this site. */
+ function gestureList(doc, win) {
+   const box = doc.createElement("div");
+@@ -69,10 +86,8 @@ function gestureList(doc, win) {
+   const list = doc.createElement("ul");
+   list.className = "swiftlet-quick-gestures";
+   list.setAttribute("aria-label", "Gestures");
+-  const site = doc.createXULElement("checkbox");
+-  site.className = "swiftlet-quick-site";
+-  site.addEventListener("command", () => lazy.Gestures.setNotOn(site.value, site.checked));
+-  box.append(list, site);
++  const site = siteBox(doc, win, () => lazy.Gestures);
++  box.append(list, site.node);
+   const words = { L: "left", R: "right", U: "up", D: "down" };
+   function update() {
+     // filled once it is on: switched off, the gestures are not loaded
+@@ -87,12 +102,7 @@ function gestureList(doc, win) {
+         list.append(item);
+       }
+     }
+-    const host = lazy.Gestures.siteOf(win.gBrowser.selectedBrowser);
+-    if (site.value != host) {
+-      site.value = host;
+-      site.label = `Not on this site (${host})`;
+-    }
+-    site.checked = lazy.Gestures.notOnSites().includes(host);
++    site.update();
+   }
+   return { node: box, update };
+ }
+@@ -102,6 +112,13 @@ function gestureList(doc, win) {
+  * switch while it is on; `switched` runs after its pref was set.
+  */
+ const ROWS = [
++  {
++    pref: "swiftlet.cookiepopups.hide",
++    label: "Hide cookie pop-ups",
++    description: "Hides the question. It does not agree to anything.",
++    more: (doc, win) => siteBox(doc, win, () => lazy.CookiePopups),
++    switched: () => lazy.CookiePopups.apply(),
++  },
+   {
+     pref: MARKS_PREF,
+     label: "Mark AI content",
+diff --git a/browser/components/cookiepopups/CookiePopups.sys.mjs b/browser/components/cookiepopups/CookiePopups.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cd1191bb26d8ed759d064b101aff9488d9e31ae
+--- /dev/null
++++ b/browser/components/cookiepopups/CookiePopups.sys.mjs
+@@ -0,0 +1,103 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * Hide cookie pop-ups: one short style sheet for web pages. It hides the box of the
++ * consent systems most sites use and lets the page scroll again. It clicks nothing,
++ * sets no cookie and agrees to nothing. A pop-up it does not know stays.
++ *
++ * Loaded at start while the switch is on (BrowserGlue.sys.mjs), else when Quick
++ * settings opens.
++ */
++
++export const PREF = "swiftlet.cookiepopups.hide";
++/** Sites left out ("Not on this site"), as hosts with commas. */
++const NOT_ON_PREF = "swiftlet.cookiepopups.notOn";
++
++/** The box of each system, by the name its maker gives it. */
++const BOXES = [
++  "#onetrust-consent-sdk",
++  "#CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay",
++  "#didomi-host",
++  "#usercentrics-root, #usercentrics-cmp-ui",
++  ".qc-cmp2-container",
++  '[id^="sp_message_container"]', // Sourcepoint
++  "#truste-consent-track, .truste_overlay, .truste_box_overlay",
++  ".fc-consent-root", // Google
++  "#cmpbox, #cmpbox2, #cmpwrapper", // consentmanager
++  "#iubenda-cs-banner",
++  ".cky-consent-container, .cky-overlay", // CookieYes
++  "#cookie-law-info-bar",
++  "#cookiescript_injected",
++  ".osano-cm-window",
++  "#axeptio_overlay",
++  "#tarteaucitronRoot",
++  "#cmplz-cookiebanner-container", // Complianz
++  "#BorlabsCookieBox",
++  "#appconsent",
++  // own boxes of large publishers
++  ".gdpr-lmd-wall",
++  ".privacy-cp-wall",
++  "#ue-initial-modal.popup-cookies",
++];
++
++/** What these systems put on the page to stop it from scrolling. */
++const LOCKS = [
++  ".sp-message-open",
++  ".didomi-popup-open",
++  ".popin-gdpr-no-scroll",
++  ".ue-initial-modal-open",
++  ".noScroll:has(.privacy-cp-wall)",
++  ":has(> #appconsent)",
++];
++
++let sheet = null;
++
++function notOnSites() {
++  return Services.prefs.getStringPref(NOT_ON_PREF, "").split(",").filter(Boolean);
++}
++
++function css() {
++  const not = notOnSites().map(host => host.replaceAll(".", "[.]")).join("|");
++  const pages = `^https?://${not ? `(?!(?:${not})(?:[:/]|$))` : ""}.*`;
++  const locked = `:is(${LOCKS.join(", ")})`;
++  return `@-moz-document regexp("${pages}") {
++${BOXES.join(", ")} { display: none !important; }
++html${locked}, html${locked} body, body${locked} { overflow: visible !important; position: static !important; }
++}`;
++}
++
++export const CookiePopups = {
++  /** Puts the switch and the sites left out into effect, also on open pages. */
++  apply() {
++    const service = Cc["@mozilla.org/content/style-sheet-service;1"].getService(
++      Ci.nsIStyleSheetService
++    );
++    if (sheet) {
++      service.unregisterSheet(sheet, service.USER_SHEET);
++      sheet = null;
++    }
++    if (Services.prefs.getBoolPref(PREF, false)) {
++      sheet = Services.io.newURI(
++        `data:text/css;charset=utf-8,${encodeURIComponent(css())}`
++      );
++      service.loadAndRegisterSheet(sheet, service.USER_SHEET);
++    }
++  },
++
++  /** The host of the page in view, "" when it is not a web page. */
++  siteOf(browser) {
++    const uri = browser.currentURI;
++    return uri.schemeIs("http") || uri.schemeIs("https") ? uri.host : "";
++  },
++
++  notOnSites,
++
++  setNotOn(host, notOn) {
++    const sites = new Set(notOnSites());
++    sites[notOn ? "add" : "delete"](host);
++    Services.prefs.setStringPref(NOT_ON_PREF, [...sites].join(","));
++    this.apply();
++  },
++};
+diff --git a/browser/components/cookiepopups/moz.build b/browser/components/cookiepopups/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..ebcf5ada86ca95eb61022453efcf49e7bb298f74
+--- /dev/null
++++ b/browser/components/cookiepopups/moz.build
+@@ -0,0 +1,10 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++MOZ_SRC_FILES += [
++    "CookiePopups.sys.mjs",
++]
++
++with Files("**"):
++    BUG_COMPONENT = ("Firefox", "General")
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index 77d14c57ae74d0b01299dd2a55e9ed8ec05da526..438f974e6597eadf520ba579ae64b32357f1bebd 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -45,6 +45,7 @@ DIRS += [
+     "extensions",
+     "firefoxview",
+     "genai",
++    "cookiepopups",
+     "gestures",
+     "ipprotection",
+     "keptpages",

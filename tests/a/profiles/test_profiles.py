@@ -19,7 +19,7 @@ keys through the browser's own key handling):
   date once; no unfinished copy; names as text only, plain rows: no other picture, no round corner,
   check-button roles for screen readers, arrow keys move through it;
 - a click on a copy starts Swiftlet with that profile; Copy from Firefox… opens about:import;
-- in a running copy: the button has the copy's own picture and says "Profiles: Work"; Open Swiftlet with this profile writes main.txt (the start
+- in a running copy: the button has the copy's colours and says "Profiles: Work"; Open Swiftlet with this profile writes main.txt (the start
   command's main copy), the undo removes it;
 - move.py fills names.json again for copies made before, also when it is missing or broken;
 - the empty first profile's new tab says "Your Firefox profiles are here:" with Open one, which
@@ -518,9 +518,10 @@ const b0 = doc().getElementById("ITEM");
 await until(() => b0.hasAttribute("own-picture"), 10000);
 return [b0.previousElementSibling?.id, b0.nextElementSibling?.id, b0.getAttribute("image").split("/").pop(), b0.style.getPropertyValue("--picture-back"), b0.getAttribute("tooltiptext")];
 """.replace("ITEM", ITEM))
-        check("in a copy whose toolbar an earlier Swiftlet saved: the button is right after AI control and has the copy's picture and colour",
-              r == ["ai-control-button", "swiftlet-quick-button", "16_briefcase.svg", "rgb(0, 31, 43)", "Profiles: Work"]
-              or r == ["ai-control-button", "swiftlet-quick-button", "16_briefcase.svg", "rgb(0,31,43)", "Profiles: Work"], r)
+        check("in a copy whose toolbar an earlier Swiftlet saved: the button is right after AI control, always the person (a picture can be a star like the bookmark button's), in the copy's colour",
+              # the person on a tile in the copy's colours (change icons: profiles-tile.svg)
+              r == ["ai-control-button", "swiftlet-quick-button", "profiles-tile.svg", "rgb(0, 31, 43)", "Profiles: Work"]
+              or r == ["ai-control-button", "swiftlet-quick-button", "profiles-tile.svg", "rgb(0,31,43)", "Profiles: Work"], r)
         r = js(cw, r"""
 const o = await openProfiles();
 if (o !== true) return { error: o };

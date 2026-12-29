@@ -13,6 +13,9 @@ temporary profile, headless, with a local site of made-up files.
   in JPEG and WebP, generator settings in PNG; a camera's label, a file that only mentions the
   words and a plain file get no mark;
 - what the site says: ai-disclosure, schema.org digitalSourceType, a link to an AI picture site;
+- the label a site writes next to a post (Instagram's page rebuilt, under its name): the post's
+  pictures are marked; not for a comment about AI, a face, another post, a post without a
+  picture, a grid, or the same words on another site;
 - pages: a strict style policy (CSP), a frame, a box that scrolls, a dialog over the picture, a
   picture swapped for another, one added later, back and forward; the page sees no change.
 """
@@ -99,7 +102,7 @@ FILES = {  # name: (bytes, type, what its label says)
     "ai.mp4": (mp4(AI), "video/mp4", "ai"),
     "plain.mp4": (mp4(b""), "video/mp4", ""),
 }
-CSS = "img{width:200px;height:120px;display:block}#icon{width:32px;height:32px}.sp{height:300px}#scroller{height:200px;overflow:auto}#dialog{display:none;position:fixed;inset:0;background:#fff}iframe{width:300px;height:200px}"
+CSS = ".post{font:14px/16px sans-serif}img{width:200px;height:120px;display:block}#icon,.face{width:32px!important;height:32px!important}.sp{height:300px}#scroller{height:200px;overflow:auto}#dialog{display:none;position:fixed;inset:0;background:#fff}iframe{width:300px;height:200px}"
 PICTURES = [n for n in FILES if not n.endswith("mp4")]
 HTML = "<!doctype html><html lang=en><meta charset=utf-8><title>t</title><link rel=stylesheet href=/s.css>"
 PAGES = {
@@ -110,6 +113,20 @@ PAGES = {
     "/frame": HTML + "<img src=/ai.jpg?f>",
     "/article": HTML + """<script type="application/ld+json">{"@graph":[{"@type":"NewsArticle","digitalSourceType":"https://schema.org/TrainedAlgorithmicMediaDigitalSource"}]}</script><article><h1>One</h1><p>Text</p></article>""",
 }
+POST = "<div class=post><div><div><div><img class=face src=/plain.jpg?u{0}><span>someone</span></div><div>{1}</div></div></div><div>{2}</div><div><span>Nice, no ai in here</span></div></div>"
+LABEL = "<div role=button><span><span>{}</span></span></div>"
+PAGES["/feed"] = HTML + "<main>" + "".join(POST.format(n, *p) for n, p in enumerate((
+    (LABEL.format("AI content"), "<img id=p0 src=/plain.jpg?p0>"),
+    ("Paris", "<img id=p1 src=/plain.jpg?p1>"),
+    (LABEL.format("AI-generated profile"), "<img id=p2 src=/plain.jpg?p2><img id=p3 src=/plain.jpg?p3>"),
+    ("<span>I made AI content today</span>", "<img id=p4 src=/plain.jpg?p4>"),
+    (LABEL.format("AI info"), "<a href=/x><img id=p5 src=/ai.jpg?p5></a>")))) + "</main>"
+PAGES["/grid"] = HTML + "<main><section>" + LABEL.format("AI-generated profile") + "</section><div>" + "".join(
+    f"<a href=/p/{n}><img src=/plain.jpg?q{n}></a>" for n in range(9)) + "</div></main>"
+# one post on its own page: the label's column holds the comments, one of them with a picture
+PAGES["/post"] = HTML + "<main><div><div><div><img id=own src=/plain.jpg?o></div></div><div><div>" + LABEL.format("AI content") + \
+    "</div><div id=scroller><img class=face src=/plain.jpg?c1><img id=answer src=/plain.jpg?c2><div class=sp></div></div></div></div></main>"
+PAGES["/text"] = HTML + "<main><article>" + LABEL.format("AI content") + "<p>Only words</p></article><article><img src=/plain.jpg?t></article></main>"
 asked = []
 
 
@@ -169,7 +186,12 @@ def page(f, body):
     return f.protocol.call("WebDriver:ExecuteScript", {"script": body, "args": [], "sandbox": None})["value"]
 
 
-def purple(f):
+def drawn(f):
+    """The orange squares in a picture of the page (see purple)."""
+    return purple(f, b"\xe8\x89\x0c")
+
+
+def purple(f, colour=b"\x7c\x5c\xff"):
     """The purple squares in a picture of the page: the left end of each mark drawn, from the top."""
     raw = base64.b64decode(f.protocol.call("WebDriver:TakeScreenshot", {"full": False})["value"])
     at, size, data = 8, None, b""
@@ -180,8 +202,8 @@ def purple(f):
         elif kind == b"IDAT":
             data += raw[at + 8:at + 8 + n]
         at += 12 + n
-    w, h, _, colour = size
-    step = 4 if colour == 6 else 3
+    w, h, _, form = size
+    step = 4 if form == 6 else 3
     rows, before, found = io.BytesIO(zlib.decompress(data)), bytearray(w * step), []
     for y in range(h):
         kind, row = rows.read(1)[0], bytearray(rows.read(w * step))
@@ -195,7 +217,7 @@ def purple(f):
                     pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                     a = a if pa <= pb and pa <= pc else b if pb <= pc else c
                 row[i] = (row[i] + (a if kind in (1, 4) else (a + b) // 2)) & 255
-        x = bytes(row).find(b"\x7c\x5c\xff")
+        x = bytes(row).find(colour)
         if x >= 0 and x % step == 0 and not any(0 <= y - other < 12 for _, other in found):
             found.append((x // step, y))
         before = row
@@ -210,7 +232,8 @@ BASE = f"http://127.0.0.1:{server.server_address[1]}"
 with tempfile.TemporaryDirectory(prefix="quick-", ignore_cleanup_errors=True) as t:
     f = fb.Firefox(pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(t).resolve(), {
         "browser.shell.checkDefaultBrowser": False, "termsofuse.bypassNotification": True, "ui.systemUsesDarkTheme": 0,
-        "browser.aboutwelcome.enabled": False, "datareporting.policy.dataSubmissionEnabled": False}, True)
+        "network.dns.localDomains": "www.instagram.com,www.threads.com", "network.stricttransportsecurity.preloadlist": False,
+        "dom.security.https_first": False, "browser.aboutwelcome.enabled": False, "datareporting.policy.dataSubmissionEnabled": False}, True)
     try:
         f.start()
         f.wait_for_idle_startup()
@@ -224,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix="quick-", ignore_cleanup_errors=True) as
 Services.prefs.setBoolPref("focusmanager.testmode", true); window.focus();
 document.getElementById("swiftlet-quick-button").doCommand();
 const view = await until(() => { const v = document.getElementById("PanelUI-swiftlet-quick"); return v?.closest("panel")?.state == "open" && v; });
-const toggle = view.querySelector("moz-toggle"), list = view.querySelector("dl"); await toggle.updateComplete;
+const toggle = [...view.querySelectorAll("moz-toggle")].find(t => t.label == "Mark AI content"), list = view.querySelector("dl"); await toggle.updateComplete;
 const before = [toggle.label, toggle.pressed, list.hidden];
 toggle.buttonEl.click();
 await settled(); await sleep(1300);
@@ -267,6 +290,34 @@ return { before, numbers, role, shown: !list.hidden, now: await count() };""")
         want = sum(bool(FILES[n][2]) for n in PICTURES)
         r = js(f, "return settled();")
         check(f"the page of files: {want} of {len(PICTURES)} say AI", r == {"file": want, "site": 0}, r)
+        port = server.server_address[1]
+        r = js(f, f"""const out = {{}};
+for (const [name, address] of [["feed", "http://www.instagram.com:{port}/feed"], ["grid", "http://www.instagram.com:{port}/grid"],
+    ["text", "http://www.threads.com:{port}/text"], ["post", "http://www.instagram.com:{port}/post"], ["elsewhere", "{BASE}/feed"]]) {{ await go(address); await sleep(900); out[name] = await settled(); }}
+return out;""")
+        check("a site's own label next to a post marks that post's pictures (one of them by its file); no comment, face, other post, grid or other site",
+              r == {"feed": {"file": 1, "site": 3}, "grid": {"file": 0, "site": 0}, "text": {"file": 0, "site": 0}, "post": {"file": 0, "site": 1}, "elsewhere": {"file": 1, "site": 0}}, r)
+        js(f, f'await go("http://www.instagram.com:{port}/post"); await settled(); await sleep(1200); return 1;')
+        at = page(f, "return ['own', 'answer'].map(i => document.getElementById(i).getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.bottom)])")
+        marks = drawn(f)
+        check("on a post's own page the mark stands on the post, not on a picture in the comments",
+              len(marks) == 1 and 0 < marks[0][0] - at[0][0] < 30 and 0 < at[0][1] - marks[0][1] < 30, [marks, at])
+        js(f, f'await go("http://www.instagram.com:{port}/feed"); await settled(); return 1;')
+        clear, large = "position:absolute;width:200px;height:120px", "position:absolute;width:600px;height:600px"
+        seen = []
+        for style in (clear, large):
+            page(f, f"""const b = document.getElementById('p0').getBoundingClientRect(), o = document.createElement('div'); o.id = 'over';
+o.style.cssText = '{style}' + ';left:' + (b.left + scrollX) + 'px;top:' + (b.top + scrollY) + 'px'; document.body.append(o);""")
+            time.sleep(1.3)
+            seen.append(len(drawn(f)))
+            page(f, "document.getElementById('over').remove()")
+        check("the mark stays under the site's own clear layer over a picture, not under a larger box", seen[0] > seen[1], seen)
+        page(f, "document.querySelector('main').insertAdjacentHTML('afterbegin', document.querySelector('.post').outerHTML.replaceAll('p0', 'n0'));")
+        r = js(f, "await sleep(900); return settled();")
+        check("a post that arrives later is marked too", r == {"file": 1, "site": 4}, r)
+        page(f, "document.querySelector('.post [role=button]').remove(); document.getElementById('n0').src = '/plain.jpg?y'; document.getElementById('p1').src = '/plain.jpg?z';")
+        r = js(f, "await sleep(900); return settled();")
+        check("a place that shows another post without a label now loses the mark", r == {"file": 1, "site": 3}, r)
         r = js(f, "mark(false); await sleep(500); return actor();")
         page(f, "window.scrollTo(0, 0);")
         time.sleep(.5)

@@ -1,0 +1,706 @@
+diff --git a/browser/base/content/light.css b/browser/base/content/light.css
+index 15b9076bd355afd35972b521013277b3763dc88d..ec2ffcfba1dc5161133360c6aa69ec20b3e1edab 100644
+--- a/browser/base/content/light.css
++++ b/browser/base/content/light.css
+@@ -468,3 +468,49 @@ menuitem[badge]::after {
+     }
+   }
+ }
++
++/* What's new (browser/components/tour): the suggestion and the tour's card, and a flat
++   line around the button or tab the card is about. */
++.swiftlet-tour {
++  --panel-padding: 0;
++  /* a small gap, so the card never covers the line around its button */
++  margin: var(--space-small);
++}
++.swiftlet-tour-body {
++  width: 22em;
++  padding: var(--space-small) var(--space-xlarge) var(--space-xlarge);
++  line-height: 1.4;
++
++  > h2 {
++    margin: var(--space-small) 0;
++    font-size: 1.1em;
++    font-weight: 600;
++  }
++  > p {
++    margin: 0 0 var(--space-large);
++  }
++  > #swiftlet-tour-action {
++    margin-block-end: var(--space-large);
++  }
++}
++.swiftlet-tour-head,
++.swiftlet-tour-buttons {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: var(--space-small);
++}
++.swiftlet-tour-head {
++  margin-inline-end: calc(-1 * var(--space-small));
++  color: var(--text-color-deemphasized);
++  font-size: 0.9em;
++}
++#swiftlet-tour-back[hidden] + #swiftlet-tour-next {
++  margin-inline-start: auto;
++}
++[swiftlet-tour-target]:not(#urlbar),
++#urlbar[swiftlet-tour-target] .urlbar-input-container {
++  outline: 2px solid var(--focus-outline-color) !important;
++  outline-offset: -1px;
++  border-radius: 4px;
++}
+diff --git a/browser/base/content/utilityOverlay.js b/browser/base/content/utilityOverlay.js
+index 4a214d6ade2c9256ce919c93534311642b9d4382..e112977ee1e51a27315d64504962b13f52d1409e 100644
+--- a/browser/base/content/utilityOverlay.js
++++ b/browser/base/content/utilityOverlay.js
+@@ -579,6 +579,25 @@ function buildHelpMenu() {
+   ]) {
+     document.getElementById(id).hidden = true;
+   }
++
++  // Swiftlet (tour): What's new, the tour of what Swiftlet can do
++  // (browser/components/tour). The main menu's Help copies this row.
++  if (!document.getElementById("swiftlet-whatsnew")) {
++    const command = document.createXULElement("command");
++    command.id = "cmd_swiftletWhatsNew";
++    command.addEventListener("command", () =>
++      ChromeUtils.importESModule(
++        "moz-src:///browser/components/tour/Tour.sys.mjs"
++      ).Tour.start(window)
++    );
++    document.getElementById("mainCommandSet").append(command);
++    const item = document.createXULElement("menuitem");
++    item.id = "swiftlet-whatsnew";
++    item.setAttribute("label", "What’s new");
++    item.setAttribute("accesskey", "W");
++    item.setAttribute("command", "cmd_swiftletWhatsNew");
++    document.getElementById("aboutName").before(item);
++  }
+ }
+ 
+ function isElementVisible(aElement) {
+diff --git a/browser/components/BrowserGlue.sys.mjs b/browser/components/BrowserGlue.sys.mjs
+index d6595acff3c9a23e27413fed213fd29250769862..f5b3b17b9cef64ee832fdd3528b03d54a2da5a92 100644
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -1128,6 +1128,32 @@ BrowserGlue.prototype = {
+         },
+       },
+ 
++      // Swiftlet: What's new (browser/components/tour). One compare at start;
++      // the tour loads only when this version was not offered yet, and never
++      // without a person at the screen (headless, automation) or in kiosk mode.
++      {
++        name: "Tour.suggest",
++        condition:
++          Services.prefs.getStringPref("swiftlet.tour.seen", "") !=
++          Services.prefs.getStringPref("swiftlet.version", ""),
++        task: () => {
++          const unattended =
++            lazy.Marionette.running ||
++            lazy.RemoteAgent.running ||
++            Services.env.get("MOZ_HEADLESS");
++          if (
++            lazy.BrowserHandler.kiosk ||
++            (unattended &&
++              !Services.prefs.getBoolPref("swiftlet.tour.testing", false))
++          ) {
++            return;
++          }
++          ChromeUtils.importESModule(
++            "moz-src:///browser/components/tour/Tour.sys.mjs"
++          ).Tour.suggest(lazy.BrowserHandler.firstRunProfile);
++        },
++      },
++
+       // Begin listening for incoming push messages.
+       {
+         name: "PushService.ensureReady",
+diff --git a/browser/components/customizableui/content/panelUI.js b/browser/components/customizableui/content/panelUI.js
+index fc741bec0e0c735afa3f93dbc8c09f6417ce3cad..5175a33fd277e21c477511aaf0aca26f6964b1ab 100644
+--- a/browser/components/customizableui/content/panelUI.js
++++ b/browser/components/customizableui/content/panelUI.js
+@@ -47,7 +47,8 @@ const HELP_VIEW_GROUPS = [
+   ],
+   ["helpSafeMode", "troubleShooting"],
+   ["feedbackPage", "helpSwitchDevice"],
+-  ["aboutName", "menu_referralsPage"],
++  // Swiftlet (tour): What's new beside About (utilityOverlay.js buildHelpMenu).
++  ["swiftlet-whatsnew", "aboutName", "menu_referralsPage"],
+ ];
+ 
+ /**
+diff --git a/browser/components/moz.build b/browser/components/moz.build
+index d5172ecb0d31ad9ce02ecafbe91ce1e8451a6562..f3df0400bcceb5604a40b85e99cda8648bccbcc4 100644
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -27,6 +27,7 @@ DIRS += [
+     "aboutwelcome",
+     "aicontrol",
+     "aimarks",
++    "tour",
+     "firefoximport",
+     "aiwindow",
+     "asrouter",
+diff --git a/browser/components/tour/Tour.sys.mjs b/browser/components/tour/Tour.sys.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1741d17777711023d4a70e3c48ca4986589a9b8
+--- /dev/null
++++ b/browser/components/tour/Tour.sys.mjs
+@@ -0,0 +1,540 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/**
++ * What's new: a short tour, one card at a time beside the real button.
++ *
++ * At the first start of a version whose steps the person has not been
++ * offered, one small panel at the main menu button suggests the tour. It
++ * never takes the focus and is offered once per version. Help, What's new
++ * shows every step at any time.
++ *
++ * Loaded only then: BrowserGlue.sys.mjs compares two prefs at start, and the
++ * Help row imports this module when it is chosen. The tour changes no setting
++ * (only swiftlet.tour.seen, the version last offered) and contacts nothing.
++ */
++
++import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
++
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
++  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
++  ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
++});
++
++const SEEN_PREF = "swiftlet.tour.seen";
++const VERSION_PREF = "swiftlet.version";
++const AI_UI = "moz-src:///browser/components/aicontrol/ui/AIControlUI.sys.mjs";
++const HTML_NS = "http://www.w3.org/1999/xhtml";
++
++/**
++ * The steps, in the order of the full tour. Something new adds one entry:
++ * - id; since: the version it came in;
++ * - anchor: an id in the toolbar, or "menu" (the main menu button); one that
++ *   is not in the toolbar skips the step;
++ * - title, text: plain words;
++ * - panel: true opens the button's own panel, with the card beside it;
++ * - platform: only there ("win", "linux");
++ * - action: { label, run(window) }, a button that does something only when
++ *   it is clicked.
++ */
++export const STEPS = [
++  {
++    id: "quick-settings",
++    since: "0.6",
++    anchor: "swiftlet-quick-button",
++    panel: true,
++    title: "Quick settings",
++    text: "Three switches in one place: hide cookie pop-ups, mark pictures and text that say they are made with AI, and mouse gestures.",
++  },
++  {
++    id: "site-panel",
++    since: "0.6",
++    anchor: "urlbar",
++    title: "About this site",
++    text: "Click the lock at the left of the address. It shows how private the connection is, which trackers were blocked, and AI on the page.",
++  },
++  {
++    id: "read-later",
++    since: "0.6",
++    anchor: "menu",
++    title: "Read later",
++    text: "Right-click a page and choose Read later. It opens without the internet, too. The list is in this menu, under Bookmarks.",
++  },
++  {
++    id: "profiles",
++    since: "0.5",
++    anchor: "swiftlet-profiles-button",
++    panel: true,
++    title: "Your profiles",
++    text: "This button shows the profile you are in. Open it to switch to another profile, or to copy your profiles from Firefox.",
++  },
++  {
++    id: "ai-control",
++    since: "0.1",
++    anchor: "ai-control-button",
++    panel: true,
++    title: "AI control",
++    text: "Connect Claude, Codex or Antigravity with one click. The AI works in its own tab, you always see what it does, and Stop ends it at once. It is off until you turn it on.",
++  },
++  {
++    id: "page-tools",
++    since: "0.4",
++    anchor: "ai-control-button",
++    title: "AI view and Site check",
++    text: "Press F12 and choose AI view: the text an AI app gets from the page. Or Site check: what to fix on the site. Both are also in the right-click menu.",
++  },
++  {
++    id: "default-browser",
++    since: "0.5",
++    anchor: "menu",
++    platform: "win",
++    title: "Your default browser",
++    text: "You can choose Swiftlet as your default browser in Windows settings. Swiftlet never does it by itself.",
++    action: {
++      label: "Open Windows settings",
++      run: () => lazy.ShellService.setDefaultBrowser(false),
++    },
++  },
++];
++
++/** a > b for versions like "0.5" and "0.5.0". */
++function newer(a, b) {
++  const x = a.split(".").map(Number);
++  const y = b.split(".").map(Number);
++  for (let i = 0; i < Math.max(x.length, y.length); i++) {
++    if ((x[i] ?? 0) != (y[i] ?? 0)) {
++      return (x[i] ?? 0) > (y[i] ?? 0);
++    }
++  }
++  return false;
++}
++
++/** The element a step points at in this window, or null to skip it. */
++function anchorFor(win, step) {
++  if (step.platform && step.platform != AppConstants.platform) {
++    return null;
++  }
++  const doc = win.document;
++  const node = doc.getElementById(
++    step.anchor == "menu" ? "PanelUI-menu-button" : step.anchor
++  );
++  // Not in this window's toolbars, or moved into the overflow menu.
++  if (
++    !node?.checkVisibility() ||
++    node.hasAttribute("overflowedItem") ||
++    node.closest("panel")
++  ) {
++    return null;
++  }
++  return node;
++}
++
++function aiInControl() {
++  return (
++    Cu.isESModuleLoaded(AI_UI) &&
++    ["connected", "acting", "paused"].includes(
++      ChromeUtils.importESModule(AI_UI).AIControlUI.state
++    )
++  );
++}
++
++function shortVersion() {
++  return Services.prefs
++    .getStringPref(VERSION_PREF, "")
++    .split(".")
++    .slice(0, 2)
++    .join(".");
++}
++
++function el(doc, tag, props = {}, ...children) {
++  const e = doc.createElementNS(HTML_NS, tag);
++  for (const [k, v] of Object.entries(props)) {
++    if (k == "class") {
++      e.className = v;
++    } else if (k in e && !k.includes("-")) {
++      e[k] = v;
++    } else {
++      e.setAttribute(k, v);
++    }
++  }
++  e.append(...children);
++  return e;
++}
++
++function makePanel(doc, id) {
++  const panel = doc.createXULElement("panel");
++  panel.id = id;
++  panel.className = "swiftlet-tour";
++  panel.setAttribute("type", "arrow");
++  // A click elsewhere closes it and still does what it was for.
++  panel.setAttribute("consumeoutsideclicks", "false");
++  doc.getElementById("mainPopupSet").append(panel);
++  return panel;
++}
++
++function waitFor(target, type) {
++  return new Promise(resolve =>
++    target.addEventListener(type, resolve, { once: true })
++  );
++}
++
++let current = null;
++
++/** One tour in one window. */
++class TourRun {
++  #win;
++  #steps;
++  #card;
++  #index = -1;
++  #target = null;
++  #opened = null;
++  #moving = false;
++  #closing = false;
++  #focusBefore;
++
++  constructor(win, steps) {
++    this.#win = win;
++    this.#steps = steps;
++    this.#focusBefore = Services.focus.focusedElement;
++    this.end = this.end.bind(this);
++    win.gBrowser.tabContainer.addEventListener("TabSelect", this.end);
++    win.addEventListener("unload", this.end);
++    win.addEventListener("keydown", this.#onKey, true);
++  }
++
++  get index() {
++    return this.#index;
++  }
++
++  get steps() {
++    return this.#steps.map(s => s.id);
++  }
++
++  #makeCard() {
++    const doc = this.#win.document;
++    const card = makePanel(doc, "swiftlet-tour-card");
++    card.setAttribute("role", "dialog");
++    card.setAttribute("aria-labelledby", "swiftlet-tour-title");
++    card.setAttribute("aria-describedby", "swiftlet-tour-text");
++    const close = el(doc, "moz-button", {
++      id: "swiftlet-tour-close",
++      type: "icon ghost",
++      size: "small",
++      iconSrc: "chrome://global/skin/icons/close.svg",
++      title: "Close the tour",
++      "aria-label": "Close the tour",
++    });
++    close.addEventListener("click", () => this.close());
++    const back = el(doc, "moz-button", { id: "swiftlet-tour-back" }, "Back");
++    back.addEventListener("click", () => this.show(this.#index - 1));
++    const next = el(doc, "moz-button", {
++      id: "swiftlet-tour-next",
++      type: "primary",
++    });
++    next.addEventListener("click", () =>
++      this.#index + 1 < this.#steps.length
++        ? this.show(this.#index + 1)
++        : this.close()
++    );
++    const action = el(doc, "moz-button", { id: "swiftlet-tour-action" });
++    action.addEventListener("click", () =>
++      this.#steps[this.#index].action?.run(this.#win)
++    );
++    card.append(
++      el(
++        doc,
++        "div",
++        { class: "swiftlet-tour-body" },
++        el(
++          doc,
++          "div",
++          { class: "swiftlet-tour-head" },
++          el(doc, "span", { id: "swiftlet-tour-count" }),
++          close
++        ),
++        el(doc, "h2", { id: "swiftlet-tour-title" }),
++        el(doc, "p", { id: "swiftlet-tour-text" }),
++        action,
++        el(doc, "div", { class: "swiftlet-tour-buttons" }, back, next)
++      )
++    );
++    card.addEventListener("popupshown", event => {
++      if (event.target == card) {
++        doc.getElementById("swiftlet-tour-next").focus();
++        // The focus passed through the address bar, which opens its list then.
++        this.#win.gURLBar.view.close();
++      }
++    });
++    card.addEventListener("popuphidden", event => {
++      if (event.target == card && !this.#moving) {
++        // Closed by its own buttons or Esc: their panel goes too. Closed by
++        // a click elsewhere: that click may be in the panel, which stays.
++        this.end({ keepPanel: !this.#closing });
++      }
++    });
++    return card;
++  }
++
++  /**
++   * Keys in the card. Taken at the window: the window stops them before
++   * they reach a panel.
++   */
++  #onKey = event => {
++    const card = this.#card;
++    if (card?.state != "open" || !event.composedPath().includes(card)) {
++      return;
++    }
++    if (event.key == "Escape") {
++      this.#closing = true;
++      return;
++    }
++    if (event.key == "Tab") {
++      // The focus stays in the card.
++      const buttons = [...card.querySelectorAll("moz-button")].filter(
++        b => !b.hidden
++      );
++      const at = buttons.findIndex(b => event.composedPath().includes(b));
++      const by = event.shiftKey ? -1 : 1;
++      buttons.at((at + by) % buttons.length).focus();
++      event.preventDefault();
++      event.stopPropagation();
++      return;
++    }
++    const rtl = this.#win.getComputedStyle(card).direction == "rtl";
++    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[
++      event.key
++    ];
++    const to = this.#index + (step ?? 0);
++    if (step && to >= 0 && to < this.#steps.length) {
++      event.preventDefault();
++      event.stopPropagation();
++      this.show(to);
++    }
++  };
++
++  /** Shows step i (skips the steps whose button is not there). */
++  async show(i) {
++    const win = this.#win;
++    const doc = win.document;
++    this.#card ??= this.#makeCard();
++    this.#moving = true;
++    await this.#leaveStep();
++    let anchor;
++    while (i < this.#steps.length && !(anchor = anchorFor(win, this.#steps[i]))) {
++      this.#steps.splice(i, 1);
++    }
++    if (!anchor || current != this) {
++      this.end();
++      return;
++    }
++    this.#index = i;
++    const step = this.#steps[i];
++    this.#target = anchor;
++    anchor.setAttribute("swiftlet-tour-target", "true");
++    let at = anchor;
++    let position = step.anchor == "urlbar" ? "after_start" : "after_end";
++    if (step.panel) {
++      this.#opened = await this.#openPanel(anchor);
++      if (this.#opened) {
++        // Beside the panel when the window has room for the card, else below it.
++        const box = this.#opened.getOuterScreenRect();
++        const room =
++          win.getComputedStyle(this.#opened).direction == "rtl"
++            ? win.mozInnerScreenX + win.innerWidth - box.right
++            : box.left - win.mozInnerScreenX;
++        const width =
++          25 * parseFloat(win.getComputedStyle(doc.documentElement).fontSize);
++        at = this.#opened;
++        position = room >= width ? "start_before" : "after_end";
++      }
++    }
++    if (current != this) {
++      return;
++    }
++    const last = i + 1 == this.#steps.length;
++    doc.getElementById("swiftlet-tour-count").textContent =
++      `${i + 1} of ${this.#steps.length}`;
++    doc.getElementById("swiftlet-tour-title").textContent = step.title;
++    doc.getElementById("swiftlet-tour-text").textContent = step.text;
++    const action = doc.getElementById("swiftlet-tour-action");
++    action.hidden = !step.action;
++    action.textContent = step.action?.label ?? "";
++    doc.getElementById("swiftlet-tour-back").hidden = i == 0;
++    doc.getElementById("swiftlet-tour-next").textContent = last
++      ? "Done"
++      : "Next";
++    this.#moving = false;
++    this.#card.openPopup(at, { position });
++  }
++
++  /** The button's own panel, opened as a click on it would. */
++  #openPanel(anchor) {
++    const win = this.#win;
++    return new Promise(resolve => {
++      const done = panel => {
++        win.removeEventListener("popupshown", onShown, true);
++        win.clearTimeout(timer);
++        resolve(panel);
++      };
++      const onShown = event => {
++        if (event.target.localName == "panel" && event.target != this.#card) {
++          done(event.target);
++        }
++      };
++      const timer = win.setTimeout(() => done(null), 3000);
++      win.addEventListener("popupshown", onShown, true);
++      anchor.doCommand();
++    });
++  }
++
++  async #leaveStep() {
++    this.#target?.removeAttribute("swiftlet-tour-target");
++    this.#target = null;
++    const hide = async panel => {
++      if (panel && panel.state != "closed") {
++        const hidden = waitFor(panel, "popuphidden");
++        panel.hidePopup();
++        await hidden;
++      }
++    };
++    await hide(this.#card);
++    await hide(this.#opened);
++    this.#opened = null;
++  }
++
++  /** Closed by the person (X, Done, Esc). */
++  close() {
++    this.#closing = true;
++    this.end();
++  }
++
++  end({ keepPanel = false } = {}) {
++    if (current != this) {
++      return;
++    }
++    current = null;
++    const win = this.#win;
++    win.gBrowser?.tabContainer.removeEventListener("TabSelect", this.end);
++    win.removeEventListener("unload", this.end);
++    win.removeEventListener("keydown", this.#onKey, true);
++    this.#target?.removeAttribute("swiftlet-tour-target");
++    if (!keepPanel && this.#opened?.state != "closed") {
++      this.#opened?.hidePopup();
++    }
++    const card = this.#card;
++    const hadFocus = card?.contains(Services.focus.focusedElement);
++    this.#moving = true;
++    card?.hidePopup();
++    card?.remove();
++    if (hadFocus && this.#focusBefore?.isConnected) {
++      this.#focusBefore.focus();
++    }
++  }
++}
++
++function markSeen() {
++  Services.prefs.setStringPref(
++    SEEN_PREF,
++    Services.prefs.getStringPref(VERSION_PREF, "")
++  );
++}
++
++/** The steps this window can show, of the given list. */
++function available(win, steps) {
++  return steps.filter(s => anchorFor(win, s));
++}
++
++export const Tour = {
++  STEPS,
++
++  /** The running tour, for tests: { index, steps } or null. */
++  get current() {
++    return current;
++  },
++
++  /**
++   * At start (BrowserGlue.sys.mjs), when this version was not offered yet.
++   *
++   * @param {boolean} firstRun  A new profile.
++   */
++  suggest(firstRun = false) {
++    const win = lazy.BrowserWindowTracker.getTopWindow();
++    // Tried again at the next start.
++    if (
++      !win ||
++      lazy.PrivateBrowsingUtils.isWindowPrivate(win) ||
++      aiInControl() ||
++      current
++    ) {
++      return;
++    }
++    const seen = Services.prefs.getStringPref(SEEN_PREF, "");
++    const steps = available(
++      win,
++      seen ? STEPS.filter(s => newer(s.since, seen)) : STEPS
++    );
++    markSeen();
++    if (!steps.length) {
++      return;
++    }
++    const welcome = firstRun && !seen;
++    const doc = win.document;
++    const panel = makePanel(doc, "swiftlet-tour-suggest");
++    // Says itself to a screen reader, without taking the focus.
++    panel.setAttribute("noautofocus", "true");
++    panel.setAttribute("role", "alert");
++    panel.setAttribute("aria-labelledby", "swiftlet-tour-suggest-title");
++    const take = el(doc, "moz-button", { type: "primary" }, "Take the tour");
++    const later = el(doc, "moz-button", {}, "Not now");
++    take.addEventListener("click", () => {
++      panel.hidePopup();
++      this.start(win, steps);
++    });
++    later.addEventListener("click", () => panel.hidePopup());
++    panel.addEventListener("popuphidden", () => panel.remove(), {
++      once: true,
++    });
++    panel.append(
++      el(
++        doc,
++        "div",
++        { class: "swiftlet-tour-body" },
++        el(
++          doc,
++          "h2",
++          { id: "swiftlet-tour-suggest-title" },
++          welcome ? "New to Swiftlet?" : `New in Swiftlet ${shortVersion()}`
++        ),
++        el(
++          doc,
++          "p",
++          {},
++          welcome
++            ? "A short tour shows what it can do."
++            : "A short tour shows what is new."
++        ),
++        el(doc, "moz-button-group", {}, take, later)
++      )
++    );
++    panel.openPopup(doc.getElementById("PanelUI-menu-button"), {
++      position: "after_end",
++    });
++  },
++
++  /**
++   * The tour in this window: the given steps, else all of them (Help,
++   * What's new).
++   */
++  async start(win, steps = STEPS) {
++    current?.end();
++    if (win.PanelUI.panel.state != "closed") {
++      await waitFor(win.PanelUI.panel, "popuphidden");
++    }
++    markSeen();
++    current = new TourRun(win, available(win, steps));
++    await current.show(0);
++  },
++};
+diff --git a/browser/components/tour/moz.build b/browser/components/tour/moz.build
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa8bd03807411e885cbda6013a89c8968306579e
+--- /dev/null
++++ b/browser/components/tour/moz.build
+@@ -0,0 +1,7 @@
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++MOZ_SRC_FILES += [
++    "Tour.sys.mjs",
++]
