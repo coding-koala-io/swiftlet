@@ -545,7 +545,9 @@ def verify_files(root, helper, lo_files, loose=None):
     loose = loose or {}
     off, cpy = make.all_files(OFFICIAL), make.all_files(root)
     expected = {r for r in off if not make.left_out(r) and r not in lo_files}
-    ours = {"omni.ja", "browser/omni.ja", "distribution/policies.json", make.HELPER_NAME, make.OWN_EXE} | set(loose)
+    ours = {"omni.ja", "browser/omni.ja", "distribution/policies.json", make.HELPER_NAME} | set(loose)
+    if make.PLATFORM == "win":
+        ours.add(make.OWN_EXE)
     if loose:
         bad = [r for r, (data, _) in loose.items() if r not in cpy or cpy[r].read_bytes() != data]
         make.check(f"loose files of changes added, byte-equal to the change ({len(loose)})", not bad, str(bad[:5]))

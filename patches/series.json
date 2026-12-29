@@ -1363,7 +1363,7 @@
  {
   "name": "seltab",
   "dir": "patches/41-seltab",
-  "sha256": "2470a4ab681171926a185d66a8626718bd42b6eb089fcb75d280179c8b63773e",
+  "sha256": "49f434704ac16a52d27f55bd77636cd970876eb0535080e9d9041c6da8af73e0",
   "came_from": "seltab (clearer selected tab, 29 Dec 2026)",
   "group": "light",
   "purpose": "The selected tab is plain to see in light and dark: its own background (dark mode had it darker than the toolbar), a 2 px line in Swiftlet's colour on its top edge, a slightly darker strip in light mode, quieter names on the other tabs. CSS only",
@@ -1375,6 +1375,12 @@
   "history": [
    {
     "refit": "2026-12-29 10:02"
+   },
+   {
+    "refit": "2026-12-29 11:09"
+   },
+   {
+    "refit": "2026-12-29 11:09"
    }
   ]
  }
