@@ -33,6 +33,7 @@ HOME = pathlib.Path.home()
 # Mozilla's build tools' Node if this PC has them, else the one on PATH (GitHub's machines)
 NODE = next((str(p) for p in [HOME / ".mozbuild/node/bin/node"] if p.exists()), None) or shutil.which("node")
 SKIP = {  # test id -> reason it cannot run on Linux
+    "a.windows.install": "it installs into Windows and reads the Windows registry (winreg)",
     "a.polish.checks": "its local test pages are made by tests/c/compare/tools/pages.py with Pillow (PIL) and the "
                        "Windows fonts georgia/segoeui/verdana; the test Linux has neither (Pillow = Ubuntu package "
                        "python3-pil, a download); the same three things it checks (removed built-in add-ons give no "
