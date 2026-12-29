@@ -1,6 +1,8 @@
 # Changes
 
-## Next version
+## 0.5.0
+
+Made for Mozilla Firefox 162.0.2 (Windows x64 and Linux x86_64), the same as 0.4.0.
 
 - The Profiles list has its own button beside AI control, with the picture of the profile you are in. Its row
   in the main menu is gone. A toolbar you arranged yourself gets the button once; take it off with a right-click.
@@ -12,6 +14,7 @@
 - Windows: Swiftlet is under Settings > Apps > Installed apps, with Uninstall. Your profile stays when you remove it.
 - Windows: you can choose Swiftlet as your default browser. Settings > General > Make default opens Windows' own
   page for it. Swiftlet never makes itself the default and never asks. Links open in the Swiftlet that is running.
+- Linux: the names of the tabs can be read on a desktop with a dark title bar (they were white on light grey).
 
 ## 0.4.0
 
